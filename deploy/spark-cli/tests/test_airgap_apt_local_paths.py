@@ -19,6 +19,7 @@ class AptLocalPathTests(unittest.TestCase):
             (root / 'pkg/DEBIAN/control').write_text(
                 'Package: spark-test-local\nVersion: 1\nArchitecture: all\n'
                 'Maintainer: Test <test@example.invalid>\nDescription: local path fixture\n')
+            (root / 'pkg/DEBIAN').chmod(0o755)
             deb = root / 'spark-test-local_1_all.deb'
             subprocess.run(['dpkg-deb', '--build', str(root / 'pkg'), str(deb)], check=True, capture_output=True)
             (root / 'status').touch()

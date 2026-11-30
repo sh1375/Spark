@@ -139,7 +139,7 @@ trap - EXIT
 
 source_dir="${SPARK_ROOT}/deploy/spark-cli"
 for path in \
-  spark spark-airgap spark-ui.py spark-ui-core.py spark-migrate \
+  spark spark-airgap spark-ui.py spark-ui-base.py spark-ui-core.py spark-migrate \
   lib/airgap.sh lib/airgap-build.sh lib/airgap-runtime.sh lib/installation-universal.sh \
   lib/airgap-edge-functions.sh lib/airgap-edge-functions-runtime-fix.sh lib/airgap-edge-final.sh \
   lib/airgap-observability-quiet.sh lib/airgap-observability-quiet-base.sh; do
@@ -163,16 +163,19 @@ python3 "${source_dir}/spark-ui.py" --self-test
 stage="$(mktemp -d /usr/local/lib/spark-manager.airgap.XXXXXX)"
 chmod 0755 "$stage"
 install -d -m 0755 "${stage}/lib"
+cp -a "$source_dir/." "$stage/"
 install -m 0755 "${source_dir}/spark" "${stage}/spark"
 install -m 0755 "${source_dir}/spark-airgap" "${stage}/spark-airgap"
 install -m 0644 "${source_dir}/spark-ui.py" "${stage}/spark-ui.py"
 install -m 0644 "${source_dir}/spark-ui-core.py" "${stage}/spark-ui-core.py"
+install -m 0644 "${source_dir}/spark-ui-base.py" "${stage}/spark-ui-base.py"
 for file in "${source_dir}"/lib/*.sh; do
   install -m 0644 "$file" "${stage}/lib/$(basename "$file")"
 done
 printf '%s\n' "$spark_commit" >"${stage}/.spark-control-plane-commit"
 chmod 0644 "${stage}/.spark-control-plane-commit"
 
+python3 "$stage/spark-ui.py" --self-test
 rm -rf "$TARGET"
 mv "$stage" "$TARGET"
 chmod 0755 "$TARGET"

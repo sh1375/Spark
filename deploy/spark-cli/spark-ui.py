@@ -5,8 +5,6 @@ from __future__ import annotations
 import importlib.util
 import os
 import sys
-import tempfile
-import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -21,19 +19,7 @@ SPARK_UI_VERSION = "3.1.0+20260910.1"
 def _resolve_base() -> Path:
     if BASE_PATH.is_file():
         return BASE_PATH
-    revision = os.environ.get("SPARK_MANAGER_REVISION", "main").strip() or "main"
-    url = f"https://raw.githubusercontent.com/sh1375/Spark/{revision}/deploy/spark-cli/spark-ui-base.py"
-    request = urllib.request.Request(url, headers={"User-Agent": "spark-manager-ui"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        payload = response.read()
-    handle = tempfile.NamedTemporaryFile(prefix="spark-ui-base-", suffix=".py", delete=False)
-    try:
-        handle.write(payload)
-        handle.flush()
-    finally:
-        handle.close()
-    return Path(handle.name)
-
+    raise SystemExit("Spark UI base is missing. Restore the verified local Manager package; network fallback is disabled.")
 
 base_path = _resolve_base()
 spec = importlib.util.spec_from_file_location("spark_ui_base", base_path)

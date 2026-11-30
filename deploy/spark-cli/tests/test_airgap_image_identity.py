@@ -105,6 +105,7 @@ make_repos() {
 _airgap_edge_cache_dependencies() { printf 'cached\n' >"$2/cache"; }
 airgap_build_apt_payload() {
   mkdir -p "$WORK/deb-fixture/DEBIAN"
+  chmod 0755 "$WORK/deb-fixture/DEBIAN"
   printf 'Package: fixture\nVersion: 1\nArchitecture: amd64\nMaintainer: Test <test@example.invalid>\nDescription: fixture\n' >"$WORK/deb-fixture/DEBIAN/control"
   dpkg-deb --build "$WORK/deb-fixture" "$1/example.deb" >/dev/null
   printf 'fixture\n' >"$1/requested-packages.txt"

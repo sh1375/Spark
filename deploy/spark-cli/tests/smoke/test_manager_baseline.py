@@ -45,26 +45,26 @@ class ManagerBaselineTests(unittest.TestCase):
         actual = [
             action.action_id
             for category, actions in self.ui.core.CATEGORIES
-            if category == "Installation"
+            if category == "Installation Internet"
             for action in actions
             if action.action_id.startswith("install-") and action.action_id != "install-all"
         ]
         expected = json.loads((FIXTURES / "install_steps.json").read_text())
         self.assertEqual(actual, expected)
 
-    def test_overview_golden_output(self):
+    def test_diagnostics_golden_output(self):
         actual = [
             {"id": action.action_id, "label": action.label, "risk": action.risk, "special": action.special}
             for category, actions in self.ui.core.CATEGORIES
-            if category == "Overview"
+            if category == "Diagnostics"
             for action in actions
             if not action.special
         ]
-        expected = json.loads((BASELINE / "overview.json").read_text())
+        expected = json.loads((BASELINE / "diagnostics.json").read_text())
         self.assertEqual(actual, expected)
 
     def test_existing_ui_self_test(self):
-        self.assertEqual(self.ui.logical_self_test(), 0)
+        self.assertEqual(self.ui.provisioning_self_test(), 0)
 
 
 if __name__ == "__main__":

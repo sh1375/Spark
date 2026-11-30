@@ -16,7 +16,6 @@ SPARK_UI_VERSION = "3.1.0+20260910.1"
 HERE = Path(__file__).resolve().parent
 CORE_CANDIDATES = [
     HERE / "spark-ui-core.py",
-    Path("/opt/spark/deploy/spark-cli/spark-ui-core.py"),
 ]
 CORE_PATH = next((p for p in CORE_CANDIDATES if p.is_file()), None)
 if CORE_PATH is None:

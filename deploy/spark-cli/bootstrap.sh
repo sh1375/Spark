@@ -220,12 +220,12 @@ done_step 'Download complete.'
 
 step '2/3' 'Validating package...'
 source_dir="$tmp/repo/deploy/spark-cli"
-[[ -f "$source_dir/spark" && -f "$source_dir/spark-ui.py" && -d "$source_dir/lib" ]] || {
+[[ -f "$source_dir/spark" && -f "$source_dir/spark-ui.py" && -f "$source_dir/spark-ui-base.py" && -f "$source_dir/spark-ui-core.py" && -d "$source_dir/lib" ]] || {
   echo 'Downloaded Spark Manager payload is incomplete.' >&2
   exit 1
 }
 
-# Fast local syntax checks only; no revision/version/checksum matching.
+# Validate the complete local UI before replacing the installed control plane.
 bash -n "$source_dir/spark"
 [[ ! -f "$source_dir/spark-airgap" ]] || bash -n "$source_dir/spark-airgap"
 [[ ! -f "$source_dir/spark-migrate" ]] || bash -n "$source_dir/spark-migrate"
@@ -238,6 +238,7 @@ for value in sys.argv[1:]:
     if path.is_file():
         compile(path.read_text(encoding='utf-8'), str(path), 'exec')
 PYCODE
+python3 "$source_dir/spark-ui.py" --self-test
 done_step 'Package ready.'
 
 step '3/3' 'Installing Spark Manager...'
