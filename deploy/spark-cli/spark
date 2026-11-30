@@ -337,6 +337,7 @@ Run without an option to open the full-screen dynamic control center.
   --update        Update Spark application without opening the UI
   --resources     Show server resource usage without opening the UI
   --ui-self-test  Validate the installed curses UI runtime
+  security-bootstrap-status  Check initial administrator readiness (read-only)
 EOF_HELP
     ;;
   --test) spark_backend_action diagnostic-full ;;
@@ -344,6 +345,7 @@ EOF_HELP
   --update) spark_backend_action app-update ;;
   --resources) spark_backend_action resources ;;
   --ui-self-test) spark_ui_self_test ;;
+  security-bootstrap-status) spark_backend_action security-bootstrap-status ;;
   --backend-action)
     shift
     spark_backend_action "$@"
