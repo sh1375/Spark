@@ -1,0 +1,26 @@
+name: Airgap Deno regression
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deno-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check shell syntax and Deno contract
+        run: |
+          bash -n deploy/spark-cli/lib/airgap-edge-functions-runtime-fix.sh
+          bash -n deploy/spark-cli/lib/airgap-edge-final.sh
+          bash -n deploy/spark-cli/apply-edge-functions-supplement.sh
+          bash -n deploy/spark-cli/tests/deno-airgap-smoke.sh
+          python3 deploy/spark-cli/tests/test_airgap_deno_contract.py
+          python3 -m unittest discover -s deploy/spark-cli/tests -p test_airgap_cache_activation.py -v
+      - name: Test pinned runtime and all application dependencies offline
+        run: bash deploy/spark-cli/tests/deno-airgap-smoke.sh

@@ -49,7 +49,7 @@ root="$(find "$work" -mindepth 1 -maxdepth 1 -type d -name 'spark-edge-functions
 [[ -n "$root" ]] || { echo "Edge Functions supplement root is missing." >&2; exit 1; }
 
 for path in \
-  metadata/manifest.env manifest.json SHA256SUMS \
+  metadata/manifest.env metadata/edge-runtime.env manifest.json SHA256SUMS \
   edge-functions/.spark-bundled-functions edge-functions/deno.jsonc edge-functions/main/index.ts; do
   [[ -f "${root}/${path}" ]] || { echo "Supplement is missing: $path" >&2; exit 1; }
 done
@@ -119,6 +119,19 @@ cache_mount_name="$(docker inspect "$FUNCTIONS_CONTAINER" \
   exit 1
 }
 
+# Resolve the real host volume; do not assume utilities exist in Edge Runtime.
+cache_mountpoint="$(docker volume inspect "$cache_mount_name" --format '{{.Mountpoint}}')"
+[[ -n "$cache_mountpoint" && -d "$cache_mountpoint" ]] || { echo "Deno volume mountpoint missing." >&2; exit 1; }
+cache_mountpoint="$(readlink -f "$cache_mountpoint")"
+[[ "$cache_mountpoint" != / && "$cache_mountpoint" != /var && "$cache_mountpoint" != /var/lib && "$cache_mountpoint" != "$functions_dir" ]] || { echo "Unsafe Deno mountpoint." >&2; exit 1; }
+
+expected_image_id="$(sed -n 's/^EDGE_RUNTIME_IMAGE_ID=//p' "$root/metadata/edge-runtime.env" | tail -n1)"
+base_image_id="$(sed -n 's/^EDGE_RUNTIME_IMAGE_ID=//p' "$active_root/metadata/edge-runtime.env" | tail -n1)"
+actual_image_id="$(docker inspect "$FUNCTIONS_CONTAINER" --format '{{.Image}}')"
+[[ "$expected_image_id" =~ ^sha256:[0-9a-f]{64}$ && "$expected_image_id" == "$base_image_id" && "$expected_image_id" == "$actual_image_id" ]] || {
+  echo "Edge Runtime image identity differs from verified bundle." >&2; exit 1;
+}
+
 actual_image="$(docker inspect "$FUNCTIONS_CONTAINER" --format '{{.Config.Image}}' 2>/dev/null || true)"
 [[ "$actual_image" == "$expected_image" ]] || {
   echo "Edge Runtime image mismatch: supplement=${expected_image}, live=${actual_image:-unknown}." >&2
@@ -159,13 +172,14 @@ stamp="$(date -u +%Y%m%d-%H%M%S)"
 backup="${BACKUP_DIR}/edge-functions-before-${stamp}.tar.gz"
 cache_backup="${BACKUP_DIR}/edge-deno-cache-before-${stamp}.tar.gz"
 failure_log="${BACKUP_DIR}/edge-functions-failed-${stamp}.log"
-tar -C "$(dirname "$functions_dir")" -czf "$backup" "$(basename "$functions_dir")"
-
-docker run --rm --network none \
-  -v "${cache_mount_name}:/cache:ro" \
-  -v "${BACKUP_DIR}:/backup" \
-  --entrypoint sh "$actual_image" -c \
-  "tar -C /cache -czf /backup/$(basename "$cache_backup") ." >/dev/null
+# Snapshot both source and cache only while the worker is stopped.
+docker compose --env-file "${runtime}/.env" -f "${runtime}/docker-compose.yml" stop functions >/dev/null
+if ! tar -C "$(dirname "$functions_dir")" -czf "$backup" "$(basename "$functions_dir")" ||
+   ! tar -C "$cache_mountpoint" -czf "$cache_backup" .; then
+  docker compose --env-file "${runtime}/.env" -f "${runtime}/docker-compose.yml" start functions >/dev/null || true
+  echo "Unable to back up original sources and cache; supplement not applied." >&2
+  exit 1
+fi
 
 capture_failure_logs() {
   docker logs --since 10m "$FUNCTIONS_CONTAINER" >"$failure_log" 2>&1 || true
@@ -174,36 +188,40 @@ capture_failure_logs() {
 }
 
 restore_cache() {
-  docker run --rm --network none \
-    -v "${cache_mount_name}:/cache" \
-    -v "${BACKUP_DIR}:/backup:ro" \
-    --entrypoint sh "$actual_image" -c \
-    "find /cache -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; tar -C /cache -xzf /backup/$(basename "$cache_backup")" >/dev/null 2>&1 || true
+  local restore_dir="$work/restore-cache"
+  mkdir -p "$restore_dir" &&
+    tar -C "$restore_dir" -xzf "$cache_backup" &&
+    rsync -a --delete "$restore_dir/" "$cache_mountpoint/"
 }
 
 rollback() {
   echo "Rolling back previous Edge Functions sources and Deno cache..." >&2
-  docker compose --env-file "${runtime}/.env" -f "${runtime}/docker-compose.yml" stop functions >/dev/null 2>&1 || true
-  rm -rf "$functions_dir"
-  tar -C "$(dirname "$functions_dir")" -xzf "$backup"
-  restore_cache
-  docker compose --env-file "${runtime}/.env" -f "${runtime}/docker-compose.yml" start functions >/dev/null 2>&1 || true
+  docker compose --env-file "${runtime}/.env" -f "${runtime}/docker-compose.yml" stop functions >/dev/null 2>&1 || return 1
+  mkdir -p "$work/restore-functions" &&
+    tar -C "$work/restore-functions" -xzf "$backup" &&
+    rsync -a --delete "$work/restore-functions/$(basename "$functions_dir")/" "$functions_dir/" &&
+    restore_cache &&
+    docker compose --env-file "${runtime}/.env" -f "${runtime}/docker-compose.yml" start functions >/dev/null
 }
 
-# Stop the worker so source/cache activation is atomic from the runtime's view.
-docker compose --env-file "${runtime}/.env" -f "${runtime}/docker-compose.yml" stop functions >/dev/null
-rsync -a --delete "${root}/edge-functions/" "${functions_dir}/"
+activate_payload() {
+  local cache_diff source_diff
+  rsync -a --delete "${root}/edge-functions/" "${functions_dir}/" || return 1
+  rsync -a --delete "${root}/deno-cache/" "${cache_mountpoint}/" || return 1
+  [[ "$(find "$cache_mountpoint" -type f | wc -l | tr -d '[:space:]')" == "$expected_cache_files" ]] || return 1
+  cache_diff="$(rsync -rlcni --delete "${root}/deno-cache/" "${cache_mountpoint}/")" || return 1
+  source_diff="$(rsync -rlcni --delete "${root}/edge-functions/" "${functions_dir}/")" || return 1
+  [[ -z "$cache_diff" && -z "$source_diff" ]] || return 1
+  docker compose --env-file "${runtime}/.env" -f "${runtime}/docker-compose.yml" start functions >/dev/null
+}
 
-docker run --rm --network none \
-  -v "${cache_mount_name}:/cache" \
-  -v "${root}/deno-cache:/seed:ro" \
-  --entrypoint sh "$actual_image" -c '
-set -eu
-find /cache -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
-cp -a /seed/. /cache/
-'
-
-docker compose --env-file "${runtime}/.env" -f "${runtime}/docker-compose.yml" start functions >/dev/null
+# Never start a partially copied or corrupted source/cache snapshot.
+if ! activate_payload; then
+  capture_failure_logs
+  rollback || echo "Rollback incomplete; inspect the stopped runtime and backups." >&2
+  echo "Supplement activation failed." >&2
+  exit 1
+fi
 sleep 3
 
 anon="$(sed -n 's/^ANON_KEY=//p' "${runtime}/.env" | tail -n1)"
