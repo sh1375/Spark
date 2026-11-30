@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
-  security-regression:
+  remaining-regression:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -18,11 +18,17 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Edge authorization regression
-        run: npm run test:phase5-edge-gates
-      - name: Focused audit regression
-        if: ${{ !cancelled() }}
-        run: npm run test:audit-focused
-      - name: Full application regression
-        if: ${{ !cancelled() }}
-        run: npm test
+      - name: Run every remaining regression suite independently
+        shell: bash
+        run: |
+          failed=0
+          for suite in test:approval-delegate test:minutes-five-fixes test:minutes-followup-runtime test:decision-deadline-filters test:followup-reminder test:auth-security-config test:auth-unified-login test:theme-sync test:phase3-totp test:phase3b-security test:phase3c-security test:phase4-lifecycle test:phase5-login test:phase5-gateway test:phase5-session-issuers test:phase5-cutover test:phase5-phone-otp-config test:phase5-phone-otp-challenge-table test:phase5-phone-otp-rate-limit-table test:phase5-phone-otp-rate-limit-rpc test:phase5-phone-otp-create-challenge-rpc test:phase5-phone-otp-delivery-result-rpc test:phase5-phone-otp-claim-challenge-rpc test:phase5-phone-otp-complete-claim-rpc test:phase5-phone-otp-release-claim-rpc test:phase5-phone-otp-gateway-method test:phase5-phone-otp-gateway-finalization-rpc test:phase5-phone-otp-request-edge test:phase5-phone-otp-verify-edge test:phase5-phone-otp-gateway-flow test:phase5-phone-otp-gateway-reconciliation-rpc test:phase5-phone-otp-activation test:phase5-phone-otp-login-ui test:phase8-identity-health test:phase8-runtime-p0 test:phase8-ready-gates; do
+            echo "QA_SUITE_START $suite"
+            if npm run "$suite"; then
+              echo "QA_SUITE_RESULT $suite PASS"
+            else
+              echo "QA_SUITE_RESULT $suite FAIL"
+              failed=1
+            fi
+          done
+          exit "$failed"
