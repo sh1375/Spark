@@ -4,7 +4,11 @@ CLI="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT="$(cd "$CLI/../.." && pwd)"
 work="$(mktemp -d)"
 cid=""
-cleanup() { if [[ -n "$cid" ]]; then docker rm -f "$cid" >/dev/null 2>&1 || true; fi; rm -rf -- "$work"; }
+cleanup() {
+  if [[ -n "$cid" ]]; then docker rm -f "$cid" >/dev/null 2>&1 || true; fi
+  # The isolated runtime creates root-owned cache files on the bind mount.
+  if [[ $(id -u) == 0 ]]; then rm -rf -- "$work"; else sudo -n rm -rf -- "$work"; fi
+}
 trap cleanup EXIT
 info() { printf "%s\n" "$*"; }
 fail() { printf "%s\n" "$*" >&2; }
