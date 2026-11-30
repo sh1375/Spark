@@ -556,3 +556,23 @@ version_info() {
     fi
   } 2>&1 | tee -a "$CURRENT_LOG"
 }
+
+security_bootstrap_status() {
+  local result security_total security_active admin_total history_total
+  if ! result="$(docker exec supabase-db psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -F '|' -c 'BEGIN READ ONLY; SELECT count(*) FILTER (WHERE is_security_admin), count(*) FILTER (WHERE is_security_admin AND is_active), count(*) FILTER (WHERE is_admin), (SELECT count(*) FROM public.security_admin_role_history) FROM public.profiles; COMMIT;')"; then
+    printf '%s\n' 'BOOTSTRAP_STATUS_UNKNOWN: database query failed.' >&2
+    return 1
+  fi
+  if [[ ! "$result" =~ ^[0-9]+\|[0-9]+\|[0-9]+\|[0-9]+$ ]]; then
+    printf '%s\n' 'BOOTSTRAP_STATUS_UNKNOWN: unexpected database response.' >&2
+    return 1
+  fi
+  IFS='|' read -r security_total security_active admin_total history_total <<< "$result"
+  printf 'Security admins: %s\nActive security admins: %s\nAdmins: %s\nSecurity role history entries: %s\n' "$security_total" "$security_active" "$admin_total" "$history_total"
+  if [[ "$security_total" != 0 || "$admin_total" != 0 || "$history_total" != 0 ]]; then
+    printf '%s\n' 'NOT_FIRST_INSTALL: use the approved management or recovery workflow.'
+  else
+    printf '%s\n' 'OPERATOR_REVIEW_REQUIRED: counts alone do not authorize bootstrap.'
+  fi
+  printf '%s\n' 'Read-only diagnostic; no role or authentication setting was changed.'
+}

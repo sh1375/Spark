@@ -167,3 +167,21 @@ Update Production فقط کد و Runtime برنامه را به‌روزرسان
 ## نصب و مدیریت LiveKit از Spark Manager
 
 مراحل 19 تا 21 پلتفرم کامل LiveKit را نصب می‌کنند: Configuration/TLS/Secrets، Runtime شامل SFU/Redis/Egress/Ingress/TURN و سپس validation کامل. در Single Host، Nginx اصلی Spark مالک 80/443 می‌ماند و Caddy مستقل LiveKit profile-gated است. Dashboard همچنین Diagnostic، Restart و Cleanup اختصاصی LiveKit دارد.
+
+### First Security Admin — Preflight
+
+From the Manager's **Security** menu, select **First Security Admin — Preflight**,
+or run `sudo spark security-bootstrap-status` on the intended database host.
+This is a read-only diagnostic, not a role assignment mechanism. It reports
+total administrators, total/active security administrators and security-role
+history entries. Missing tables, database failures and unexpected output are
+reported as unknown. Zero counts require operator review, not automatic approval.
+
+The eventual one-time provisioning action must use an explicitly authorized
+deployment operator, an independently verified target identity and MFA enrollment,
+a durable private completion marker, serialized transaction semantics and the
+existing security-role audit contract. It must not be exposed as a public RPC,
+disable MFA/RLS or silently promote a registered user. An existing or historical
+administrator must route to the approved recovery process instead. The
+preflight deliberately does not implement role assignment until these contracts
+are verified against the authoritative database schema and integration tests.

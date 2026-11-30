@@ -230,6 +230,7 @@ spark_backend_dispatch_inner() {
     security-studio-open) new_log "supabase-studio-open"; open_supabase_studio_access ;;
     security-studio-close) new_log "supabase-studio-close"; close_supabase_studio_access ;;
     security-report) security_status_report ;;
+    security-bootstrap-status) security_bootstrap_status ;;
     security-account-unlock) new_log "account-unlock"; spark_account_unlock ;;
 
     # Compatibility actions retained for older installed UIs.
