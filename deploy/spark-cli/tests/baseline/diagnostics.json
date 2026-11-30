@@ -1,0 +1,62 @@
+[
+  {
+    "id": "diagnostic-full",
+    "label": "Full validation",
+    "risk": "safe",
+    "special": ""
+  },
+  {
+    "id": "diagnostic-installation-status",
+    "label": "Installation status (17 steps)",
+    "risk": "safe",
+    "special": ""
+  },
+  {
+    "id": "diagnostic-frontend",
+    "label": "Frontend",
+    "risk": "safe",
+    "special": ""
+  },
+  {
+    "id": "diagnostic-api",
+    "label": "API / Auth / Functions",
+    "risk": "safe",
+    "special": ""
+  },
+  {
+    "id": "diagnostic-docker",
+    "label": "Docker status",
+    "risk": "safe",
+    "special": ""
+  },
+  {
+    "id": "diagnostic-nginx",
+    "label": "Nginx status & logs",
+    "risk": "safe",
+    "special": ""
+  },
+  {
+    "id": "diagnostic-schedulers",
+    "label": "Schedulers status & logs",
+    "risk": "safe",
+    "special": ""
+  },
+  {
+    "id": "diagnostic-exposure",
+    "label": "DB/API exposure",
+    "risk": "safe",
+    "special": ""
+  },
+  {
+    "id": "diagnostic-dns-ssl",
+    "label": "DNS & SSL",
+    "risk": "safe",
+    "special": ""
+  },
+  {
+    "id": "diagnostic-ports",
+    "label": "Listening ports & UFW",
+    "risk": "safe",
+    "special": ""
+  }
+]

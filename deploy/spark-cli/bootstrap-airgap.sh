@@ -8,7 +8,7 @@ CLI_PATH=/usr/local/bin/spark
 AIRGAP_CLI_PATH=/usr/local/bin/spark-airgap
 MIGRATE_PATH=/usr/local/bin/spark-migrate
 SPARK_ROOT=/opt/spark
-EXPECTED_VERSION="3.1.0+20260910.1"
+EXPECTED_VERSION="4.0.0"
 EXPECTED_AIRGAP_VERSION="3.1.0+20260916.4"
 EXPECTED_UI_VERSION="3.1.0+20260910.1"
 
@@ -36,6 +36,7 @@ done
 preserve_control_plane=0
 if [[ -f "$TARGET/lib/airgap-auto.sh" && -f "$TARGET/lib/airgap-edge-functions.sh" \
       && -f "$TARGET/lib/airgap-dnsless-runtime.sh" \
+      && -f "$TARGET/spark-ui-base.py" && -f "$TARGET/spark-ui-core.py" \
       && -f "$TARGET/bootstrap-airgap.sh" && -x "$CLI_PATH" && -x "$AIRGAP_CLI_PATH" && -x "$MIGRATE_PATH" ]]; then
   if [[ "$($CLI_PATH --version 2>/dev/null || true)" == "Spark Server Manager ${EXPECTED_VERSION}" \
         && "$($AIRGAP_CLI_PATH --version 2>/dev/null || true)" == "Spark Air-Gapped Installer ${EXPECTED_AIRGAP_VERSION}" ]]; then
@@ -131,7 +132,7 @@ git -C "$SPARK_ROOT" remote set-url origin https://github.com/sh1375/Spark.git
 git -C "$SPARK_ROOT" update-ref refs/remotes/origin/main "$spark_commit"
 
 source_dir="$SPARK_ROOT/deploy/spark-cli"
-for path in spark spark-airgap spark-ui.py spark-ui-core.py spark-migrate lib/airgap.sh lib/airgap-build.sh lib/airgap-runtime.sh lib/airgap-dnsless-runtime.sh lib/installation-universal.sh; do
+for path in spark spark-airgap spark-ui.py spark-ui-base.py spark-ui-core.py spark-migrate lib/airgap.sh lib/airgap-build.sh lib/airgap-runtime.sh lib/airgap-dnsless-runtime.sh lib/installation-universal.sh; do
   [[ -f "$source_dir/$path" ]] || { echo "Air-gap capable Spark source is missing: $path" >&2; exit 1; }
 done
 
@@ -154,11 +155,14 @@ else
   stage="$(mktemp -d /usr/local/lib/spark-manager.airgap.XXXXXX)"
   chmod 0755 "$stage"
   install -d -m 0755 "$stage/lib"
+  cp -a "$source_dir/." "$stage/"
   install -m 0755 "$source_dir/spark" "$stage/spark"
   install -m 0755 "$source_dir/spark-airgap" "$stage/spark-airgap"
   install -m 0644 "$source_dir/spark-ui.py" "$stage/spark-ui.py"
   install -m 0644 "$source_dir/spark-ui-core.py" "$stage/spark-ui-core.py"
+  install -m 0644 "$source_dir/spark-ui-base.py" "$stage/spark-ui-base.py"
   for file in "$source_dir"/lib/*.sh; do install -m 0644 "$file" "$stage/lib/$(basename "$file")"; done
+  python3 "$stage/spark-ui.py" --self-test
   rm -rf "$TARGET"
   mv "$stage" "$TARGET"
   chmod 0755 "$TARGET"

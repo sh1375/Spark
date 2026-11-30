@@ -1,11 +1,5 @@
 {
-  "Overview": [
-    "diagnostic-full",
-    "resources",
-    "version-info",
-    "@recent-logs"
-  ],
-  "Installation": [
+  "Installation Internet": [
     "install-01",
     "install-02",
     "install-03",
@@ -25,7 +19,7 @@
     "install-18",
     "install-all"
   ],
-  "Installation Air-Gapped": [
+  "Installation Air-Gap": [
     "airgap-build",
     "airgap-validate",
     "airgap-import",
@@ -35,13 +29,6 @@
     "airgap-build-target-patch",
     "airgap-apply-target-patch",
     "airgap-auto-target-bootstrap"
-  ],
-  "Architecture & Provisioning": [
-    "architecture-overview",
-    "architecture-profile",
-    "architecture-validate",
-    "architecture-network",
-    "architecture-status"
   ],
   "Diagnostics": [
     "diagnostic-full",
@@ -57,35 +44,11 @@
     "diagnostic-ports",
     "@recent-logs"
   ],
-  "Application": [
-    "app-update",
-    "diagnostic-full",
-    "version-info"
-  ],
-  "System": [
-    "linux-update",
-    "resources",
-    "diagnostic-ports"
-  ],
   "Security": [
-    "security-db-info",
-    "security-db-test",
-    "security-db-open",
-    "security-db-close",
-    "security-studio-info",
-    "security-studio-open",
-    "security-studio-close",
     "security-report",
     "security-account-unlock",
     "diagnostic-exposure",
     "version-info"
-  ],
-  "Services": [
-    "service-status",
-    "service-functions",
-    "service-nginx",
-    "service-supabase",
-    "service-timers"
   ],
   "Backups": [
     "backup-create",
@@ -100,26 +63,52 @@
     "cleanup-frontend",
     "cleanup-source",
     "cleanup-logs",
-    "backup-restore-plain",
+    "cleanup-backups",
     "cleanup-history",
     "cleanup-full",
     "cleanup-manager"
   ],
-  "Certificates": [
-    "cert-list",
-    "cert-dry-run",
-    "cert-renew"
+  "Application": [
+    "app-update",
+    "app-build-offline-update",
+    "app-update-offline",
+    "app-npm-update",
+    "app-node-update",
+    "app-packages-update",
+    "app-npm-outdated",
+    "app-npm-audit-production",
+    "app-npm-audit-all",
+    "app-npm-list",
+    "app-npm-doctor",
+    "app-nginx-gzip",
+    "app-active-version"
   ],
-  "Node / npm": [
-    "npm-versions",
-    "npm-update",
-    "npm-ci",
-    "npm-audit",
-    "npm-audit-prod",
-    "npm-outdated",
-    "npm-fix-dry"
+  "Database": [
+    "database-update-supabase",
+    "security-db-info",
+    "security-db-test",
+    "security-db-open",
+    "security-db-close",
+    "security-studio-info",
+    "security-studio-open",
+    "security-studio-close"
+  ],
+  "Linux System": [
+    "linux-update",
+    "resources",
+    "linux-network",
+    "linux-firewall",
+    "linux-version",
+    "linux-package-version",
+    "linux-reboot",
+    "linux-history-delete",
+    "linux-log-delete",
+    "linux-cache-delete",
+    "linux-user-active"
   ],
   "Manager": [
+    "manager-airgap-build",
+    "manager-airgap-install-environment",
     "manager-update",
     "@recent-logs"
   ]
