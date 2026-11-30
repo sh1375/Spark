@@ -5,7 +5,7 @@ import { CalendarViewProps } from './CalendarViewTypes';
 export function MonthView(p: CalendarViewProps) {
   const {
     mainMonthDays, currentJy, currentJm,
-    isToday, isSelected, getOccasionsForDay, getMeetings, getMeetingColor, toFarsiTime,
+    isToday, isSelected, getOccasionsForDay, getAllDayEventsForDay, getMeetings, getMeetingColor, toFarsiTime,
     setSelectedJy, setSelectedJm, setSelectedJd, setMonthDayPopup, onCreateMeetingForDay,
   } = p;
 
@@ -29,6 +29,8 @@ export function MonthView(p: CalendarViewProps) {
             const isSel = isSelected(currentJy, currentJm, day);
             const isFri = idx % 7 === 6;
             const dayOcc = getOccasionsForDay(currentJy, currentJm, day);
+            const dayEvents = getAllDayEventsForDay(currentJy, currentJm, day);
+            const hiddenCount = Math.max(0, dayEvents.length - 2) + Math.max(0, dm.length - 3);
             const hasHoliday = dayOcc.some((o: any) => o.is_holiday);
 
             return (
@@ -88,6 +90,19 @@ export function MonthView(p: CalendarViewProps) {
                 )}
 
                 <div className="mt-0.5 space-y-0.5">
+                  {dayEvents.slice(0, 2).map(ev => (
+                    <div
+                      key={ev.id}
+                      title={ev.title}
+                      className={`truncate rounded-lg px-1 py-0.5 text-[8px] font-medium leading-tight sm:px-1.5 sm:text-[10px] ${ev.type === 'leave'
+                        ? 'bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300'
+                        : ev.type === 'meeting'
+                          ? 'bg-cyan-100 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300'
+                          : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'}`}
+                    >
+                      {ev.title}
+                    </div>
+                  ))}
                   {dm.slice(0, 3).map(m => {
                     const c = getMeetingColor(m);
                     const delegateStatus = m.owner_delegate_status;
@@ -119,9 +134,9 @@ export function MonthView(p: CalendarViewProps) {
                       </div>
                     );
                   })}
-                  {dm.length > 3 && (
+                  {hiddenCount > 0 && (
                     <div className="px-1 text-[9px] font-bold text-violet-600 dark:text-violet-300 sm:text-[10px]">
-                      +{toFarsiDigits(dm.length - 3)} مورد دیگر
+                      +{toFarsiDigits(hiddenCount)} مورد دیگر
                     </div>
                   )}
                 </div>
