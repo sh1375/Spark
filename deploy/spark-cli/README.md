@@ -168,20 +168,38 @@ Update Production فقط کد و Runtime برنامه را به‌روزرسان
 
 مراحل 19 تا 21 پلتفرم کامل LiveKit را نصب می‌کنند: Configuration/TLS/Secrets، Runtime شامل SFU/Redis/Egress/Ingress/TURN و سپس validation کامل. در Single Host، Nginx اصلی Spark مالک 80/443 می‌ماند و Caddy مستقل LiveKit profile-gated است. Dashboard همچنین Diagnostic، Restart و Cleanup اختصاصی LiveKit دارد.
 
-### First Security Admin — Preflight
+### First Security Admin — initial deployment
 
-From the Manager's **Security** menu, select **First Security Admin — Preflight**,
-or run `sudo spark security-bootstrap-status` on the intended database host.
-This is a read-only diagnostic, not a role assignment mechanism. It reports
-total administrators, total/active security administrators and security-role
-history entries. Missing tables, database failures and unexpected output are
-reported as unknown. Zero counts require operator review, not automatic approval.
+Use **Security → First Security Admin — Preflight** (or
+`sudo spark security-bootstrap-status`) for a read-only count diagnostic.
 
-The eventual one-time provisioning action must use an explicitly authorized
-deployment operator, an independently verified target identity and MFA enrollment,
-a durable private completion marker, serialized transaction semantics and the
-existing security-role audit contract. It must not be exposed as a public RPC,
-disable MFA/RLS or silently promote a registered user. An existing or historical
-administrator must route to the approved recovery process instead. The
-preflight deliberately does not implement role assignment until these contracts
-are verified against the authoritative database schema and integration tests.
+For a new, independently verified installation with no current or historical
+administrator, use **Security → First Security Admin — Provision** (or
+`sudo spark security-bootstrap-provision`) from an interactive console on the
+intended self-hosted database server. Verify the deployment path, container,
+candidate identity and verified TOTP enrollment independently before approving
+the exact confirmation shown by the Manager. Supply an authorized change reason.
+The operator must already have root access and the local Docker socket; no
+browser session, password, MFA secret or public RPC is used.
+
+The deployment SQL validates the identity, verified TOTP factor, account state,
+and absence of existing or historical role assignments inside a serialized
+transaction. It writes role history, a security audit event and an independent
+private one-time marker atomically with the role assignment. Existing triggers
+remain enabled; any error aborts the transaction. Existing installations must
+use their approved administrator management or recovery workflow instead.
+Do not reset or remove the marker to recover an administrator. Preserve it in
+database backups. The marker is created by the explicit deployment operation,
+not by an automatic schema migration or an application startup hook.
+
+Integration test on a disposable self-hosted test server only:
+
+```bash
+SPARK_BOOTSTRAP_TEST_ISOLATED=YES bash deploy/spark-cli/tests/test_first_admin_provisioning.sh
+```
+
+The test creates and removes its own temporary database with synthetic records;
+it must not be pointed at an operational installation. It verifies successful
+provisioning, rejected candidates and repeated operations, and transactional
+rollback when audit insertion fails. This fixture test does not replace
+verification against the authoritative deployed database schema.

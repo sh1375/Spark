@@ -210,12 +210,18 @@ def _extend_categories() -> None:
 
     original_security = by_name.get("Security", [])
     database = _database_actions(original_security)
-    security = [action for action in original_security if action.action_id not in DATABASE_ACTION_IDS and action.action_id != "security-bootstrap-status"]
+    security = [action for action in original_security if action.action_id not in DATABASE_ACTION_IDS and action.action_id not in {"security-bootstrap-status", "security-bootstrap-provision"}]
     security.append(core.Action(
         "security-bootstrap-status",
         "First Security Admin — Preflight",
         "Read-only check of administrator counts and role history; never grants access.",
         "safe",
+    ))
+    security.append(core.Action(
+        "security-bootstrap-provision",
+        "First Security Admin — Provision",
+        "First installation only; explicitly confirm local deployment and verified candidate.",
+        "confirm",
     ))
 
     core.CATEGORIES[:] = [
