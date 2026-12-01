@@ -576,3 +576,39 @@ security_bootstrap_status() {
   fi
   printf '%s\n' 'Read-only diagnostic; no role or authentication setting was changed.'
 }
+
+security_first_admin_provision() {
+  local sql container deployment host username candidate reason approval
+  local -a docker_local=(docker --host unix:///var/run/docker.sock)
+  if [[ "$EUID" != 0 || ! -t 0 || ! -t 1 ]]; then
+    printf '%s\n' 'An interactive, authorized local deployment operator is required.' >&2
+    return 1
+  fi
+  sql="${SCRIPT_DIR}/security/first-admin-provisioning.sql"
+  [[ -r "$sql" && -S /var/run/docker.sock ]] || {
+    printf '%s\n' 'Local deployment SQL or Docker socket unavailable.' >&2; return 1;
+  }
+  container="$("${docker_local[@]}" inspect --format '{{.Id}}' supabase-db)" || return 1
+  [[ "$container" =~ ^[0-9a-f]{64}$ ]] || return 1
+  deployment="$("${docker_local[@]}" inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$container")" || return 1
+  host="$(hostname)" || return 1
+  printf '\nFirst installation only. No account recovery or existing-role management.\nHost: %s\nContainer: %s\nDeployment: %s\nDatabase: postgres\n' "$host" "$container" "$deployment"
+  read -r -p 'Exact username of independently verified initial administrator: ' username || return 1
+  [[ -n "$username" && "${#username}" -le 128 ]] || return 1
+  candidate="$(printf '%s\n' "SELECT user_id FROM public.profiles WHERE username = :'target_username';" |
+    "${docker_local[@]}" exec -i "$container" psql -X -U postgres -d postgres -qAt -v ON_ERROR_STOP=1 -v "target_username=$username")" || return 1
+  [[ "$candidate" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || {
+    printf '%s\n' 'Candidate missing or ambiguous; no action taken.' >&2; return 1;
+  }
+  printf 'Candidate: %s (%s)\n' "$username" "$candidate"
+  read -r -p 'Authorized change reason (10-500 characters): ' reason || return 1
+  [[ "${#reason}" -ge 10 && "${#reason}" -le 500 ]] || return 1
+  printf 'Independently verify the identity and TOTP enrollment. Confirm the exact deployment and candidate.\n'
+  printf 'Type exactly: PROVISION %s %s\n' "$host" "$candidate"
+  read -r approval || return 1
+  [[ "$approval" == "PROVISION $host $candidate" ]] || {
+    printf '%s\n' 'Cancelled; no changes made.'; return 1;
+  }
+  "${docker_local[@]}" exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 \
+    -v "target_user_id=$candidate" -v "target_username=$username" -v "change_reason=$reason" <"$sql"
+}
