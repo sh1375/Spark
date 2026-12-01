@@ -77,4 +77,9 @@ invoke "$candidate" fixture_candidate
 [[ "$(psql_test -qAt -c "SELECT count(*) FROM public.security_audit_events WHERE target_user_id='$candidate' AND result='success'")" = 1 ]]
 [[ "$(psql_test -qAt -c "SELECT count(*) FROM private.spark_initial_admin_install")" = 1 ]]
 expect_failure "$candidate" fixture_candidate
+# In the disposable fixture only, remove all role flags and histories to
+# prove the independent marker still prevents another first installation.
+psql_test -c "UPDATE public.profiles SET is_admin=false,is_security_admin=false; DELETE FROM public.security_admin_role_history; DELETE FROM public.security_audit_events"
+expect_failure "$candidate" fixture_candidate
+[[ "$(psql_test -qAt -c "SELECT count(*) FROM private.spark_initial_admin_install")" = 1 ]]
 echo 'PASS: isolated bootstrap integration contract'
