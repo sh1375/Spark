@@ -231,6 +231,7 @@ spark_backend_dispatch_inner() {
     security-studio-close) new_log "supabase-studio-close"; close_supabase_studio_access ;;
     security-report) security_status_report ;;
     security-bootstrap-status) security_bootstrap_status ;;
+    security-bootstrap-provision) security_first_admin_provision ;;
     security-account-unlock) new_log "account-unlock"; spark_account_unlock ;;
 
     # Compatibility actions retained for older installed UIs.
@@ -338,6 +339,7 @@ Run without an option to open the full-screen dynamic control center.
   --resources     Show server resource usage without opening the UI
   --ui-self-test  Validate the installed curses UI runtime
   security-bootstrap-status  Check initial administrator readiness (read-only)
+  security-bootstrap-provision  Provision the first administrator (interactive local deployment only)
 EOF_HELP
     ;;
   --test) spark_backend_action diagnostic-full ;;
@@ -346,6 +348,7 @@ EOF_HELP
   --resources) spark_backend_action resources ;;
   --ui-self-test) spark_ui_self_test ;;
   security-bootstrap-status) spark_backend_action security-bootstrap-status ;;
+  security-bootstrap-provision) spark_backend_action security-bootstrap-provision ;;
   --backend-action)
     shift
     spark_backend_action "$@"
