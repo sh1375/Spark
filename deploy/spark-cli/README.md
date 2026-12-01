@@ -178,7 +178,8 @@ administrator, use **Security → First Security Admin — Provision** (or
 `sudo spark security-bootstrap-provision`) from an interactive console on the
 intended self-hosted database server. Verify the deployment path, container,
 candidate identity and verified TOTP enrollment independently before approving
-the exact confirmation shown by the Manager. Supply an authorized change reason.
+the exact confirmation shown by the Manager. The initial provisioning reason is
+recorded automatically in the audit history; no manual reason entry is needed.
 The operator must already have root access and the local Docker socket; no
 browser session, password, MFA secret or public RPC is used.
 

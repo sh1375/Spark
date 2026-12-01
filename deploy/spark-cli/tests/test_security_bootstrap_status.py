@@ -44,5 +44,14 @@ class BootstrapStatusTests(unittest.TestCase):
         result = self.run_status('0|0|0|0\n0|0|0|0\n')
         self.assertNotEqual(result.returncode, 0)
 
+    def test_provisioning_uses_automatic_audit_reason(self):
+        source = (CLI / 'lib/admin.sh').read_text(encoding='utf-8')
+        provision = source.split('security_first_admin_provision() {', 1)[1]
+        self.assertNotRegex(provision, r'\bread\b[^\n]*\breason\b')
+        self.assertIn("reason='Initial Security Admin provisioning through SPARK Manager.'", provision)
+        self.assertIn('change_reason=$reason', provision)
+        self.assertIn('read -r approval', provision)
+        self.assertIn('[[ "$approval" == "PROVISION $host $candidate" ]]', provision)
+
 if __name__ == '__main__':
     unittest.main()

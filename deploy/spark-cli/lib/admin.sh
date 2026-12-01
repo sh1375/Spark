@@ -601,8 +601,7 @@ security_first_admin_provision() {
     printf '%s\n' 'Candidate missing or ambiguous; no action taken.' >&2; return 1;
   }
   printf 'Candidate: %s (%s)\n' "$username" "$candidate"
-  read -r -p 'Authorized change reason (10-500 characters): ' reason || return 1
-  [[ "${#reason}" -ge 10 && "${#reason}" -le 500 ]] || return 1
+  reason='Initial Security Admin provisioning through SPARK Manager.'
   printf 'Independently verify the identity and TOTP enrollment. Confirm the exact deployment and candidate.\n'
   printf 'Type exactly: PROVISION %s %s\n' "$host" "$candidate"
   read -r approval || return 1
