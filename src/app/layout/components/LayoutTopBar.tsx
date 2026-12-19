@@ -16,7 +16,7 @@ import type {
   LayoutUserProfile,
 } from '../types/layoutUser';
 import { ProfileDropdown } from './ProfileDropdown';
-import { usePermissions } from '../../../context/PermissionsContext';
+import { usePermissions, useSecurityAdmin } from '../../../context/PermissionsContext';
 import { canOpenPortalConfig } from '../../../features/permissions/configPermissions';
 
 function PortalButton({
@@ -77,7 +77,7 @@ export function LayoutTopBar({
   const { directTotal, groupTotal, channelTotal } = useMessageUnreadCounts();
   const unread = (hasPermission('chat') ? directTotal : 0)
     + (hasPermission('channels') ? groupTotal + channelTotal : 0);
-  const showPortalConfig = canOpenPortalConfig(isAdmin, userPermissions);
+  const showPortalConfig = canOpenPortalConfig(isAdmin, userPermissions, useSecurityAdmin());
 
   return (
     <div

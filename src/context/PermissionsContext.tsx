@@ -15,6 +15,9 @@ interface PermissionsContextValue {
   hasPermission: (key: string) => boolean;
 }
 
+export const SecurityAdminContext = createContext(false);
+export const useSecurityAdmin = () => useContext(SecurityAdminContext);
+
 const PermissionsContext = createContext<PermissionsContextValue>({
   isAdmin: false,
   userPermissions: undefined,

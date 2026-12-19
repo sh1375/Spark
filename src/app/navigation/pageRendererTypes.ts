@@ -5,6 +5,7 @@ export interface PageRendererProps {
   activePage: import('../navigation/useNavigation').PageId;
   navigate: (page: import('../navigation/useNavigation').PageId) => void;
   isAdmin: boolean;
+  isSecurityAdmin?: boolean;
   currentUserId: string | null;
   userPermissions: Record<string, boolean> | null | undefined;
   meetings: Meeting[];

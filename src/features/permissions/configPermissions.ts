@@ -29,17 +29,22 @@ export const CONFIG_SECTION_PERMISSION_KEYS = Object.values(CONFIG_SECTION_PERMI
 export function canOpenPortalConfig(
   isAdmin: boolean,
   userPermissions: Record<string, boolean> | null | undefined,
+  isSecurityAdmin = false,
 ): boolean {
   if (isAdmin || userPermissions === null) return true;
   if (!userPermissions) return false;
-  return userPermissions.config_view === true;
+  return isSecurityAdmin || userPermissions.config_view === true;
 }
 
 export function canAccessConfigSection(
   sectionKey: string,
   isAdmin: boolean,
   userPermissions: Record<string, boolean> | null | undefined,
+  isSecurityAdmin = false,
 ): boolean {
+  if (sectionKey === 'authenticator_users') return isSecurityAdmin && userPermissions !== undefined;
+  // A role-only entry must not expose sections whose portal entry permission was withheld.
+  if (isSecurityAdmin && !canOpenPortalConfig(isAdmin, userPermissions)) return false;
   if (isAdmin || userPermissions === null) return true;
   if (!userPermissions) return false;
   // The unified center accepts either existing read permission, matching its RPC.
@@ -58,12 +63,13 @@ export function getVisibleConfigNavigationItems<
   items: T[],
   isAdmin: boolean,
   userPermissions: Record<string, boolean> | null | undefined,
+  isSecurityAdmin = false,
 ): T[] {
   return items
     .map((group) => ({
       ...group,
       sub: group.sub.filter((item) =>
-        canAccessConfigSection(item.key, isAdmin, userPermissions)
+        canAccessConfigSection(item.key, isAdmin, userPermissions, isSecurityAdmin)
       ),
     }))
     .filter((group) => group.sub.length > 0) as T[];

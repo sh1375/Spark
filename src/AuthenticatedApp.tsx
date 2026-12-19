@@ -20,6 +20,7 @@ import type { Meeting } from './types';
 import type { PageRendererProps } from './app/navigation/pageRendererTypes';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthenticatedThemeSync } from './context/AuthenticatedThemeSync';
+import { SecurityAdminContext } from './context/PermissionsContext';
 import { canOpenPortalConfig } from './features/permissions/configPermissions';
 
 const toasterProps = {
@@ -55,7 +56,8 @@ function AuthorizedApp({ authSession }: { authSession: ReturnType<typeof useAuth
   const { meetings, pendingMeetingsCount, fetchMeetings, fetchPendingMeetingsCount } =
     useMeetingsData(meetingsDataEnabled, currentUserId);
 
-  const canOpenConfig = canOpenPortalConfig(isAdmin, userPermissions);
+  const isSecurityAdmin = authSession.isSecurityAdmin === true;
+  const canOpenConfig = canOpenPortalConfig(isAdmin, userPermissions, isSecurityAdmin);
   useAdminPathGuard(true, canOpenConfig, navigate);
 
   const [managementDashboardAllowed, setManagementDashboardAllowed] = useState(false);
@@ -151,7 +153,7 @@ function AuthorizedApp({ authSession }: { authSession: ReturnType<typeof useAuth
   }
 
   const rendererProps: PageRendererProps = {
-    activePage, navigate, isAdmin, currentUserId, userPermissions,
+    activePage, navigate, isAdmin, isSecurityAdmin, currentUserId, userPermissions,
     meetings, pendingMeetingsCount, fetchMeetings, fetchPendingMeetingsCount,
     searchTerm, setSearchTerm, statusFilter, setStatusFilter,
     priorityFilter, setPriorityFilter,
@@ -176,6 +178,7 @@ function AuthorizedApp({ authSession }: { authSession: ReturnType<typeof useAuth
   };
 
   return (
+    <SecurityAdminContext.Provider value={isSecurityAdmin}>
     <AppShell
       isAdmin={isAdmin}
       currentUserId={currentUserId}
@@ -198,6 +201,7 @@ function AuthorizedApp({ authSession }: { authSession: ReturnType<typeof useAuth
         onNavigateToDate: (jy, jm, jd, view) => { setSparkNavigateDate({ jy, jm, jd, view }); },
       }}
     />
+    </SecurityAdminContext.Provider>
   );
 }
 

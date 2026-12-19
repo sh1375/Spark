@@ -11,7 +11,6 @@ import { empty, LEVEL_LABELS, inp, inpDisabled } from './Profile/types';
 
 const BaleConnectSection = lazy(() => import('./Profile/BaleConnectSection').then((m) => ({ default: m.BaleConnectSection })));
 const TelegramConnectSection = lazy(() => import('./Profile/TelegramConnectSection').then((m) => ({ default: m.TelegramConnectSection })));
-const SecurityAdminTotp = lazy(() => import('../features/auth/components/SecurityAdminTotp').then(m => ({ default: m.SecurityAdminTotp })));
 const TotpFactorManager = lazy(() => import('../features/auth/components/TotpFactorManager').then((m) => ({ default: m.TotpFactorManager })));
 const MfaMethodSelector = lazy(() => import('../features/auth/components/MfaMethodSelector').then((m) => ({ default: m.MfaMethodSelector })));
 const SessionManagementPanel = lazy(() => import('../features/auth/components/SessionManagementPanel').then((m) => ({ default: m.SessionManagementPanel })));
@@ -506,7 +505,6 @@ export function ProfilePage({ currentUserId = null }: { currentUserId?: string |
             </div>
               <div className="border-t border-gray-100 dark:border-gray-700 pt-6">
                 <SessionManagementPanel />
-                <SecurityAdminTotp />
               </div>
             </div>
           </Suspense>

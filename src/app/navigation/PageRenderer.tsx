@@ -194,7 +194,7 @@ export function renderContent(props: PageRendererProps): ReactNode {
     case 'video-conference':
       return modernPage(<p role="status">سرویس ویدئوکنفرانس هنوز فعال نشده است.</p>);
     case 'portal-config':
-      return currentUserId && canOpenPortalConfig(isAdmin, userPermissions)
+      return currentUserId && canOpenPortalConfig(isAdmin, userPermissions, props.isSecurityAdmin)
         ? modernPage(<PortalConfigPage currentUserId={currentUserId} />)
         : <AccessDenied onReturn={() => navigate('profile')} />;
     case 'tasks':

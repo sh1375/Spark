@@ -33,6 +33,7 @@ export function useAuthSession(): AuthSessionState {
   const [mfaRequired, setMfaRequired] = useState(false);
   const [hasVerifiedTotp, setHasVerifiedTotp] = useState(false);
   const [currentAal, setCurrentAal] = useState<string | null>(null);
+  const [isSecurityAdmin, setIsSecurityAdmin] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [userPermissions, setUserPermissions] = useState<Record<string, boolean> | null | undefined>(undefined);
 
@@ -54,6 +55,7 @@ export function useAuthSession(): AuthSessionState {
     setHasVerifiedTotp(false);
     setCurrentAal(null);
     setIsAdmin(false);
+    setIsSecurityAdmin(false);
     setUserPermissions(undefined);
   }, []);
 
@@ -126,6 +128,17 @@ export function useAuthSession(): AuthSessionState {
       void contextRecorder.current(state);
       const adminStatus = fullAccess && state.is_admin === true;
 
+      // Read only the current account's role. The admin RPC independently checks it on every request.
+      let securityAdmin = false;
+      if (fullAccess && state.user_id) {
+        try {
+          const { data: role } = await supabase.from('profiles').select('is_security_admin, account_status')
+            .eq('user_id', state.user_id).maybeSingle();
+          securityAdmin = role?.is_security_admin === true && role.account_status === 'ACTIVE';
+        } catch { /* Leave privileged navigation hidden on lookup failure. */ }
+        if (gen !== generationRef.current) return;
+      }
+      setIsSecurityAdmin(securityAdmin);
       setHasSession(state.has_session);
       setAccessLevel(state.access_level);
       setReasonCode(state.reason_code);
@@ -193,6 +206,7 @@ export function useAuthSession(): AuthSessionState {
     hasVerifiedTotp,
     currentAal,
     isAdmin,
+    isSecurityAdmin,
     userPermissions,
     refreshAccessState,
   };

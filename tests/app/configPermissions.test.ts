@@ -62,3 +62,15 @@ test('consolidation grants no access to ordinary users or unrelated config secti
   assert.equal(canAccessConfigSection('users_list', false, { 'config_audit.audit_log': true }), false);
   assert.equal(canAccessConfigSection('group_events', false, { 'config_users.group_events': false, 'config_audit.audit_log': false }), false);
 });
+
+test('Security Admin can enter only the Authenticator tab without config_view', () => {
+  const permissions = { 'config_access.security': true };
+  assert.equal(canOpenPortalConfig(false, permissions, true), true);
+  const groups = getVisibleConfigNavigationItems(NAV_ITEMS, false, permissions, true);
+  assert.deepEqual(groups.map(g => [g.key, ...g.sub.map(s => s.key)]), [['access', 'authenticator_users']]);
+  assert.equal(canAccessConfigSection('authenticator_users', true, null, false), false);
+  assert.equal(canAccessConfigSection('authenticator_users', false, null, false), false);
+  assert.equal(canAccessConfigSection('authenticator_users', false, undefined, true), false);
+  assert.equal(canAccessConfigSection('authenticator_users', false, { config_view: true }, false), false);
+  assert.equal(canAccessConfigSection('authenticator_users', true, null, true), true);
+});

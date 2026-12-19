@@ -21,6 +21,7 @@ const DailyReportConfigPanel = lazy(() => import('./DailyReportConfigPanel').the
 const SystemMonitoringPage = lazy(() => import('./SystemMonitoringPage').then(m => ({ default: m.SystemMonitoringPage })));
 const MinutesConfigPanel = lazy(() => import('./Minutes/MinutesConfigPanel').then(m => ({ default: m.MinutesConfigPanel })));
 const BackupPanel = lazy(() => import('./BackupPanel').then(m => ({ default: m.BackupPanel })));
+const SecurityAdminTotp = lazy(() => import('../features/auth/components/SecurityAdminTotp').then(m => ({ default: m.SecurityAdminTotp })));
 const SecuritySettingsConsole = lazy(() => import('../features/security-settings').then(m => ({ default: m.SecuritySettingsConsole })));
 const PhoneAuthCard = lazy(() => import('./PortalConfig/PhoneAuthCard').then(m => ({ default: m.PhoneAuthCard })));
 const IdentityRepairCard = lazy(() => import('./PortalConfig/IdentityRepairCard').then(m => ({ default: m.IdentityRepairCard })));
@@ -29,19 +30,21 @@ import { NAV_ITEMS, VISIBLE_SECURITY_CONFIG_KEYS } from './PortalConfig/constant
 import { ConfigField } from './PortalConfig/ConfigField';
 import { SectionCard } from './PortalConfig/SectionCard';
 import type { ConfigEntry, Props } from './PortalConfig/types';
-import { usePermissions } from '../context/PermissionsContext';
-import { canAccessConfigSection, getFirstVisibleConfigSection, getVisibleConfigNavigationItems } from '../features/permissions';
+import { usePermissions, useSecurityAdmin } from '../context/PermissionsContext';
+import { canOpenPortalConfig, canAccessConfigSection, getFirstVisibleConfigSection, getVisibleConfigNavigationItems } from '../features/permissions';
 
 export function PortalConfigPage({ currentUserId }: Props) {
   useLiveData([...LIVE_DATA.config, ...LIVE_DATA.people], async () => { if (!uploadingKey) await loadConfigs(); });
   const { isAdmin, userPermissions } = usePermissions();
+  const isSecurityAdmin = useSecurityAdmin();
+  const canLoadConfigs = canOpenPortalConfig(isAdmin, userPermissions);
   const [activeSection, setActiveSection] = useState('general');
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [configs, setConfigs] = useState<ConfigEntry[]>([]);
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
-  const visibleNavItems = getVisibleConfigNavigationItems(NAV_ITEMS, isAdmin, userPermissions);
+  const visibleNavItems = getVisibleConfigNavigationItems(NAV_ITEMS, isAdmin, userPermissions, isSecurityAdmin);
   const firstVisibleSection = getFirstVisibleConfigSection(visibleNavItems);
-  const canAccessActiveSection = canAccessConfigSection(activeSection, isAdmin, userPermissions);
+  const canAccessActiveSection = canAccessConfigSection(activeSection, isAdmin, userPermissions, isSecurityAdmin);
 
   useEffect(() => {
     if (!canAccessActiveSection && firstVisibleSection) setActiveSection(firstVisibleSection);
@@ -49,6 +52,7 @@ export function PortalConfigPage({ currentUserId }: Props) {
 
   // Load configs
   const loadConfigs = useCallback(async () => {
+    if (!canLoadConfigs) return;
     // Security configuration contains internal runtime flags and secret material.
     // Never fetch the whole security section into the browser; only request the
     // explicitly allow-listed operational controls used by this page.
@@ -79,7 +83,7 @@ export function PortalConfigPage({ currentUserId }: Props) {
     ] as ConfigEntry[];
     rows.sort((a, b) => a.section.localeCompare(b.section) || a.key.localeCompare(b.key));
     setConfigs(rows);
-  }, []);
+  }, [canLoadConfigs]);
 
   useEffect(() => { loadConfigs(); }, [loadConfigs]);
 
@@ -309,6 +313,15 @@ export function PortalConfigPage({ currentUserId }: Props) {
 
       case 'org_structure':
         return <OrgStructurePage />;
+
+      case 'authenticator_users':
+        return (
+          <SectionCard title="امنیت ورود" icon={Shield} color="red">
+            <Suspense fallback={<p>در حال بارگذاری مدیریت Authenticator…</p>}>
+              <SecurityAdminTotp />
+            </Suspense>
+          </SectionCard>
+        );
 
       case 'security':
         return (

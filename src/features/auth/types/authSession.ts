@@ -62,6 +62,7 @@ export interface AuthSessionState {
   hasVerifiedTotp: boolean;
   currentAal: string | null;
   isAdmin: boolean;
+  isSecurityAdmin?: boolean;
   userPermissions: Record<string, boolean> | null | undefined;
   refreshAccessState: () => Promise<void>;
 }
