@@ -160,7 +160,11 @@ begin
   assert has_function_privilege('anon','public.get_public_login_methods()','EXECUTE'), 'Public login methods must remain callable';
   assert has_function_privilege('authenticated','public.get_my_auth_access_state_v3()','EXECUTE'), 'Session evaluation must remain callable';
   assert has_function_privilege('authenticated','public.get_my_app_bootstrap_v1()','EXECUTE'), 'Application bootstrap must remain callable';
-  assert has_function_privilege('authenticated','public.get_custom_mfa_state()','EXECUTE'), 'User MFA state must remain callable';
+  ASSERT NOT has_function_privilege('anon','public.get_custom_mfa_state()','EXECUTE'), 'Anonymous legacy MFA state access';
+  ASSERT NOT has_function_privilege('authenticated','public.get_custom_mfa_state()','EXECUTE'), 'Browser legacy MFA state access';
+  ASSERT has_function_privilege('service_role','public.get_custom_mfa_state()','EXECUTE'), 'Worker legacy MFA state access missing';
+  ASSERT NOT has_function_privilege('anon','public.get_my_canonical_mfa_state()','EXECUTE'), 'Anonymous canonical MFA state access';
+  ASSERT has_function_privilege('authenticated','public.get_my_canonical_mfa_state()','EXECUTE'), 'Canonical self MFA state must remain callable';
   assert has_function_privilege('authenticated','public.submit_minutes_for_approval(uuid,timestamp with time zone,text)','EXECUTE'), 'Minutes approval must remain callable';
 end;
 $test$;
