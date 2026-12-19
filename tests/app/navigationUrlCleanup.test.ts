@@ -264,3 +264,10 @@ test('direct link to minutes-detail with final_version tab survives refresh (mpa
   assert.equal(getMinuteIdFromUrl(), 'ced1d52c-b251-4b28-8a7d-c7c02f4ebf2f');
   assert.equal(getMinutesTabFromUrl(), 'final_version');
 });
+
+test('opening a different minute clears the previous record tab but keeps the new identity', () => {
+  const { url } = setupMockUrl('https://app.example.com/?minute=record-a&mtab=history');
+  setMinuteIdInUrl('record-b');
+  assert.equal(getMinuteIdFromUrl(), 'record-b');
+  assert.equal(url.searchParams.get('mtab'), null);
+});

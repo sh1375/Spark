@@ -210,7 +210,7 @@ function setMinutesListScope(scope: 'open' | null, followupRequired = false) {
   else url.searchParams.delete(MINUTES_SCOPE_PARAM);
   if (followupRequired) url.searchParams.set(FOLLOWUP_SCOPE_PARAM, 'required');
   else url.searchParams.delete(FOLLOWUP_SCOPE_PARAM);
-  window.history.replaceState(null, '', url.toString());
+  window.history.replaceState(window.history.state, '', url.toString());
 }
 
 const nf = new Intl.NumberFormat('fa-IR');
@@ -270,7 +270,10 @@ export function MinutesHubPage({ onNavigate, visibleCards, canCreateMinute = fal
     if (manual) setRefreshing(true);
     try {
       setFetchError(false);
-      const { data, error } = await supabase.rpc('get_my_minutes_hub_counts');
+      const [{ data, error }, inbox] = await Promise.all([
+        supabase.rpc('get_my_minutes_hub_counts'),
+        supabase.rpc('my_pending_minutes_count_v2'),
+      ]);
       if (error) {
         console.error('[MinutesHub] count fetch failed', { code: error.code, message: error.message });
         setFetchError(true);
@@ -278,18 +281,20 @@ export function MinutesHubPage({ onNavigate, visibleCards, canCreateMinute = fal
       }
       if (data) {
         const d = data as Record<string, number>;
+        const pending = typeof inbox.data === 'number' ? inbox.data : (d.approvals_pending ?? 0);
+        const closed = d.approvals_closed ?? 0;
         setCounts({
           minutes_unread: d.minutes_unread ?? 0,
-          approvals_pending: d.approvals_pending ?? 0,
+          approvals_pending: pending,
           my_decisions_unread: d.my_decisions_unread ?? 0,
           my_decisions_active: d.my_decisions_active ?? 0,
           followup_actionable: d.followup_actionable ?? 0,
           minutes_total: d.minutes_total ?? 0,
           minutes_open: d.minutes_open ?? 0,
           minutes_closed: d.minutes_closed ?? 0,
-          approvals_total: d.approvals_total ?? 0,
-          approvals_open: d.approvals_open ?? 0,
-          approvals_closed: d.approvals_closed ?? 0,
+          approvals_total: pending + closed,
+          approvals_open: pending,
+          approvals_closed: closed,
           my_decisions_total: d.my_decisions_total ?? 0,
           my_decisions_open: d.my_decisions_open ?? 0,
           my_decisions_closed: d.my_decisions_closed ?? 0,

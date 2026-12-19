@@ -127,14 +127,15 @@ export function renderContent(props: PageRendererProps): ReactNode {
           try {
             const url = new URL(window.location.href);
             if (existingMinuteId) {
+              if (url.searchParams.get('minute') !== existingMinuteId) url.searchParams.delete('mtab');
               url.searchParams.set('minute', existingMinuteId);
               url.searchParams.delete('meeting');
-              window.history.replaceState({}, '', url.toString());
+              window.history.replaceState(window.history.state, '', url.toString());
               navigate('minutes-detail');
             } else {
               url.searchParams.set('meeting', meetingId);
               url.searchParams.delete('minute');
-              window.history.replaceState({}, '', url.toString());
+              window.history.replaceState(window.history.state, '', url.toString());
               navigate('minutes-new');
             }
           } catch (err) {
@@ -260,11 +261,11 @@ export function renderContent(props: PageRendererProps): ReactNode {
     case 'minutes':
       return modernPage(<MinutesListPage onNavigate={(p) => navigate(p as PageId)} />);
     case 'minutes-new':
-      return modernPage(<MinutesFormPage mode="new" onNavigate={(p) => navigate(p as PageId)} />);
+      return modernPage(<MinutesFormPage key={props.navigationKey} mode="new" onNavigate={(p) => navigate(p as PageId)} />);
     case 'minutes-edit':
-      return modernPage(<MinutesFormPage mode="edit" onNavigate={(p) => navigate(p as PageId)} />);
+      return modernPage(<MinutesFormPage key={props.navigationKey} mode="edit" onNavigate={(p) => navigate(p as PageId)} />);
     case 'minutes-detail':
-      return modernPage(<MinutesDetailPage onNavigate={(p) => navigate(p as PageId)} currentUserId={currentUserId || undefined} isAdmin={isAdmin} />);
+      return modernPage(<MinutesDetailPage key={props.navigationKey} onNavigate={(p) => navigate(p as PageId)} currentUserId={currentUserId || undefined} isAdmin={isAdmin} />);
     case 'minutes-approvals':
       return modernPage(<MinutesApprovalsPage onNavigate={(p) => navigate(p as PageId)} currentUserId={currentUserId || undefined} />);
     case 'minutes-my-decisions':

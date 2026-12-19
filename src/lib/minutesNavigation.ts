@@ -1,6 +1,5 @@
 // URL-based navigation helpers for Minutes Detail/Edit pages.
-// `mpage` is intentionally NOT written to the URL anymore — all
-// sub-page navigation is handled via React state (setActivePage).
+// Page identity lives in Spark browser history state; `mpage` is not written.
 // The `minute`, `mtab`, and `meeting` params are still used for
 // deep-linking detail/edit/new pages.
 
@@ -44,7 +43,7 @@ export function setMinutesPageInUrl(_page: string): void {
 export function clearMinutesPageFromUrl(): void {
   const url = new URL(window.location.href);
   url.searchParams.delete(PAGE_PARAM);
-  window.history.replaceState({}, '', url.toString());
+  window.history.replaceState(window.history.state, '', url.toString());
 }
 
 /** Strip only the `mpage` param from the URL if present, preserving
@@ -53,7 +52,7 @@ export function stripMpageFromUrl(): void {
   const url = new URL(window.location.href);
   if (url.searchParams.has(PAGE_PARAM)) {
     url.searchParams.delete(PAGE_PARAM);
-    window.history.replaceState({}, '', url.toString());
+    window.history.replaceState(window.history.state, '', url.toString());
   }
 }
 
@@ -68,15 +67,16 @@ export function getMinuteIdFromUrl(): string | null {
 
 export function setMinuteIdInUrl(id: string): void {
   const url = new URL(window.location.href);
+  if (url.searchParams.get(MINUTE_PARAM) !== id) url.searchParams.delete('mtab');
   url.searchParams.set(MINUTE_PARAM, id);
-  window.history.replaceState({}, '', url.toString());
+  window.history.replaceState(window.history.state, '', url.toString());
   sessionStorage.setItem(STORAGE_KEY, id);
 }
 
 export function clearMinuteIdFromUrl(): void {
   const url = new URL(window.location.href);
   url.searchParams.delete(MINUTE_PARAM);
-  window.history.replaceState({}, '', url.toString());
+  window.history.replaceState(window.history.state, '', url.toString());
   sessionStorage.removeItem(STORAGE_KEY);
 }
 
@@ -92,13 +92,13 @@ export function getMeetingIdFromUrl(): string | null {
 export function setMeetingIdInUrl(id: string): void {
   const url = new URL(window.location.href);
   url.searchParams.set(MEETING_PARAM, id);
-  window.history.replaceState({}, '', url.toString());
+  window.history.replaceState(window.history.state, '', url.toString());
 }
 
 export function clearMeetingIdFromUrl(): void {
   const url = new URL(window.location.href);
   url.searchParams.delete(MEETING_PARAM);
-  window.history.replaceState({}, '', url.toString());
+  window.history.replaceState(window.history.state, '', url.toString());
 }
 
 // ── Detail tab in URL (summary/approvals/decisions/attachments/history) ──────
@@ -131,13 +131,14 @@ export function getMinutesTabFromUrl(): MinutesDetailTab | null {
 export function setMinutesTabInUrl(tab: MinutesDetailTab): void {
   const url = new URL(window.location.href);
   url.searchParams.set(TAB_PARAM, tab);
-  window.history.replaceState({}, '', url.toString());
+  window.history.replaceState(window.history.state, '', url.toString());
+  window.dispatchEvent?.(new Event('spark:minutes-tab-changed'));
 }
 
 export function clearMinutesTabFromUrl(): void {
   const url = new URL(window.location.href);
   url.searchParams.delete(TAB_PARAM);
-  window.history.replaceState({}, '', url.toString());
+  window.history.replaceState(window.history.state, '', url.toString());
 }
 
 // ── Atomic context cleanup ───────────────────────────────────────────────────
@@ -149,6 +150,6 @@ export function clearMinutesContextFromUrl(): void {
   url.searchParams.delete(MINUTE_PARAM);
   url.searchParams.delete(TAB_PARAM);
   url.searchParams.delete(MEETING_PARAM);
-  window.history.replaceState({}, '', url.toString());
+  window.history.replaceState(window.history.state, '', url.toString());
   sessionStorage.removeItem(STORAGE_KEY);
 }

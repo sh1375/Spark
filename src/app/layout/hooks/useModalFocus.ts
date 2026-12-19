@@ -1,3 +1,4 @@
+import { useHistoryOverlay } from '../../navigation/navigationGuards';
 import { useEffect, useRef, type RefObject } from 'react';
 
 export function trapOverlayTab(event: KeyboardEvent, panel: HTMLElement) {
@@ -11,6 +12,7 @@ export function trapOverlayTab(event: KeyboardEvent, panel: HTMLElement) {
   else if (!event.shiftKey && (outside || document.activeElement === last || document.activeElement === panel)) { event.preventDefault(); first.focus(); }
 }
 export function useModalFocus(open: boolean, panel: RefObject<HTMLElement | null>, onClose: () => void) {
+  useHistoryOverlay(open, onClose);
   const close = useRef(onClose); close.current = onClose;
   useEffect(() => {
     if (!open || !panel.current) return;

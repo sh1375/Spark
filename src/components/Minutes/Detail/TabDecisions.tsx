@@ -111,7 +111,7 @@ export function TabDecisions({ minuteId, minuteStatus, secretaryId, currentUserI
       document.getElementById(`decision-${focusDecisionId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       const url = new URL(window.location.href);
       url.searchParams.delete('decision');
-      window.history.replaceState({}, '', url.toString());
+      window.history.replaceState(window.history.state, '', url.toString());
     });
     return () => window.cancelAnimationFrame(frame);
   }, [loading, focusDecisionId, decisions]);

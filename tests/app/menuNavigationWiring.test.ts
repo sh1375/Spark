@@ -130,14 +130,14 @@ test('AppShellProps type has navigate but not setActivePage', () => {
   assert.ok(!/setActivePage\s*:/.test(source), 'AppShell should NOT have setActivePage prop');
 });
 
-test('App.tsx passes navigate (not setActivePage) to AppShell', () => {
+test('AuthenticatedApp passes navigate (not setActivePage) to AppShell', () => {
   const source = fs.readFileSync(
-    path.join(__dirname, '../../src/App.tsx'),
+    path.join(__dirname, '../../src/AuthenticatedApp.tsx'),
     'utf-8',
   );
 
-  assert.ok(source.includes('navigate={navigate}'), 'App.tsx should pass navigate={navigate} to AppShell');
-  assert.ok(!/setActivePage=\{navigate\}/.test(source), 'App.tsx should NOT pass setActivePage={navigate}');
+  assert.ok(source.includes('navigate={navigate}'), 'AuthenticatedApp should pass navigate={navigate} to AppShell');
+  assert.ok(!/setActivePage=\{navigate\}/.test(source), 'AuthenticatedApp should NOT pass setActivePage={navigate}');
 });
 
 test('PageRenderer.tsx destructures navigate but not setActivePage', () => {

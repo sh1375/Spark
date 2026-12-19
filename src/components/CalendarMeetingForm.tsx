@@ -1,3 +1,4 @@
+import { useHistoryOverlay, useNavigationDraft } from '../app/navigation/navigationGuards';
 import { useLiveData, LIVE_DATA } from '../shared/realtime/useLiveData';
 import { createMeetingSeries } from '../features/meetings/services/createMeetingSeries';
 import { agendaItemsForSave, type LinkedAgendaItem } from '../lib/linkedAgendaDecisions';
@@ -110,6 +111,18 @@ export function CalendarMeetingForm({ onSuccess, onCancel, prefillData, calendar
     snapshot: CommitSnapshot;
   }>(null);
   const [committing, setCommitting] = useState(false);
+  const draft = useNavigationDraft(loading || committing);
+  const canCancel = () => !loading && !committing && draft.confirm();
+  useHistoryOverlay(true, onCancel, canCancel);
+  useHistoryOverlay(editDecision !== null, () => setEditDecision(null), () => !committing);
+  const track = <T,>(setter: (value: T) => void) => (value: T) => {
+    draft.mark();
+    setter(value);
+  };
+  const finish = (label?: string, updated?: boolean) => {
+    draft.clear();
+    onSuccess(label, updated);
+  };
 
   const [agendaEnabled, setAgendaEnabled] = useState(false);
   const [agendaItems, setAgendaItems] = useState<AgendaItem[]>([]);
@@ -787,7 +800,7 @@ export function CalendarMeetingForm({ onSuccess, onCancel, prefillData, calendar
           console.log('مخاطب با موفقیت ذخیره شد');
         }
       }
-      onSuccess(subject, false);
+      finish(subject, false);
     } catch (err: any) {
       if (err instanceof MeetingCreationRecoveryError) {
         creationRecoveryErrorRef.current = err.message;
@@ -812,7 +825,7 @@ export function CalendarMeetingForm({ onSuccess, onCancel, prefillData, calendar
     commitLockRef,
     setCommitting,
     setEditDecision,
-    onSuccess,
+    onSuccess: finish,
   });
 
   const externalOptions = contacts.map(contact => {
@@ -857,33 +870,33 @@ export function CalendarMeetingForm({ onSuccess, onCancel, prefillData, calendar
   return (
     <CalendarMeetingFormView
       onSubmit={handleSubmit}
-      onCancel={onCancel}
+      onCancel={() => { if (canCancel()) onCancel(); }}
       calendars={calendars}
       selectedCalendarId={selectedCalendarId}
-      setSelectedCalendarId={setSelectedCalendarId}
+      setSelectedCalendarId={track(setSelectedCalendarId)}
       selectedCalendar={selectedCalendar}
       membersOnly={membersOnly}
-      setMembersOnly={setMembersOnly}
+      setMembersOnly={track(setMembersOnly)}
       scheduleDate={scheduleDate}
-      setScheduleDate={setScheduleDate}
+      setScheduleDate={track(setScheduleDate)}
       showManualDateTime={showManualDateTime}
       setShowManualDateTime={setShowManualDateTime}
       manualDateStr={manualDateStr}
-      setManualDateStr={setManualDateStr}
+      setManualDateStr={track(setManualDateStr)}
       manualStartTime={manualStartTime}
-      setManualStartTime={setManualStartTime}
+      setManualStartTime={track(setManualStartTime)}
       manualEndTime={manualEndTime}
-      setManualEndTime={setManualEndTime}
+      setManualEndTime={track(setManualEndTime)}
       startTime={startTime}
-      setStartTime={setStartTime}
+      setStartTime={track(setStartTime)}
       endTime={endTime}
-      setEndTime={setEndTime}
+      setEndTime={track(setEndTime)}
       subject={subject}
-      setSubject={setSubject}
+      setSubject={track(setSubject)}
       location={location}
-      setLocation={setLocation}
+      setLocation={track(setLocation)}
       representative={representative}
-      setRepresentative={setRepresentative}
+      setRepresentative={track(setRepresentative)}
       setRepFromContacts={setRepFromContacts}
       repPickerRef={repPickerRef}
       showRepPicker={showRepPicker}
@@ -892,21 +905,21 @@ export function CalendarMeetingForm({ onSuccess, onCancel, prefillData, calendar
       setRepPickerSearch={setRepPickerSearch}
       allContacts={allContacts}
       phone={phone}
-      setPhone={setPhone}
+      setPhone={track(setPhone)}
       priority={priority}
-      setPriority={setPriority}
+      setPriority={track(setPriority)}
       notes={notes}
-      setNotes={setNotes}
+      setNotes={track(setNotes)}
       systemUserGroups={systemUserGroups}
       participantDisplayItems={participantDisplayItems}
       selectedParticipants={selectedParticipants}
-      setSelectedParticipants={setSelectedParticipants}
+      setSelectedParticipants={track(setSelectedParticipants)}
       notifyDisplayItems={notifyDisplayItems}
       selectedNotifyUsers={selectedNotifyUsers}
-      setSelectedNotifyUsers={setSelectedNotifyUsers}
+      setSelectedNotifyUsers={track(setSelectedNotifyUsers)}
       externalSearchRef={externalSearchRef}
       selectedExternal={selectedExternal}
-      setSelectedExternal={setSelectedExternal}
+      setSelectedExternal={track(setSelectedExternal)}
       externalSearch={externalSearch}
       setExternalSearch={setExternalSearch}
       showExternalDropdown={showExternalDropdown}
@@ -925,23 +938,23 @@ export function CalendarMeetingForm({ onSuccess, onCancel, prefillData, calendar
       addQuickExternal={addQuickExternal}
       externalInformeeSearchRef={externalInformeeSearchRef}
       selectedExternalInformees={selectedExternalInformees}
-      setSelectedExternalInformees={setSelectedExternalInformees}
+      setSelectedExternalInformees={track(setSelectedExternalInformees)}
       externalInformeeSearch={externalInformeeSearch}
       setExternalInformeeSearch={setExternalInformeeSearch}
       showExternalInformeeDropdown={showExternalInformeeDropdown}
       setShowExternalInformeeDropdown={setShowExternalInformeeDropdown}
       filteredExternalInformees={filteredExternalInformees}
       meetingManager={meetingManager}
-      setMeetingManager={setMeetingManager}
+      setMeetingManager={track(setMeetingManager)}
       managerDisplayName={managerDisplayName}
       repeatEnabled={repeatEnabled}
-      setRepeatEnabled={setRepeatEnabled}
+      setRepeatEnabled={track(setRepeatEnabled)}
       repeatType={repeatType}
-      setRepeatType={setRepeatType}
+      setRepeatType={track(setRepeatType)}
       repeatInterval={repeatInterval}
-      setRepeatInterval={setRepeatInterval}
+      setRepeatInterval={track(setRepeatInterval)}
       repeatEndDate={repeatEndDate}
-      setRepeatEndDate={setRepeatEndDate}
+      setRepeatEndDate={track(setRepeatEndDate)}
       showEndDatePicker={showEndDatePicker}
       setShowEndDatePicker={setShowEndDatePicker}
       endDatePickerJy={endDatePickerJy}
@@ -949,32 +962,32 @@ export function CalendarMeetingForm({ onSuccess, onCancel, prefillData, calendar
       endDatePickerJm={endDatePickerJm}
       setEndDatePickerJm={setEndDatePickerJm}
       repeatWeekday={repeatWeekday}
-      setRepeatWeekday={setRepeatWeekday}
+      setRepeatWeekday={track(setRepeatWeekday)}
       repeatMonthlyMode={repeatMonthlyMode}
-      setRepeatMonthlyMode={setRepeatMonthlyMode}
+      setRepeatMonthlyMode={track(setRepeatMonthlyMode)}
       repeatMonthlyNth={repeatMonthlyNth}
-      setRepeatMonthlyNth={setRepeatMonthlyNth}
+      setRepeatMonthlyNth={track(setRepeatMonthlyNth)}
       repeatMonthlyNthWeekday={repeatMonthlyNthWeekday}
-      setRepeatMonthlyNthWeekday={setRepeatMonthlyNthWeekday}
+      setRepeatMonthlyNthWeekday={track(setRepeatMonthlyNthWeekday)}
       reminderMinutes={reminderMinutes}
-      setReminderMinutes={setReminderMinutes}
+      setReminderMinutes={track(setReminderMinutes)}
       agendaEnabled={agendaEnabled}
-      setAgendaEnabled={setAgendaEnabled}
+      setAgendaEnabled={track(setAgendaEnabled)}
       agendaItems={agendaItems}
-      setAgendaItems={setAgendaItems}
+      setAgendaItems={track(setAgendaItems)}
       showAgendaForm={showAgendaForm}
       setShowAgendaForm={setShowAgendaForm}
       agendaForm={agendaForm}
-      setAgendaForm={setAgendaForm}
+      setAgendaForm={track(setAgendaForm)}
       editingAgendaIdx={editingAgendaIdx}
       setEditingAgendaIdx={setEditingAgendaIdx}
       prefillMeetingId={prefillMeetingId}
       isOnline={isOnline}
-      setIsOnline={setIsOnline}
+      setIsOnline={track(setIsOnline)}
       sendSms={sendSms}
-      setSendSms={setSendSms}
+      setSendSms={track(setSendSms)}
       saveContact={saveContact}
-      setSaveContact={setSaveContact}
+      setSaveContact={track(setSaveContact)}
       repFromContacts={repFromContacts}
       loading={loading}
       orgUsersLoading={orgUsersLoading}

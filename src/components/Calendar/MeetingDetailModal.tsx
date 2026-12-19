@@ -1,3 +1,4 @@
+import { useHistoryOverlay } from '../../app/navigation/navigationGuards';
 import { dispatchRecurringMeetingDelivery } from '../../features/meetings/services/dispatchRecurringMeetingDelivery';
 import { useLiveRevision, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { useState, useEffect, useRef } from 'react';
@@ -46,6 +47,7 @@ export function MeetingDetailModal({
   getMeetingColor, onClose, onEdit, onDelete, onGoogleCalendar, onCreateSimilar, onRegisterMinutes,
 }: Props) {
   const [joiningConference, setJoiningConference] = useState(false);
+  useHistoryOverlay(true, onClose);
   const isOwner = m.user_id === currentUserId;
   const isManager = m.meeting_manager === currentUserId;
   const [retryingTimingSms, setRetryingTimingSms] = useState(false);

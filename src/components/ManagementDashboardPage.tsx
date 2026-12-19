@@ -458,7 +458,7 @@ export function ManagementDashboardPage({ onNavigate }: { onNavigate: (page: Pag
     const url = new URL(window.location.href);
     ['task', 'taskView', 'meetingFocus', 'meetingView', 'decision'].forEach((key) => url.searchParams.delete(key));
     Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value));
-    window.history.replaceState({}, '', url.toString());
+    window.history.replaceState(window.history.state, '', url.toString());
     onNavigate(page);
   }, [onNavigate]);
 

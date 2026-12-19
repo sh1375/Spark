@@ -99,11 +99,6 @@ export function Layout({
   const handlePageChange = (page: typeof activePage) => {
     onPageChange(page);
     setIsMobileMenuOpen(false);
-    if (page === 'admin') {
-      window.history.pushState({}, '', '/admin');
-    } else if (window.location.pathname.includes('/admin')) {
-      window.history.pushState({}, '', '/');
-    }
   };
 
   const isFullHeightPage =

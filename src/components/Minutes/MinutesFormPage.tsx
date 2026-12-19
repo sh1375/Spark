@@ -1,3 +1,4 @@
+import { useNavigationDraft } from '../../app/navigation/navigationGuards';
 import { useLiveRevision, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -107,6 +108,21 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
   const [editNotFound, setEditNotFound] = useState(false);
   const [decisionsLoadFailed, setDecisionsLoadFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const { mark: markDraft, clear: clearDraft } = useNavigationDraft(savingDraft || submitting);
+  const draftBaseline = useRef<string | null>(null);
+  const draftSnapshot = JSON.stringify([info, internalParticipants, externalParticipants, agendaItems,
+    decisions, deletedDecisionIds, deletedExternalParticipantIds, finalization, correctionReason]);
+  useEffect(() => {
+    if (editLoading || prefillLoading) {
+      draftBaseline.current = null;
+      clearDraft();
+      return;
+    }
+    if (draftBaseline.current === null) draftBaseline.current = draftSnapshot;
+    if (draftSnapshot === draftBaseline.current) clearDraft();
+    else markDraft();
+  }, [clearDraft, draftSnapshot, editLoading, markDraft, prefillLoading]);
+
 
   const title = mode === 'new' ? 'ایجاد صورت‌جلسه' : 'ویرایش صورت‌جلسه';
 
@@ -790,6 +806,7 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
       try {
         const saved = await ensureWorkingMinute({ saveCurrentValues: true });
         if (!saved) return;
+        clearDraft();
         toast.success(isAdminCorrection ? 'اصلاح مدیریتی و سابقه تغییرات ذخیره شد.' : 'پیش‌نویس صورت‌جلسه با موفقیت ذخیره شد.');
         setMinuteIdInUrl(saved.minuteId);
         onNavigate('minutes-detail');
@@ -850,6 +867,7 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
           return;
         }
         if (data && data.success === true) {
+          clearDraft();
           toast.success('صورت‌جلسه برای تأیید ارسال شد.');
           if (data.minute_id) setMinuteIdInUrl(data.minute_id as string);
           onNavigate('minutes-detail');

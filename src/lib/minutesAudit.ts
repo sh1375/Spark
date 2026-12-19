@@ -79,6 +79,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   changes_requested: 'درخواست اصلاح',
   secretary_confirmed: 'تأیید دبیر',
   chair_confirmed: 'تأیید رئیس',
+  chair_ready_to_publish: 'تأیید رئیس و آماده‌سازی انتشار',
   minute_published: 'انتشار صورت‌جلسه',
   decision_created: 'ایجاد مصوبه',
   decision_updated: 'ویرایش مصوبه',

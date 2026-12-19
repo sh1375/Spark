@@ -2,6 +2,7 @@ import { Meeting } from '../../types';
 import { SparkMeetingPrefill } from '../../components/Spark/SparkAssistant';
 
 export interface PageRendererProps {
+  navigationKey: string;
   activePage: import('../navigation/useNavigation').PageId;
   navigate: (page: import('../navigation/useNavigation').PageId) => void;
   isAdmin: boolean;

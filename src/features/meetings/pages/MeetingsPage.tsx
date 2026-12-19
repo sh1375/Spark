@@ -39,7 +39,7 @@ export function MeetingsPage(props: MeetingsPageProps) {
     const url = new URL(window.location.href);
     url.searchParams.delete('meetingFocus');
     url.searchParams.delete('meetingView');
-    window.history.replaceState({}, '', url.toString());
+    window.history.replaceState(window.history.state, '', url.toString());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

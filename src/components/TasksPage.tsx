@@ -217,7 +217,7 @@ export function TasksPage({ prefillDescription, prefillSourceMessageId, onPrefil
     const url = new URL(window.location.href);
     url.searchParams.delete('task');
     url.searchParams.delete('taskView');
-    window.history.replaceState({}, '', url.toString());
+    window.history.replaceState(window.history.state, '', url.toString());
   }, []);
 
   useEffect(() => {

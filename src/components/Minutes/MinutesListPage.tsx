@@ -1,3 +1,4 @@
+import { useHistoryOverlay } from '../../app/navigation/navigationGuards';
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { useEffect, useState, useCallback } from 'react';
 import { Plus, Search, X, Eye, CreditCard as Edit2, Send, Printer, Trash2, CircleAlert as AlertCircle, Loader as Loader2, ChevronDown, SlidersHorizontal } from 'lucide-react';
@@ -36,6 +37,7 @@ export function MinutesListPage({ onNavigate }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [minutes, setMinutes] = useState<MinuteSummary[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  useHistoryOverlay(deleteTarget !== null, () => setDeleteTarget(null));
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [sendingId, setSendingId] = useState<string | null>(null);
@@ -78,7 +80,7 @@ export function MinutesListPage({ onNavigate }: Props) {
     setMinuteIdInUrl(id);
     const url = new URL(window.location.href);
     url.searchParams.set('print', '1');
-    window.history.replaceState(null, '', url.toString());
+    window.history.replaceState(window.history.state, '', url.toString());
     onNavigate('minutes-detail');
     setPrintingId(null);
   };
@@ -143,7 +145,7 @@ export function MinutesListPage({ onNavigate }: Props) {
     const url = new URL(window.location.href);
     if (!url.searchParams.has(MINUTES_SCOPE_PARAM)) return;
     url.searchParams.delete(MINUTES_SCOPE_PARAM);
-    window.history.replaceState(null, '', url.toString());
+    window.history.replaceState(window.history.state, '', url.toString());
   }, []);
 
   const filtered = minutes.filter(m => {

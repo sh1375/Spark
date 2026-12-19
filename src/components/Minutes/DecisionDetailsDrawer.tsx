@@ -1,3 +1,4 @@
+import { useHistoryOverlay } from '../../app/navigation/navigationGuards';
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
@@ -44,6 +45,7 @@ const EVENT_ICON: Record<string, React.ReactNode> = {
 };
 
 export function DecisionDetailsDrawer({ decision, onClose }: DecisionDetailsDrawerProps) {
+  useHistoryOverlay(true, onClose);
   const liveRefreshRef = useLiveData(LIVE_DATA.minutes, async () => { await fetchHistory(); });
   const [tab, setTab] = useState<Tab>('info');
   const [history, setHistory] = useState<DecisionUpdateRow[]>([]);

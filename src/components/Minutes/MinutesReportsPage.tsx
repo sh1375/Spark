@@ -1,12 +1,13 @@
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { useState, useCallback } from 'react';
 import { Search, FileDown, Play, X, ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
-import { PageHeader, TableSkeleton, MinutesStatusBadge, DecisionStatusBadge, DecisionPriorityBadge, ProgressIndicator } from './MinutesShared';
+import { PageHeader, TableSkeleton, MinutesStatusBadge } from './MinutesShared';
 import { MinutesBackButton } from './MinutesBackButton';
 import { supabase } from '../../lib/supabase';
 import { setMinuteIdInUrl } from '../../lib/minutesNavigation';
 import { formatJalaliDateForDisplay, formatJalaliTimestamp, formatJalaliTimestampDateOnly } from '../../lib/minutesDate';
 import { JalaliDatePicker } from './Form/JalaliDatePicker';
+import { DecisionCustomReport } from './DecisionCustomReport';
 
 type ReportType = 'minutes' | 'decisions';
 
@@ -25,28 +26,19 @@ interface MinuteReportRow {
   confidentiality: string; revision_number: number; decision_count: number;
   published_at: string | null;
 }
-interface DecisionReportRow {
-  id: string; title: string; minute_id: string; minute_title: string;
-  owner_user_id: string; unit: string | null; priority: string; status: string;
-  progress: number; due_date: string | null; overdue: boolean; latest_update: string | null;
-}
-
 const PAGE_SIZE = 25;
 
 export function MinutesReportsPage({ onNavigate }: Props) {
   const liveRefreshRef = useLiveData(LIVE_DATA.minutes, async () => { if (ran && !running) await runReport(page); });
   const [reportType, setReportType] = useState<ReportType>('minutes');
-  const [textQuery, setTextQuery] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [status, setStatus] = useState('');
-  const [priority, setPriority] = useState('');
   const [confidentiality, setConfidentiality] = useState('');
-  const [overdueOnly, setOverdueOnly] = useState(false);
   const [hasDecisions, setHasDecisions] = useState<string>(''); // '' | 'yes' | 'no'
   const [running, setRunning] = useState(false);
   const [ran, setRan] = useState(false);
-  const [rows, setRows] = useState<MinuteReportRow[] | DecisionReportRow[]>([]);
+  const [rows, setRows] = useState<MinuteReportRow[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -54,30 +46,26 @@ export function MinutesReportsPage({ onNavigate }: Props) {
 
   const buildFilters = useCallback(() => {
     const f: Record<string, unknown> = {};
-    if (reportType === 'decisions' && textQuery.trim()) f.query = textQuery.trim();
     if (dateFrom) f.date_from = dateFrom;
     if (dateTo) f.date_to = dateTo;
     if (status) f.status = status;
-    if (priority) f.priority = priority;
     if (confidentiality) f.confidentiality = confidentiality;
-    if (overdueOnly) f.overdue = true;
     if (hasDecisions === 'yes') f.has_decisions = true;
     if (hasDecisions === 'no') f.has_decisions = false;
     return f;
-  }, [reportType, textQuery, dateFrom, dateTo, status, priority, confidentiality, overdueOnly, hasDecisions]);
+  }, [dateFrom, dateTo, status, confidentiality, hasDecisions]);
 
   const runReport = useCallback(async (p: number) => {
     if (!liveRefreshRef.current) setRunning(true); setError(null);
     try {
-      const rpc = reportType === 'minutes' ? 'search_minutes_report' : 'search_decisions_report';
-      const { data, error: rpcErr } = await supabase.rpc(rpc, {
+      const { data, error: rpcErr } = await supabase.rpc('search_minutes_report', {
         p_filters: buildFilters(),
         p_limit: PAGE_SIZE,
         p_offset: p * PAGE_SIZE,
       });
       if (rpcErr) throw new Error(rpcErr.message);
       const result = data as { rows: unknown[]; total_count: number };
-      setRows(result.rows as MinuteReportRow[] | DecisionReportRow[]);
+      setRows(result.rows as MinuteReportRow[]);
       setTotalCount(result.total_count);
       setRan(true);
       setPage(p);
@@ -92,8 +80,8 @@ export function MinutesReportsPage({ onNavigate }: Props) {
   }, [reportType, buildFilters]);
 
   const clearFilters = () => {
-    setTextQuery(''); setDateFrom(''); setDateTo(''); setStatus(''); setPriority('');
-    setConfidentiality(''); setOverdueOnly(false); setHasDecisions('');
+    setDateFrom(''); setDateTo(''); setStatus('');
+    setConfidentiality(''); setHasDecisions('');
     setRan(false); setRows([]); setTotalCount(0);
   };
 
@@ -107,12 +95,6 @@ export function MinutesReportsPage({ onNavigate }: Props) {
         r.meeting_title, r.meeting_date ? formatJalaliDateForDisplay(r.meeting_date) : '', r.org_unit || '', r.secretary, r.chair,
         r.status, r.approval_mode || '', String(r.revision_number), String(r.decision_count),
         r.published_at ? formatJalaliTimestampDateOnly(r.published_at) : '',
-      ]);
-    } else {
-      headers = ['عنوان مصوبه','صورت‌جلسه','واحد','اولویت','وضعیت','پیشرفت','مهلت','عقب‌افتاده','آخرین به‌روزرسانی'];
-      csvRows = (rows as DecisionReportRow[]).map(r => [
-        r.title, r.minute_title, r.unit || '', r.priority, r.status, String(r.progress),
-        r.due_date ? formatJalaliDateForDisplay(r.due_date) : '', r.overdue ? 'بله' : 'خیر', r.latest_update ? formatJalaliTimestamp(r.latest_update) : '',
       ]);
     }
     const esc = (s: string) => {
@@ -138,12 +120,22 @@ export function MinutesReportsPage({ onNavigate }: Props) {
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
   const showingFrom = totalCount === 0 ? 0 : page * PAGE_SIZE + 1;
   const showingTo = Math.min((page + 1) * PAGE_SIZE, totalCount);
-  const activeFilterCount = [reportType === 'decisions' ? textQuery.trim() : '', dateFrom, dateTo, status, priority, confidentiality, overdueOnly ? '1' : '', hasDecisions].filter(Boolean).length;
+  const activeFilterCount = [dateFrom, dateTo, status, confidentiality, hasDecisions].filter(Boolean).length;
 
   return (
     <div dir="rtl" className="space-y-4 sm:space-y-5">
       <MinutesBackButton onNavigate={onNavigate} target="minutes-hub" label="بازگشت به هاب" />
       <PageHeader title="گزارش‌ها" description="ساخت گزارش از صورت‌جلسات و مصوبات" />
+      <nav aria-label="نوع گزارش" className="flex gap-2">
+        {REPORT_TYPES.map(r => (
+          <button type="button" key={r.value} aria-pressed={reportType === r.value}
+            onClick={() => { setReportType(r.value); setError(null); }}
+            className={`rounded-xl border px-3 py-2 text-sm ${reportType === r.value ? 'border-blue-700 bg-blue-700 text-white' : 'border-gray-200 dark:border-gray-700'}`}>
+            {r.label}
+          </button>
+        ))}
+      </nav>
+      {reportType === 'decisions' ? <DecisionCustomReport /> : <>
 
       <div className="space-y-3 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm dark:border-gray-700 dark:bg-gray-800 sm:space-y-4 sm:p-5">
         {/* On phones the filter form is collapsed by default. */}
@@ -179,23 +171,6 @@ export function MinutesReportsPage({ onNavigate }: Props) {
 
         <div className={`${mobileFiltersOpen ? 'block' : 'hidden'} sm:block`}>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-            <div className="col-span-2">
-              <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">نوع گزارش</label>
-              <select value={reportType} onChange={e => { setReportType(e.target.value as ReportType); setRan(false); setRows([]); }}
-                className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
-                {REPORT_TYPES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
-              </select>
-            </div>
-            {reportType === 'decisions' && (
-              <div className="col-span-2">
-                <label htmlFor="decision-report-query" className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">جستجو در عنوان و متن مصوبات</label>
-                <input id="decision-report-query" type="search" value={textQuery} onChange={e => setTextQuery(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && !running) { e.preventDefault(); void runReport(0); } }}
-                  placeholder="عبارت موردنظر در متن مصوبه یا بندهای آن"
-                  className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40 dark:border-gray-600 dark:bg-gray-700 dark:text-white" />
-                <p className="mt-1 text-xs text-gray-500">عنوان، توضیحات، نتیجه بحث، یادداشت‌ها و آخرین گزارش مصوبه و بندهای آن جستجو می‌شوند.</p>
-              </div>
-            )}
             <div>
               <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">از تاریخ</label>
               <JalaliDatePicker value={dateFrom || null} onChange={v => setDateFrom(v || '')} placeholder="تاریخ شروع" />
@@ -217,31 +192,9 @@ export function MinutesReportsPage({ onNavigate }: Props) {
                     <option value="approved">تأییدشده</option>
                     <option value="published">منتشرشده</option>
                   </>
-                ) : (
-                  <>
-                    <option value="not_started">شروع‌نشده</option>
-                    <option value="in_progress">در حال انجام</option>
-                    <option value="waiting_coordination">منتظر هماهنگی</option>
-                    <option value="waiting_approval">منتظر تأیید</option>
-                    <option value="completed">تکمیل‌شده</option>
-                    <option value="stopped">متوقف‌شده</option>
-                  </>
-                )}
+                ) : null}
               </select>
             </div>
-            {reportType === 'decisions' && (
-              <div>
-                <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">اولویت</label>
-                <select value={priority} onChange={e => setPriority(e.target.value)}
-                  className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
-                  <option value="">همه</option>
-                  <option value="urgent">فوری</option>
-                  <option value="important">مهم</option>
-                  <option value="normal">عادی</option>
-                  <option value="low">کم</option>
-                </select>
-              </div>
-            )}
             {reportType === 'minutes' && (
               <div>
                 <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">محرمانگی</label>
@@ -252,16 +205,6 @@ export function MinutesReportsPage({ onNavigate }: Props) {
                   <option value="organizational">سازمانی</option>
                   <option value="restricted">محدود</option>
                   <option value="confidential">محرمانه</option>
-                </select>
-              </div>
-            )}
-            {reportType === 'decisions' && (
-              <div>
-                <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">عقب‌افتاده</label>
-                <select value={overdueOnly ? '1' : '0'} onChange={e => setOverdueOnly(e.target.value === '1')}
-                  className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
-                  <option value="0">همه</option>
-                  <option value="1">فقط عقب‌افتاده</option>
                 </select>
               </div>
             )}
@@ -337,21 +280,8 @@ export function MinutesReportsPage({ onNavigate }: Props) {
                         </div>
                       </button>
                     ))
-                  : (rows as DecisionReportRow[]).map(r => (
-                      <div key={r.id} className="rounded-xl border border-gray-100 bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-700/25">
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="mobile-line-clamp-2 text-sm font-semibold leading-6 text-gray-900 dark:text-white">{r.title}</span>
-                          <DecisionPriorityBadge priority={r.priority as any} />
-                        </div>
-                        <p className="mt-0.5 truncate text-[11px] text-gray-500 dark:text-gray-400">{r.minute_title}</p>
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <DecisionStatusBadge status={r.status as any} />
-                          {r.overdue && <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-medium text-red-600 dark:bg-red-900/30 dark:text-red-300">عقب‌افتاده</span>}
-                          <span className="text-[10px] text-gray-500">مهلت: {formatJalaliDateForDisplay(r.due_date)}</span>
-                        </div>
-                        <div className="mt-2"><ProgressIndicator percent={r.progress} /></div>
-                      </div>
-                    ))}
+                  : null}
+
               </div>
 
               {/* Desktop/tablet table */}
@@ -364,12 +294,7 @@ export function MinutesReportsPage({ onNavigate }: Props) {
                           <Th>عنوان جلسه</Th><Th>تاریخ</Th><Th>واحد</Th><Th>دبیر</Th><Th>رئیس</Th>
                           <Th>وضعیت</Th><Th>مد تأیید</Th><Th>نسخه</Th><Th>مصوبات</Th><Th>انتشار</Th>
                         </>
-                      ) : (
-                        <>
-                          <Th>عنوان مصوبه</Th><Th>صورت‌جلسه</Th><Th>واحد</Th><Th>اولویت</Th><Th>وضعیت</Th>
-                          <Th>پیشرفت</Th><Th>مهلت</Th><Th>عقب‌افتاده</Th>
-                        </>
-                      )}
+                      ) : null}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-50 dark:divide-gray-700">
@@ -389,19 +314,7 @@ export function MinutesReportsPage({ onNavigate }: Props) {
                             <Td>{r.published_at ? formatJalaliTimestamp(r.published_at) : '—'}</Td>
                           </tr>
                         ))
-                      : (rows as DecisionReportRow[]).map(r => (
-                          <tr key={r.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/30">
-                            <Td><span className="font-medium text-gray-800 dark:text-gray-200">{r.title}</span></Td>
-                            <Td>{r.minute_title}</Td>
-                            <Td>{r.unit || '—'}</Td>
-                            <Td><DecisionPriorityBadge priority={r.priority as any} /></Td>
-                            <Td><DecisionStatusBadge status={r.status as any} /></Td>
-                            <Td><ProgressIndicator percent={r.progress} /></Td>
-                            <Td>{formatJalaliDateForDisplay(r.due_date)}</Td>
-                            <Td>{r.overdue ? <span className="text-xs font-medium text-red-600">عقب‌افتاده</span> : '—'}</Td>
-                          </tr>
-                        ))
-                    }
+                      : null}
                   </tbody>
                 </table>
               </div>
@@ -431,6 +344,7 @@ export function MinutesReportsPage({ onNavigate }: Props) {
           <p className="text-xs text-gray-500 dark:text-gray-400 sm:text-sm">نوع گزارش را انتخاب کنید؛ فیلترها اختیاری هستند.</p>
         </div>
       )}
+      </>}
     </div>
   );
 }

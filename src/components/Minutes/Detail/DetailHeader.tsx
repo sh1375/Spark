@@ -129,7 +129,7 @@ export function DetailHeader({
               className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm bg-blue-600 hover:bg-blue-700 text-white transition-colors disabled:opacity-50"
             >
               <Globe className="w-4 h-4" />
-              {acting ? 'در حال...' : 'تأیید و انتشار'}
+              {acting ? 'در حال...' : 'اقدام رئیس / انتشار'}
             </button>
           )}
           <button

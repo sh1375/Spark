@@ -1,3 +1,4 @@
+import { useHistoryOverlay } from '../../navigation/navigationGuards';
 import { useState, useRef, useEffect } from 'react';
 import {
   User,
@@ -59,6 +60,7 @@ export function ProfileDropdown({
   onPromptInstall,
 }: ProfileDropdownProps) {
   const [open, setOpen] = useState(false);
+  useHistoryOverlay(open, () => setOpen(false));
   const [showStatusFlyout, setShowStatusFlyout] =
     useState(false);
   const [showPasswordModal, setShowPasswordModal] =

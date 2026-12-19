@@ -1,3 +1,4 @@
+import { actOnMinutesInboxItem, type ApprovalInboxRow } from './minutesInbox';
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { FileText, Users, SquareCheck as CheckSquare, Paperclip, Shield, History, Signature as FileSignature } from 'lucide-react';
@@ -68,6 +69,12 @@ async function waitForPrintAssets(root: HTMLElement, timeoutMs = 3000): Promise<
 export function MinutesDetailPage({ onNavigate, minuteId, currentUserId, isAdmin }: Props) {
   const liveRefreshRef = useLiveData([...LIVE_DATA.minutes, ...LIVE_DATA.meetings, ...LIVE_DATA.config], async () => { if (acting || showRequestChanges || printLoading || wordLoading) return; await fetchDetail(); });
   const [activeTab, setActiveTab] = useState<MinutesDetailTab>(() => getMinutesTabFromUrl() || 'summary');
+  useEffect(() => {
+    const restoreTab = () => setActiveTab(getMinutesTabFromUrl() ?? 'summary');
+    window.addEventListener('spark:minutes-tab-restored', restoreTab);
+    return () => window.removeEventListener('spark:minutes-tab-restored', restoreTab);
+  }, []);
+
   const [minute, setMinute] = useState<MinuteDetail | null>(null);
   const [internalParts, setInternalParts] = useState<InternalParticipantRow[]>([]);
   const [externalParts, setExternalParts] = useState<ExternalParticipantRow[]>([]);
@@ -172,7 +179,7 @@ export function MinutesDetailPage({ onNavigate, minuteId, currentUserId, isAdmin
       const url = new URL(window.location.href);
       if (url.searchParams.get('print') === '1') {
         url.searchParams.delete('print');
-        window.history.replaceState(null, '', url.toString());
+        window.history.replaceState(window.history.state, '', url.toString());
         autoPrintTriggered.current = true;
       }
     } catch (e) {
@@ -292,23 +299,20 @@ export function MinutesDetailPage({ onNavigate, minuteId, currentUserId, isAdmin
     if (acting || !minute) return;
     setActing(true);
     try {
-      const { data, error: rpcError } = await supabase.rpc('confirm_and_publish_minutes_by_chair', {
-        p_minute_id: minute.id,
-        p_expected_updated_at: minute.updated_at,
-      });
-      if (rpcError) { toast.error('انتشار ناموفق بود.'); return; }
-      if (data?.success === false) {
-        const msgs: Record<string, string> = {
-          MINUTES_NO_PERMISSION: 'شما رئیس این صورت‌جلسه نیستید.',
-          SECRETARY_NOT_CONFIRMED: 'ابتدا دبیر باید تأیید کند.',
-          NOT_ALL_APPROVERS_APPROVED: 'همه تأییدکنندگان هنوز تأیید نکرده‌اند.',
-          MINUTES_VERSION_CONFLICT: 'این صورت‌جلسه توسط کاربر دیگری تغییر کرده است.',
-        };
-        toast.error(msgs[data.error_code] || 'انتشار ناموفق بود.');
+      const { data, error } = await supabase.rpc('my_pending_minutes_v2', { p_minute_id: minute.id });
+      const row = !error ? (data as ApprovalInboxRow[] | null)?.[0] : null;
+      if (!row || (row.stage !== 'chair' && row.stage !== 'publish')) {
+        toast.error('مرحلهٔ فعلی از کارتابل قابل تأیید نیست.');
+        refresh();
         return;
       }
-      toast.success(data.message || 'صورت‌جلسه منتشر شد.');
-      refresh();
+      const question = row.stage === 'publish' ? 'این صورت‌جلسه منتشر شود؟' : 'تأیید رئیس ثبت شود؟ انتشار جداگانه است.';
+      if (!window.confirm(question)) return;
+      const result = await actOnMinutesInboxItem(row);
+      if (!result.ok) { toast.error(result.message); refresh(); return; }
+      toast.success(result.message);
+      if (row.stage === 'chair') onNavigate('minutes-approvals');
+      else refresh();
     } finally { setActing(false); }
   };
 

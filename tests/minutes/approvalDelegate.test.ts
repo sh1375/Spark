@@ -325,13 +325,12 @@ test('migration excludes original approver and delegate from stakeholder notific
 
 // ── Frontend wiring tests ─────────────────────────────────────────────────────
 
-test('MinutesApprovalsPage queries both approver and delegate approvals', () => {
-  const source = fs.readFileSync(
-    path.join(__dirname, '../../src/components/Minutes/MinutesApprovalsPage.tsx'),
-    'utf-8',
-  );
-  assert.ok(source.includes('approver_user_id.eq.'), 'should query by approver_user_id');
-  assert.ok(source.includes('delegate_user_id.eq.'), 'should query by delegate_user_id');
+test('MinutesApprovalsPage delegates signer and delegate scope to the authenticated inbox RPC', () => {
+  const page = fs.readFileSync(path.join(__dirname, '../../src/components/Minutes/MinutesApprovalsPage.tsx'), 'utf-8');
+  const sql = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261220010000_minutes_role_approval_inbox.sql'), 'utf-8');
+  assert.ok(page.includes("rpc('my_pending_minutes_v2')"));
+  assert.ok(!page.includes(".from('minutes_approvals')"));
+  assert.ok(sql.includes('s.user_id in (pending.approver_user_id,pending.delegate_user_id)'));
 });
 
 test('MinutesApprovalsPage shows delegate label for delegated approvals', () => {

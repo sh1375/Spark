@@ -44,12 +44,12 @@ function AuthorizedApp({ authSession }: { authSession: ReturnType<typeof useAuth
     if (!currentUserId || prefsLoading) return;
     return startPwaNotificationBridge(currentUserId, prefs.notifications_enabled);
   }, [currentUserId, prefsLoading, prefs.notifications_enabled]);
-  const { activePage, navigate } = useNavigation(true, prefsLoading, prefs.default_landing_page);
+  const { activePage, navigationKey, navigate } = useNavigation(true, prefsLoading, prefs.default_landing_page, currentUserId ?? "");
 
   useEffect(() => {
     const conferenceCode = new URLSearchParams(window.location.search).get('conference');
-    if (conferenceCode) navigate('video-conference');
-  }, [navigate]);
+    if (!prefsLoading && conferenceCode) navigate('video-conference');
+  }, [navigate, prefsLoading]);
   const { maintenanceMode, sparkVisible } = useAppRuntimeConfig();
 
   const meetingsDataEnabled = activePage === 'meetings';
@@ -58,7 +58,7 @@ function AuthorizedApp({ authSession }: { authSession: ReturnType<typeof useAuth
 
   const isSecurityAdmin = authSession.isSecurityAdmin === true;
   const canOpenConfig = canOpenPortalConfig(isAdmin, userPermissions, isSecurityAdmin);
-  useAdminPathGuard(true, canOpenConfig, navigate);
+  useAdminPathGuard(!prefsLoading, canOpenConfig, navigate);
 
   const [managementDashboardAllowed, setManagementDashboardAllowed] = useState(false);
   const [managementDashboardAccessLoading, setManagementDashboardAccessLoading] = useState(true);
@@ -153,7 +153,7 @@ function AuthorizedApp({ authSession }: { authSession: ReturnType<typeof useAuth
   }
 
   const rendererProps: PageRendererProps = {
-    activePage, navigate, isAdmin, isSecurityAdmin, currentUserId, userPermissions,
+    activePage, navigationKey, navigate, isAdmin, isSecurityAdmin, currentUserId, userPermissions,
     meetings, pendingMeetingsCount, fetchMeetings, fetchPendingMeetingsCount,
     searchTerm, setSearchTerm, statusFilter, setStatusFilter,
     priorityFilter, setPriorityFilter,

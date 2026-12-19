@@ -1,3 +1,4 @@
+import { useHistoryOverlay } from '../app/navigation/navigationGuards';
 import { portalAssetUrl } from '../lib/portalAssetUrl';
 import { LoadErrorBoundary } from './ui/LoadErrorBoundary';
 import { useLiveData, LIVE_DATA } from '../shared/realtime/useLiveData';
@@ -39,6 +40,7 @@ export function PortalConfigPage({ currentUserId }: Props) {
   const isSecurityAdmin = useSecurityAdmin();
   const canLoadConfigs = canOpenPortalConfig(isAdmin, userPermissions);
   const [activeSection, setActiveSection] = useState('general');
+  useHistoryOverlay(activeSection !== 'general', () => setActiveSection('general'));
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [configs, setConfigs] = useState<ConfigEntry[]>([]);
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
@@ -418,6 +420,7 @@ export function PortalConfigPage({ currentUserId }: Props) {
   })();
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  useHistoryOverlay(mobileSidebarOpen, () => setMobileSidebarOpen(false));
 
   const SidebarNav = ({ onSelect }: { onSelect?: () => void }) => (
     <nav className="flex-1 p-2 space-y-0.5">

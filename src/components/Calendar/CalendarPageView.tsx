@@ -1,3 +1,4 @@
+import { useHistoryOverlay } from '../../app/navigation/navigationGuards';
 // @ts-nocheck
 import { lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
@@ -57,6 +58,7 @@ export function CalendarPageView({ model }: { model: Record<string, any> }) {
     viewMode, visibleEndHour, visibleStartHour, weekDays, weekGridRef, workEndMin,
     workStartMin
   } = model;
+  useHistoryOverlay(showMobileSidebar, () => model.setShowMobileSidebar(false));
   return (
     <div data-calendar-page className="flex h-full bg-gray-50 dark:bg-gray-900 overflow-hidden" dir="rtl">
 
@@ -69,7 +71,7 @@ export function CalendarPageView({ model }: { model: Record<string, any> }) {
 
       {/* Meeting form */}
       {showMeetingForm && createPortal(
-        <div className="fixed inset-0 bg-black/40 z-[250]" dir="rtl" onClick={() => { setShowMeetingForm(false); setActivePendingSchedule(null); setPrefillData(null); }}>
+        <div className="fixed inset-0 bg-black/40 z-[250]" dir="rtl">
           <div
             className="absolute inset-y-0 left-0 w-full max-w-lg bg-white dark:bg-gray-900 shadow-2xl flex flex-col animate-slideInLeft"
             style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}

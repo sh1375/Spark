@@ -1,3 +1,4 @@
+import { useHistoryOverlay, useNavigationDraft } from '../../../app/navigation/navigationGuards';
 import { useLiveData, LIVE_DATA } from '../../../shared/realtime/useLiveData';
 import { createMeetingSeries } from '../services/createMeetingSeries';
 import {
@@ -83,6 +84,10 @@ function getErrorMessage(
 
 export function CreateMeetingForm({ currentUserId: providedCurrentUserId = null, onSuccess, onCancel, prefillData, calendars = [] }: CreateMeetingFormProps) {
   const [loading, setLoading] = useState(false);
+  const draft = useNavigationDraft(loading);
+  const canCancel = () => !loading && draft.confirm();
+  useHistoryOverlay(Boolean(onCancel), () => onCancel?.(), canCancel);
+
   const [userId, setUserId] = useState<string | null>(providedCurrentUserId);
 
   // گروه‌بندی کاربران بر اساس واحد سازمانی
@@ -447,6 +452,7 @@ export function CreateMeetingForm({ currentUserId: providedCurrentUserId = null,
         await saveRepresentativeMeetingContact({ userId, name: representative, phone, email: '' });
       }
 
+      draft.clear();
       resetForm();
       onSuccess(subject, !!prefillMeetingId);
     } catch (error: unknown) {
@@ -507,13 +513,13 @@ export function CreateMeetingForm({ currentUserId: providedCurrentUserId = null,
   }
 
   return (
-    <form onSubmit={handleSubmit} className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6">
+    <form onSubmit={handleSubmit} onChangeCapture={draft.mark} className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6">
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-xl font-bold dark:text-white">
           {prefillMeetingId ? 'ویرایش جلسه' : isSchedulingFromCalendar ? 'تنظیم جلسه' : 'درخواست جلسه جدید'}
         </h2>
         {onCancel && (
-          <button type="button" onClick={onCancel} className="p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors">
+          <button type="button" onClick={() => { if (canCancel()) onCancel(); }} className="p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors">
             <X className="w-5 h-5" />
           </button>
         )}
@@ -538,7 +544,7 @@ export function CreateMeetingForm({ currentUserId: providedCurrentUserId = null,
           onEndTimeChange={setEndTime}
 
           requestJalaaliDate={requestJalaaliDate}
-          onRequestJalaaliDateChange={setRequestJalaaliDate}
+          onRequestJalaaliDateChange={value => { draft.mark(); setRequestJalaaliDate(value); }}
 
           requestDuration={requestDuration}
           onRequestDurationChange={setRequestDuration}
@@ -581,8 +587,8 @@ export function CreateMeetingForm({ currentUserId: providedCurrentUserId = null,
         groups={systemUserGroups}
         participants={selectedParticipants}
         notifyUsers={selectedNotifyUsers}
-        onParticipantsChange={setSelectedParticipants}
-        onNotifyUsersChange={setSelectedNotifyUsers}
+        onParticipantsChange={value => { draft.mark(); setSelectedParticipants(value); }}
+        onNotifyUsersChange={value => { draft.mark(); setSelectedNotifyUsers(value); }}
       />
 
       {/* External Participants */}
@@ -618,7 +624,7 @@ export function CreateMeetingForm({ currentUserId: providedCurrentUserId = null,
         <ExternalInformeesSection
           searchRef={externalInformeeSearchRef}
           selected={selectedExternalInformees}
-          setSelected={setSelectedExternalInformees}
+          setSelected={value => { draft.mark(); setSelectedExternalInformees(value); }}
           search={externalInformeeSearch}
           setSearch={setExternalInformeeSearch}
           showDropdown={showExternalInformeeDropdown}
@@ -672,7 +678,7 @@ export function CreateMeetingForm({ currentUserId: providedCurrentUserId = null,
         participantNames={selectedParticipants.map(p => p.name)}
         externalNames={selectedExternal}
         onEnabledChange={setAgendaEnabled}
-        onItemsChange={setAgendaItems}
+        onItemsChange={value => { draft.mark(); setAgendaItems(value); }}
         onValidationError={(message) => toast.error(message)}
       />
 
@@ -684,7 +690,7 @@ export function CreateMeetingForm({ currentUserId: providedCurrentUserId = null,
         onSaveContactChange={setSaveContact}
       >
         {onCancel && (
-          <button type="button" onClick={onCancel}
+          <button type="button" onClick={() => { if (canCancel()) onCancel(); }}
             className="px-5 py-2.5 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-600 font-medium transition-colors">
             انصراف
           </button>
