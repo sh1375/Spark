@@ -34,7 +34,7 @@ elif [[ $# -eq 0 ]]; then
   if [[ -f "$work/upstream/docker/volumes/functions/deno.jsonc" ]]; then
     cp "$work/upstream/docker/volumes/functions/deno.jsonc" "$source_dir/deno.jsonc"
   else
-    printf '{"imports":{}}\n' >"$source_dir/deno.jsonc"
+    _airgap_edge_default_import_map >"$source_dir/deno.jsonc"
   fi
   mkdir -p "$source_dir/main"
   cp "$CLI/edge-main/index.ts" "$source_dir/main/index.ts"
@@ -73,4 +73,9 @@ if [[ "$code" != 403 ]] || ! grep -Fq MFA_STEP_UP_REQUIRED "$work/body"; then
   docker logs "$cid" >&2 || true
   fail "Offline cold-start expected HTTP 403 MFA_STEP_UP_REQUIRED, got $code"; exit 1
 fi
-info "PASS: exact Deno $version; complete offline dependency proof; uncached dependency rejected; real Edge Worker returned HTTP 403."
+# The installer readiness probe uses the prefixed route and OPTIONS.
+code="$("${ns[@]}" curl -sS --max-time 10 -o "$work/preflight" -w '%{http_code}' -X OPTIONS http://127.0.0.1:9000/functions/v1/auth-health-check)"
+[[ "$code" == 204 && ! -s "$work/preflight" ]] || {
+  fail "Offline cold-start expected HTTP 204 with no body for preflight, got $code"; exit 1
+}
+info "PASS: exact Deno $version; offline dependency proof; real Edge Worker verified on direct and prefixed routes."

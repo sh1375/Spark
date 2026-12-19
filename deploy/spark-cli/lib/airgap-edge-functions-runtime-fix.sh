@@ -141,6 +141,11 @@ printf "Offline dependency proof passed for %s Edge Runtime entrypoints with Doc
 }
 
 
+# The connected builder and offline verifier use the same local fallback.
+_airgap_edge_default_import_map() {
+  printf '%s\n' '{"imports":{}}'
+}
+
 _airgap_edge_build_payload() {
   local bundle_root="$1" spark_source="$2" supabase_source="$3"
   local functions_dir="${bundle_root}/edge-functions"
@@ -169,8 +174,8 @@ _airgap_edge_build_payload() {
     # Older Supabase snapshots did not ship the file. An empty local import map
     # is still preferable to a missing path because Spark functions use explicit
     # specifiers; the offline cache proof below remains authoritative.
-    printf '{"imports":{}}\n' >"${functions_dir}/deno.jsonc"
-    chmod 0644 "${functions_dir}/deno.jsonc"
+    _airgap_edge_default_import_map >"${functions_dir}/deno.jsonc" || return 1
+    chmod 0644 "${functions_dir}/deno.jsonc" || return 1
   fi
 
   # Ship the offline-safe router inside the authoritative payload instead of
@@ -408,6 +413,8 @@ _airgap_edge_verify_payload_against_restored_sources() {
     "${root}/edge-functions" "${SPARK_ROOT}/supabase/functions" || return 1
   if [[ -f "${SUPABASE_SOURCE}/docker/volumes/functions/deno.jsonc" ]]; then
     cmp -s "${root}/edge-functions/deno.jsonc" "${SUPABASE_SOURCE}/docker/volumes/functions/deno.jsonc" || return 1
+  else
+    cmp -s "${root}/edge-functions/deno.jsonc" <(_airgap_edge_default_import_map) || return 1
   fi
   cmp -s "${root}/edge-functions/main/index.ts" "$SPARK_EDGE_MAIN_ROUTER" || return 1
 }

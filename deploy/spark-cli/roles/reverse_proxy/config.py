@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -12,6 +13,28 @@ def _node_host(environment: EnvironmentConfig, role: str) -> str:
         if node.role == role:
             return node.host
     raise ValueError(f"{role} node missing from profile")
+
+
+# Supply the same baseline as the Air-Gap frontend when the upstream has no
+# policy. Existing (potentially stricter) upstream policy stays untouched.
+_BASELINE_HEADERS = (
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "SAMEORIGIN"),
+    ("Referrer-Policy", "strict-origin-when-cross-origin"),
+    ("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), display-capture=(self)"),
+)
+
+
+def _frontend_security_headers(public_host: str) -> tuple[str, str]:
+    namespace = hashlib.sha256(public_host.encode("utf-8")).hexdigest()[:16]
+    maps = []
+    directives = []
+    for name, value in _BASELINE_HEADERS:
+        key = name.lower().replace("-", "_")
+        variable = f"$spark_{namespace}_{key}"
+        maps.append(f'map $upstream_http_{key} {variable} {{ "" "{value}"; default ""; }}')
+        directives.append(f"        add_header {name} {variable} always;")
+    return "\n".join(maps), "\n".join(directives)
 
 
 class ReverseProxyConfigManager:
@@ -42,7 +65,8 @@ class ReverseProxyConfigManager:
         app = _node_host(environment, "application")
         db = _node_host(environment, "database")
         rp = environment.reverse_proxy
-        return f'''server {{\n    listen 443 ssl;\n    server_name {rp.public_host};\n\n    ssl_certificate {rp.tls.certificate_file};\n    ssl_certificate_key {rp.tls.key_file};\n\n    location /functions/v1/ {{\n        proxy_pass http://{app}:9000/;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto https;\n    }}\n\n    location /auth/v1/ {{ proxy_pass http://{db}:8000; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto https; }}\n    location /rest/v1/ {{ proxy_pass http://{db}:8000; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto https; }}\n    location /storage/v1/ {{ proxy_pass http://{db}:8000; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto https; }}\n\n    location /realtime/v1/ {{\n        proxy_pass http://{db}:8000;\n        proxy_http_version 1.1;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection "upgrade";\n        proxy_set_header Host $host;\n        proxy_read_timeout 3600s;\n    }}\n\n    location / {{\n        proxy_pass http://{app}:80;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto https;\n    }}\n}}\n'''
+        header_maps, frontend_headers = _frontend_security_headers(rp.public_host)
+        return f'''{header_maps}\n\nserver {{\n    listen 443 ssl;\n    server_name {rp.public_host};\n\n    ssl_certificate {rp.tls.certificate_file};\n    ssl_certificate_key {rp.tls.key_file};\n\n    location /functions/v1/ {{\n        proxy_pass http://{app}:9000/;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto https;\n    }}\n\n    location /auth/v1/ {{ proxy_pass http://{db}:8000; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto https; }}\n    location /rest/v1/ {{ proxy_pass http://{db}:8000; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto https; }}\n    location /storage/v1/ {{ proxy_pass http://{db}:8000; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto https; }}\n\n    location /realtime/v1/ {{\n        proxy_pass http://{db}:8000;\n        proxy_http_version 1.1;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection "upgrade";\n        proxy_set_header Host $host;\n        proxy_read_timeout 3600s;\n    }}\n\n    location / {{\n{frontend_headers}\n        proxy_pass http://{app}:80;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto https;\n    }}\n}}\n'''
 
     def nginx_installed(self) -> bool:
         return self.runner.run(("nginx", "-v"), timeout=10).returncode == 0

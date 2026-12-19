@@ -21,6 +21,7 @@ jobs:
           bash -n deploy/spark-cli/apply-edge-functions-supplement.sh
           bash -n deploy/spark-cli/tests/deno-airgap-smoke.sh
           python3 deploy/spark-cli/tests/test_airgap_deno_contract.py
+          python3 deploy/spark-cli/tests/test_airgap_fallback_import_map.py
           python3 -m unittest discover -s deploy/spark-cli/tests -p test_airgap_cache_activation.py -v
       - name: Test pinned runtime and all application dependencies offline
         run: bash deploy/spark-cli/tests/deno-airgap-smoke.sh
