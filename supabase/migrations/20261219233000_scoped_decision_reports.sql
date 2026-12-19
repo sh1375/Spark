@@ -26,7 +26,7 @@ create function public.scoped_decision_report_v1(
     where auth.uid() is not null and private.is_current_session_fully_authorized() is true
   ), first_page as materialized (
     select to_jsonb(d) row_data, d.id, d.minute_id, d.responsible_unit_id,
-      d.primary_owner_user_id owner_id, d.created_at, d.overdue, d.due_date
+      d.primary_owner_user_id owner_id, d.overdue, d.due_date
     from input i cross join lateral public.get_my_minutes_decisions(
       p_status=>i.status, p_priority=>i.priority, p_search=>null,
       p_requires_followup=>null, p_deadline_state=>i.deadline,
@@ -35,7 +35,7 @@ create function public.scoped_decision_report_v1(
     where i.scope='mine'
     union all
     select to_jsonb(d) row_data, d.id, d.minute_id, d.responsible_unit_id,
-      d.primary_owner_user_id owner_id,d.created_at,d.overdue,d.due_date
+      d.primary_owner_user_id owner_id,d.overdue,d.due_date
     from input i cross join lateral public.get_trackable_minutes_decisions(
       p_search=>null, p_meeting_id=>null, p_owner_user_id=>i.owner_id,
       p_responsible_unit_id=>i.unit_id, p_status=>i.status, p_priority=>i.priority,
@@ -58,7 +58,7 @@ create function public.scoped_decision_report_v1(
     select * from first_page
     union all
     select to_jsonb(d) row_data, d.id, d.minute_id, d.responsible_unit_id,
-      d.primary_owner_user_id owner_id, d.created_at, d.overdue, d.due_date
+      d.primary_owner_user_id owner_id, d.overdue, d.due_date
     from input i cross join additional_offsets offsets cross join lateral public.get_my_minutes_decisions(
       p_status=>i.status, p_priority=>i.priority, p_search=>null,
       p_requires_followup=>null, p_deadline_state=>i.deadline,
@@ -67,7 +67,7 @@ create function public.scoped_decision_report_v1(
     where i.scope='mine'
     union all
     select to_jsonb(d) row_data, d.id, d.minute_id, d.responsible_unit_id,
-      d.primary_owner_user_id owner_id,d.created_at,d.overdue,d.due_date
+      d.primary_owner_user_id owner_id,d.overdue,d.due_date
     from input i cross join additional_offsets offsets cross join lateral public.get_trackable_minutes_decisions(
       p_search=>null, p_meeting_id=>null, p_owner_user_id=>i.owner_id,
       p_responsible_unit_id=>i.unit_id, p_status=>i.status, p_priority=>i.priority,
@@ -76,9 +76,17 @@ create function public.scoped_decision_report_v1(
       p_limit=>100,p_offset=>offsets.amount::integer) d
     where i.scope='trackable'
   ), candidates as materialized (
-    select p.row_data-'total_count' row_data, p.id, p.minute_id, p.responsible_unit_id,
-      p.owner_id, p.created_at, p.overdue, p.due_date
+    select (p.row_data-'total_count') || jsonb_build_object('created_at', dates.created_at) row_data,
+      p.id, p.minute_id, p.responsible_unit_id, p.owner_id, dates.created_at,
+      p.overdue, p.due_date
     from pages p cross join input i
+    -- Getter projections vary across deployed baselines. Read the actual
+    -- registration time under caller RLS, never substitute updated_at.
+    left join lateral (
+      select coalesce(base.created_at, nullif(p.row_data->>'created_at','')::timestamptz) created_at
+      from (select 1) anchor
+      left join public.minutes_decisions base on base.id=p.id and base.minute_id=p.minute_id
+    ) dates on true
     where i.scope='trackable' or (i.scope='mine' and p.owner_id=auth.uid())
   ), searchable as materialized (
     select d.*,replace(translate(lower(concat_ws(' ',d.row_data->>'title',d.row_data->>'description',
@@ -108,10 +116,10 @@ create function public.scoped_decision_report_v1(
           select from searchable child where child.row_data->>'parent_decision_id'=d.id::text
             and strpos(child.search_text,replace(translate(lower(i.query),'يك','یک'),chr(8204),' '))>0
         )))
-    order by d.id,d.created_at desc
+    order by d.id,d.created_at desc nulls last
   ), page as (
     select * from filtered
-    order by overdue desc nulls last,due_date asc nulls last,created_at desc,id
+    order by overdue desc nulls last,due_date asc nulls last,created_at desc nulls last,id
     limit least(1000,greatest(1,coalesce(p_limit,25))) offset greatest(0,coalesce(p_offset,0))
   )
   select jsonb_build_object(
@@ -133,7 +141,7 @@ create function public.scoped_decision_report_v1(
           where u.decision_id=p.id and u.minute_id=p.minute_id
             and (i.history_types ? '*' or i.history_types ? u.event_type::text)
         ),'[]'::jsonb) else '[]'::jsonb end)
-        order by p.overdue desc nulls last,p.due_date asc nulls last,p.created_at desc,p.id)
+        order by p.overdue desc nulls last,p.due_date asc nulls last,p.created_at desc nulls last,p.id)
       from page p cross join input i
     ),'[]'::jsonb));
 $$;

@@ -26,3 +26,5 @@
   session cannot export.
 
 The report follows the canonical getters across pages using their returned total and actual page size; server-side page caps do not truncate the decision set.
+
+Registration date comes from `minutes_decisions.created_at` under caller RLS, or the canonical getter if it already exposes it. It is never inferred from `updated_at`. When no authorized registration date is available, the row remains visible in unfiltered results but does not match registration-date filters.
