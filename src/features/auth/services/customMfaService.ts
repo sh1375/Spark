@@ -1,5 +1,5 @@
 import { supabase } from '../../../lib/supabase';
-import type { CustomMfaChallengeResponse, CustomMfaFactor, CustomMfaGrantResponse, CustomMfaState } from '../types/customMfa';
+import type { CustomMfaChallengeResponse, CustomMfaFactor, CustomMfaGrantResponse } from '../types/customMfa';
 
 async function invoke<T>(body: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke('custom-mfa', { body });
@@ -60,10 +60,4 @@ export function disableCustomMfaFactor(factorType: CustomMfaFactor): Promise<{ o
 
 export function regenerateRecoveryCodes(): Promise<{ ok: boolean; codes: string[]; code_count: number }> {
   return invoke<{ ok: boolean; codes: string[]; code_count: number }>({ mode: 'regenerate_recovery' });
-}
-
-export async function loadCustomMfaState(): Promise<CustomMfaState> {
-  const { data, error } = await supabase.rpc('get_custom_mfa_state');
-  if (error || !data) throw new Error('MFA_STATE_UNAVAILABLE');
-  return data as unknown as CustomMfaState;
 }

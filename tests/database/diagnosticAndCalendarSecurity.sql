@@ -25,7 +25,11 @@ BEGIN
   END LOOP;
   ASSERT has_function_privilege('anon','public.get_public_auth_config()','EXECUTE');
   ASSERT has_function_privilege('anon','public.get_public_login_methods()','EXECUTE');
-  ASSERT has_function_privilege('authenticated','public.get_custom_mfa_state()','EXECUTE');
+  ASSERT NOT has_function_privilege('anon','public.get_custom_mfa_state()','EXECUTE'), 'Anonymous legacy MFA state access';
+  ASSERT NOT has_function_privilege('authenticated','public.get_custom_mfa_state()','EXECUTE'), 'Browser legacy MFA state access';
+  ASSERT has_function_privilege('service_role','public.get_custom_mfa_state()','EXECUTE'), 'Worker legacy MFA state access missing';
+  ASSERT NOT has_function_privilege('anon','public.get_my_canonical_mfa_state()','EXECUTE'), 'Anonymous canonical MFA state access';
+  ASSERT has_function_privilege('authenticated','public.get_my_canonical_mfa_state()','EXECUTE'), 'Canonical self MFA state must remain callable';
   ASSERT has_function_privilege('authenticated','public.get_mfa_policy_state()','EXECUTE');
 END $test$;
 
@@ -59,7 +63,10 @@ DO $test$ BEGIN
   BEGIN PERFORM public.ensure_default_calendars_for_user(gen_random_uuid());
     RAISE EXCEPTION 'Browser calendar creation accepted';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
-  PERFORM public.get_custom_mfa_state();
+  BEGIN
+    ASSERT coalesce((public.get_my_canonical_mfa_state()->>'ok')::boolean,false) IS FALSE,
+      'Canonical MFA state accepted a browser role without an authenticated identity';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   PERFORM public.get_mfa_policy_state();
 END $test$;
 RESET ROLE;
