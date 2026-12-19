@@ -218,6 +218,12 @@ def _extend_categories() -> None:
         "safe",
     ))
     security.append(core.Action(
+        "security-console-totp-recovery",
+        "Security Admin — Emergency Authenticator recovery",
+        "Root console only; requires recent verified phone password recovery. No credentials displayed.",
+        "confirm",
+    ))
+    security.append(core.Action(
         "security-bootstrap-status",
         "First Security Admin — Preflight",
         "Read-only check of administrator counts and role history; never grants access.",

@@ -498,14 +498,22 @@ Deno.serve(async (req: Request) => {
         return json({ ok: false, error: "RESET_FAILED" }, 500);
       }
 
-      const { data: finalized, error: finalizeError } = await admin.rpc(
-        "finalize_unified_recovery_completion_v2",
-        {
-          p_challenge_id: body.challenge_id,
-          p_claim_id: claimId,
-          p_success: true,
-        },
+      const completionParams = {
+        p_challenge_id: body.challenge_id,
+        p_claim_id: claimId,
+      };
+      let { data: finalized, error: finalizeError } = await admin.rpc(
+        "finalize_recovery_with_console_receipt",
+        { ...completionParams, p_target: claim.user_id },
       );
+      // Compatibility before the new migration: password recovery still works,
+      // but no console TOTP reset is possible without a fresh receipt.
+      if (finalizeError?.code === "PGRST202") {
+        ({ data: finalized, error: finalizeError } = await admin.rpc(
+          "finalize_unified_recovery_completion_v2",
+          { ...completionParams, p_success: true },
+        ));
+      }
       if (finalizeError || !finalized?.ok) {
         return json({ ok: false, error: "RESET_SECURITY_FINALIZATION_FAILED" }, 500);
       }

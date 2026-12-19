@@ -629,6 +629,73 @@ security_bootstrap_status() {
   printf '%s\n' 'Read-only diagnostic; no role or authentication setting was changed.'
 }
 
+security_console_totp_recovery() (
+  # Deliberately keep hidden inputs out of xtrace, arguments and Manager logs.
+  set +x
+  local container deployment expected host username candidate reason approval result
+  local -a docker_local=(docker --host unix:///var/run/docker.sock)
+  if [[ "$EUID" != 0 || ! -t 0 || ! -t 1 || ! -S /var/run/docker.sock ]]; then
+    printf '%s\n' 'Interactive root console and local Docker socket required.' >&2
+    return 1
+  fi
+  container="$("${docker_local[@]}" inspect --format '{{.Id}}' supabase-db)" || return 1
+  [[ "$container" =~ ^[0-9a-f]{64}$ ]] || return 1
+  deployment="$("${docker_local[@]}" inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$container")" || return 1
+  expected="$(realpath -e -- "$SUPABASE_ROOT")" || return 1
+  [[ -n "$deployment" && "$(realpath -e -- "$deployment")" == "$expected" ]] || {
+    printf '%s\n' 'Database container does not match the configured Spark deployment.' >&2
+    return 1
+  }
+  host="$(hostname -s)" || return 1
+  printf 'Emergency Authenticator recovery | Host: %s | Deployment: %s\n' "$host" "$expected"
+  printf '%s\n' 'Independently verify the account owner. Have them complete Spark phone-verified password recovery now.'
+  printf '%s\n' 'The latest recovery must be less than ten minutes old. Do not ask for their password or code.'
+  read -rs -p 'Exact username (hidden): ' username || return 1
+  printf '\n'
+  [[ -n "$username" && "${#username}" -le 128 ]] || return 1
+  local -a db=("${docker_local[@]}" exec -i "$container" psql -X -U postgres -d postgres -qAt -v ON_ERROR_STOP=1)
+  candidate="$({
+    printf "\\\\set lookup '%s'\n" "$(printf '%s' "$username" | base64 -w0)"
+    cat <<'SQL'
+BEGIN READ ONLY;
+SET LOCAL statement_timeout='5s';
+SELECT user_id FROM public.profiles
+WHERE username=convert_from(decode(:'lookup','base64'),'UTF8')
+AND is_security_admin IS TRUE AND is_active IS TRUE AND account_status='ACTIVE';
+COMMIT;
+SQL
+  } | "${db[@]}")" || return 1
+  [[ "$candidate" =~ ^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$ ]] || {
+    printf '%s\n' 'Eligible account missing or ambiguous. No changes made.' >&2; return 1;
+  }
+  read -rs -p 'Audit reason (8–240 characters, no credentials): ' reason || return 1
+  printf '\n'
+  [[ "${#reason}" -ge 8 && "${#reason}" -le 240 ]] || return 1
+  printf 'This revokes the old Authenticator and sessions for %s. MFA stays required.\n' "$candidate"
+  printf 'After verifying the owner and deployment, type exactly: RECOVER %s %s\n' "$host" "$candidate"
+  read -r approval || return 1
+  [[ "$approval" == "RECOVER $host $candidate" ]] || { printf '%s\n' 'Cancelled; no changes made.'; return 1; }
+  if ! result="$({
+    printf "\\\\set lookup '%s'\n" "$(printf '%s' "$username" | base64 -w0)"
+    printf "\\\\set reason '%s'\n" "$(printf '%s' "$reason" | base64 -w0)"
+    printf "\\\\set target '%s'\n" "$candidate"
+    cat <<'SQL'
+BEGIN;
+SET LOCAL lock_timeout='3s';
+SET LOCAL statement_timeout='10s';
+SELECT private.reset_sole_security_admin_from_console(:'target'::uuid,
+  convert_from(decode(:'lookup','base64'),'UTF8'),
+  convert_from(decode(:'reason','base64'),'UTF8'));
+COMMIT;
+SQL
+  } | "${db[@]}" 2>/dev/null)"; then
+    printf '%s\n' 'Recovery not confirmed. Verify a fresh phone recovery, deployment schema and account before retrying.' >&2
+    return 1
+  fi
+  [[ "$result" == 'CONSOLE_TOTP_RESET_COMMITTED' ]] || return 1
+  printf '%s\n' 'Authenticator reset committed. The owner must sign in and enroll a new Authenticator.'
+)
+
 security_first_admin_provision() {
   local sql container deployment host username candidate reason approval
   local -a docker_local=(docker --host unix:///var/run/docker.sock)
