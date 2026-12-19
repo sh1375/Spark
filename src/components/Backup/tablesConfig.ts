@@ -101,7 +101,6 @@ export const TABLES: TableConfig[] = [
 
   { key: 'system_config', label: 'تنظیمات سیستم', icon: Database, color: 'text-blue-400', description: 'پیکربندی و تنظیمات سامانه' },
   { key: 'spark_config', label: 'پیکربندی اسپارک', icon: Database, color: 'text-purple-500', description: 'تنظیمات ماژول‌های اسپارک' },
-  { key: 'spark_ai_settings', label: 'تنظیمات هوش مصنوعی اسپارک', icon: Database, color: 'text-purple-400', description: 'پیکربندی مدل AI' },
   { key: 'spark_field_keywords', label: 'نگاشت فیلدهای اسپارک', icon: Database, color: 'text-purple-300', description: 'کلیدواژه‌ها و نگاشت فیلدها' },
   { key: 'spark_memory', label: 'حافظه اسپارک', icon: Database, color: 'text-purple-200', description: 'حافظه کاربری دستیار' },
   { key: 'spark_assistant_logs', label: 'لاگ دستیار اسپارک', icon: Database, color: 'text-purple-300', description: 'تاریخچه دستورات دستیار' },

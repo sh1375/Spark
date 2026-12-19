@@ -61,3 +61,6 @@ verify_jwt = false
 # Requests are verified with the external bridge's HMAC secret.
 [functions.external-call-inbound]
 verify_jwt = false
+
+[functions.spark-health]
+verify_jwt = false

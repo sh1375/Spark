@@ -7,6 +7,7 @@ function normalizePathname(pathname: string): string {
 export function isKnownSparkPath(pathname: string): boolean {
   const path = normalizePathname(pathname);
   return path === '/'
+    || path === '/healthcheck'
     || path === '/admin'
     || path.startsWith('/admin/');
 }

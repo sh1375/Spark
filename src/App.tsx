@@ -3,6 +3,7 @@ import type { PublicAuthBootstrapPromise } from './components/AuthPage';
 import SparkLoader from './components/ui/SparkLoader';
 import { isKnownSparkPath } from './app/navigation/rootPath';
 
+const HealthCheck = lazy(() => import('./HealthCheck'));
 const PublicAuthRoot = lazy(() => import('./PublicAuthRoot'));
 const AuthenticatedRoot = lazy(() => import('./AuthenticatedRoot'));
 const NotFoundPage = lazy(() => import('./features/not-found/pages/NotFoundPage'));
@@ -93,6 +94,7 @@ function StandardApplication() {
 }
 
 function RootApp() {
+  if (window.location.pathname.replace(/\/+$/, '') === '/healthcheck') return <Suspense fallback={<SparkLoader message="بررسی سلامت سامانه..." />}><HealthCheck /></Suspense>;
   if (!isKnownSparkPath(window.location.pathname)) {
     return (
       <Suspense fallback={<SparkLoader message="در حال بارگذاری صفحه..." />}>

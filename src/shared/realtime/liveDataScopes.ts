@@ -8,7 +8,7 @@ export const LIVE_DATA = {
   sms: ['sms_dispatch_logs','rahyab_inbox'],
   audit: ['audit_log'],
   daily: ['daily_report_config','daily_report_runs'],
-  spark: ['spark_assistant_logs','spark_memory','spark_config','spark_field_keywords','spark_ai_settings'],
+  spark: ['spark_assistant_logs','spark_memory','spark_config','spark_field_keywords'],
   meetings: ['meetings','meeting_inbox','participants','shared_meetings','meeting_agenda_items','meeting_calendar_exclusions','actions','calendars','calendar_subscriptions','all_day_events','calendar_occasions'],
   minutes: ['minutes','minutes_decisions','minutes_decision_updates','minutes_participants','minutes_external_participants','minutes_agenda_results','minutes_approvals','minutes_approval_comments','minutes_attachments','minutes_decision_reminders','minutes_audit_log'],
   tasks: ['tasks','task_workflow_steps','task_checklist_items','task_dependencies','task_attachments','projects','task_personal_projects'],

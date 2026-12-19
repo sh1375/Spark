@@ -1,6 +1,11 @@
+import { endpoint, validate } from "./policy.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
-import { requireFullAuthAccess, deniedResponse } from "../_shared/requireFullAuthAccess.ts";
+import {
+  requireFullAuthAccess,
+  deniedResponse,
+  hasCurrentPermission,
+} from "../_shared/requireFullAuthAccess.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -176,104 +181,168 @@ Deno.serve(async (req: Request) => {
     return new Response(null, { status: 200, headers: corsHeaders });
   }
 
+  const reply = (data: unknown, status = 200) =>
+    Response.json(data, {
+      status,
+      headers: { ...corsHeaders, "Cache-Control": "no-store" },
+    });
+  if (req.method !== "POST") return reply({ error: "METHOD" }, 405);
   try {
-    const supabase = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-    );
-
-    const authResult = await requireFullAuthAccess(req);
-    if (!authResult.ok) return deniedResponse();
-    const user = { id: authResult.userId! };
-
-    const body = await req.json();
-    const { command, todayDate, conversationHistory = [], memory = [] } = body;
-
-    if (!command) {
-      return new Response(JSON.stringify({ error: "command is required" }), {
-        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const { data: aiSettings } = await supabase
-      .from("spark_ai_settings")
-      .select("*")
-      .maybeSingle();
-
-    if (!aiSettings?.enabled || !aiSettings?.api_key) {
-      return new Response(
-        JSON.stringify({ error: "AI_NOT_CONFIGURED" }),
-        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    const auth = await requireFullAuthAccess(req);
+    if (!auth.ok || !auth.userId) return deniedResponse();
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const control = async (op: string, payload: unknown = {}) => {
+      const { data, error } = await db.rpc("spark_model_control_v1", { actor: auth.userId, op, payload });
+      if (error || data == null) throw Error("control");
+      return data;
+    };
+    const raw = await req.text();
+    if (raw.length > 200000) return reply({ error: "CONTEXT" }, 413);
+    const body = JSON.parse(raw);
+    const op = body.op ?? "chat";
+    if (typeof op !== "string") return reply({ error: "INVALID" }, 400);
+    if (op === "status") return reply(await control("status"));
+    if (op !== "chat" && !(await hasCurrentPermission(auth, "config_spark.spark_config")))
+      return deniedResponse();
+    if (op === "settings" || op === "capacity") return reply(await control(op));
+    if (op === "users")
+      return reply(
+        await control(op, {
+          search: String(body.search ?? "").slice(0, 100),
+          offset: Math.max(0, Math.min(1000000, Math.trunc(Number(body.offset) || 0))),
+        }),
       );
+    if (op === "report") return reply(await control(op, { from: body.from, to: body.to }));
+    if (op === "save" || op === "limit") {
+      let payload;
+      try {
+        if (op === "save") {
+          if (
+            body.key != null &&
+            (typeof body.key !== "string" || body.key.length > 4096 || /[\r\n]/.test(body.key))
+          )
+            throw Error();
+          payload = { config: validate(body.config), key: body.key, revision: body.revision };
+        } else {
+          payload = {
+            user_id: body.user_id,
+            limits: body.limits === null ? null : validate(body.limits, true),
+          };
+        }
+      } catch {
+        return reply({ error: "INVALID" });
+      }
+      return reply(await control(op, payload));
     }
-
-    const memoryContext = memory.length > 0
-      ? `\nUser memory:\n${memory.map((m: any) => `- ${m.key}: ${m.value}`).join("\n")}`
-      : "";
-
-    const messages: any[] = [
-      { role: "system", content: SYSTEM_PROMPT + memoryContext },
-      ...conversationHistory.slice(-6).map((m: any) => ({
-        role: m.role === "spark" ? "assistant" : "user",
-        content: m.text,
-      })),
-      {
-        role: "user",
-        content: `امروز: ${todayDate}\n\nدستور کاربر: ${command}`,
-      },
-    ];
-
-    const apiUrl = aiSettings.provider === "openai"
-      ? "https://api.openai.com/v1/chat/completions"
-      : "https://api.groq.com/openai/v1/chat/completions";
-
-    const llmRes = await fetch(apiUrl, {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${aiSettings.api_key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: aiSettings.model || "llama-3.3-70b-versatile",
-        messages,
-        temperature: 0.2,
-        max_tokens: 1000,
-        response_format: { type: "json_object" },
-      }),
-    });
-
-    if (!llmRes.ok) {
-      const errText = await llmRes.text();
-      throw new Error(`LLM error ${llmRes.status}: ${errText.slice(0, 300)}`);
-    }
-
-    const llmData = await llmRes.json();
-    const rawContent = llmData.choices?.[0]?.message?.content || "{}";
-
-    let parsed: any;
+    const test = op === "test";
+    if (!test && op !== "chat") return reply({ error: "INVALID" }, 400);
+    const cfg = await control("runtime");
+    if ((!cfg.enabled && !test) || !cfg.model || (cfg.provider !== "offline" && !cfg.key))
+      return reply({ error: "AI_NOT_CONFIGURED" });
+    const url = endpoint(cfg.provider, cfg.endpoint);
+    const { command, todayDate, conversationHistory = [], memory = [] } = body;
+    if (
+      !test &&
+      (typeof command !== "string" ||
+        !command.trim() ||
+        !Array.isArray(conversationHistory) ||
+        !Array.isArray(memory))
+    )
+      return reply({ error: "INVALID" }, 400);
+    const context =
+      !test && cfg.memory
+        ? memory
+            .slice(0, 20)
+            .map((m) => String(m.key) + ": " + String(m.value))
+            .join("\n")
+        : "";
+    const messages = test
+      ? [{ role: "user", content: 'Reply with this JSON object only: {"ok":true}' }]
+      : [
+          { role: "system", content: SYSTEM_PROMPT },
+          ...(context ? [{ role: "user", content: "یادداشت‌های کاربر برای زمینه گفتگو:\n" + context }] : []),
+          ...(cfg.history ? conversationHistory.slice(-cfg.history) : []).map((m) => ({
+            role: m.role === "spark" ? "assistant" : "user",
+            content: String(m.text),
+          })),
+          { role: "user", content: "امروز: " + String(todayDate).slice(0, 20) + "\nدستور کاربر: " + command },
+        ];
+    // Reserve conservatively before any network call, then reconcile using provider usage.
+    const input = new TextEncoder().encode(JSON.stringify(messages)).length + 16 * messages.length;
+    const output = test ? Math.min(128, cfg.output) : cfg.output;
+    const booking = await control("reserve", { input, output, test, revision: cfg.revision });
+    if (booking.error) return reply(booking, test ? 200 : 429);
+    if (!booking.id) throw Error("reservation");
+    const before = Date.now();
+    let state = "failed",
+      usage: Record<string, unknown> = {};
     try {
-      parsed = JSON.parse(rawContent);
+      const response = await fetch(url, {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(cfg.timeout * 1000),
+        headers: {
+          "Content-Type": "application/json",
+          ...(cfg.key ? { Authorization: "Bearer " + cfg.key } : {}),
+        },
+        body: JSON.stringify({
+          model: cfg.model,
+          messages,
+          temperature: cfg.temperature,
+          top_p: cfg.top_p,
+          max_tokens: output,
+          stream: false,
+          ...(cfg.json_mode ? { response_format: { type: "json_object" } } : {}),
+        }),
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        usage = { input: 0, output: 0, estimated: true };
+        return reply({ error: "UPSTREAM", status: response.status }, test ? 200 : 502);
+      }
+      const result = await response.json();
+      const u = result.usage;
+      if (
+        [u?.prompt_tokens, u?.completion_tokens].every(
+          (n) => Number.isSafeInteger(n) && n >= 0 && n < 1000000000,
+        )
+      )
+        usage = { input: u.prompt_tokens, output: u.completion_tokens, estimated: false };
+      const text = String(result.choices?.[0]?.message?.content ?? "")
+        .trim()
+        .replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, "");
+      if (!text) throw Error("empty");
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = null;
+      }
+      if (test) {
+        if (parsed?.ok !== true) return reply({ error: "FORMAT" });
+        state = "ok";
+        return reply({ ok: true, ms: Date.now() - before });
+      }
+      state = "ok";
+      if (!parsed || typeof parsed.type !== "string")
+        return reply({
+          type: "conversational",
+          answer: text,
+          response: text,
+          autoExecute: false,
+          confidence: 1,
+        });
+      return reply({
+        ...parsed,
+        confidence: Number(parsed.confidence) || 0,
+        autoExecute: parsed.autoExecute === true,
+      });
     } catch {
-      parsed = {
-        type: "unknown",
-        confidence: 0,
-        autoExecute: false,
-        response: "متوجه نشدم، دوباره بگویید.",
-      };
+      return reply({ error: "MODEL_UNAVAILABLE" }, test ? 200 : 502);
+    } finally {
+      await control("finish", { id: booking.id, state, ...usage, latency: Date.now() - before });
     }
-
-    if (!parsed.type) parsed.type = "unknown";
-    if (parsed.confidence === undefined) parsed.confidence = 0.9;
-    if (parsed.autoExecute === undefined) parsed.autoExecute = parsed.confidence >= 0.85;
-
-    return new Response(JSON.stringify(parsed), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  } catch (err: any) {
-    console.error("spark-ai error:", err);
-    return new Response(
-      JSON.stringify({ error: err.message, type: "unknown", confidence: 0, autoExecute: false }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+  } catch {
+    return reply({ error: "SERVICE_UNAVAILABLE" }, 503);
   }
 });

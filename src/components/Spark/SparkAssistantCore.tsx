@@ -36,6 +36,7 @@ export function SparkAssistant({
   const [processing, setProcessing] = useState(false);
   const [muted, setMuted] = useState(false);
   const [pulse, setPulse] = useState(false);
+  const [usage,setUsage]=useState('');
   const [aiEnabled, setAiEnabled] = useState(false);
   const [memory, setMemory] = useState<SparkMemory[]>([]);
   const [configsLoaded, setConfigsLoaded] = useState(false);
@@ -48,10 +49,11 @@ export function SparkAssistant({
 
   const loadSettings = useCallback(async () => {
     const [{ data: aiConfig }, { data: storedMemory }] = await Promise.all([
-      supabase.from('spark_ai_settings').select('enabled, api_key').maybeSingle(),
+      supabase.functions.invoke('spark-ai',{body:{op:'status'}}),
       supabase.from('spark_memory').select('key, value').eq('user_id', currentUserId).order('usage_count', { ascending: false }).limit(20),
     ]);
-    setAiEnabled((aiConfig?.enabled === true) && !!aiConfig?.api_key?.trim());
+    setAiEnabled(aiConfig?.enabled === true);
+    setUsage(aiConfig?.enabled ? 'توکن امروز '+Number(aiConfig.used).toLocaleString('fa-IR')+' از '+Number(aiConfig.daily).toLocaleString('fa-IR') : '');
     setMemory((storedMemory || []) as SparkMemory[]);
     setConfigsLoaded(true);
   }, [currentUserId]);
@@ -133,7 +135,7 @@ export function SparkAssistant({
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return null;
-      const apiUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/spark-ai`;
+      const apiUrl = '/functions/v1/spark-ai';
       const response = await fetch(apiUrl, {
         method: 'POST',
         headers: {
@@ -144,26 +146,28 @@ export function SparkAssistant({
         body: JSON.stringify({
           command: rawText,
           todayDate: moment().format('jYYYY/jMM/jDD'),
-          conversationHistory: messages.slice(-8).map(message => ({ role: message.role, text: message.text })),
+          conversationHistory: messages.slice(-20).map(message => ({ role: message.role, text: message.text })),
           memory,
         }),
       });
-      if (!response.ok) {
-        console.error('AI call failed with status:', response.status);
-        return null;
-      }
       const data = await response.json();
-      if (data.error === 'AI_NOT_CONFIGURED') {
-        await loadSettings();
-        return null;
+      void loadSettings();
+      if (!response.ok || data.error) {
+        const reasons:Record<string,string>={
+          QUOTA:'سهمیه مصرف یا تعداد درخواست مجاز شما کافی نیست.',
+          BUSY:'ظرفیت سرور تکمیل است. کمی بعد دوباره امتحان کنید.',
+          BLOCKED:'دسترسی به مدل برای شما بسته است.',
+          SCHEDULE:'اکنون خارج از ساعت مجاز استفاده از مدل است.',
+          CONTEXT:'متن و سابقه گفتگو از ظرفیت مدل بیشتر است.',
+        };
+        return {type:'unknown',response:reasons[data.error] || 'ارتباط با مدل برقرار نشد. دوباره تلاش کنید.',confidence:0,autoExecute:false} as ParsedCommand;
       }
-      if (data.error) throw new Error(data.error);
       const command = data as ParsedCommand;
       command.requiresConfirmation = requiresConfirmationByType(command.type);
       return command;
     } catch (error) {
       console.error('AI call failed:', error);
-      return null;
+      return {type:'unknown',response:'ارتباط با مدل برقرار نشد.',confidence:0,autoExecute:false} as ParsedCommand;
     }
   };
 
@@ -436,7 +440,7 @@ export function SparkAssistant({
               </div>
               <div>
                 <p className="font-bold text-white text-sm flex items-center gap-1.5">اسپارک {aiEnabled ? <Zap className="w-3 h-3 text-yellow-300" /> : <Sparkles className="w-3 h-3 text-yellow-300" />}</p>
-                <p className="text-[11px] text-blue-100">{statusLabel}</p>
+                <p className="text-[11px] text-blue-100">{statusLabel}{usage && ' · '+usage}</p>
               </div>
             </div>
             <div className="flex items-center gap-1">
