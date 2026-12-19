@@ -10,6 +10,7 @@ const baleSrc = readFileSync(join(root, 'supabase', 'functions', 'send-bale-mess
 const checkResetSrc = readFileSync(join(root, 'supabase', 'functions', 'check-phone-password-reset-runtime', 'index.ts'), 'utf8');
 const rahyabSrc = readFileSync(join(root, 'supabase', 'functions', 'rahyab-sms', 'index.ts'), 'utf8');
 const dailySrc = readFileSync(join(root, 'supabase', 'functions', 'send-daily-meetings', 'index.ts'), 'utf8');
+const dailyAuthSrc = readFileSync(join(root, 'supabase', 'functions', 'send-daily-meetings', 'dailyReportSupport.ts'), 'utf8');
 
 describe('Phase 5B-3 — Edge Gate Coverage', () => {
 
@@ -28,28 +29,28 @@ describe('Phase 5B-3 — Edge Gate Coverage', () => {
     });
 
     it('gate runs before req.json() body read', () => {
-      const gateIdx = cleanupSrc.indexOf('requireFullAuthAccess');
+      const gateIdx = cleanupSrc.indexOf('await requireFullAuthAccess(req)');
       const jsonIdx = cleanupSrc.indexOf('req.json()');
       assert.ok(gateIdx > -1 && jsonIdx > -1, 'both must exist');
       assert.ok(gateIdx < jsonIdx, 'gate must run before body read');
     });
 
     it('gate runs before service role client creation', () => {
-      const gateIdx = cleanupSrc.indexOf('requireFullAuthAccess');
+      const gateIdx = cleanupSrc.indexOf('await requireFullAuthAccess(req)');
       const serviceIdx = cleanupSrc.indexOf('SUPABASE_SERVICE_ROLE_KEY');
-      assert.ok(gateIdx < serviceIdx, 'gate must run before service role access');
+      assert.ok(gateIdx >= 0 && serviceIdx >= 0 && gateIdx < serviceIdx, 'gate must run before service role access');
     });
 
     it('gate runs before storage deletion', () => {
-      const gateIdx = cleanupSrc.indexOf('requireFullAuthAccess');
+      const gateIdx = cleanupSrc.indexOf('await requireFullAuthAccess(req)');
       const storageIdx = cleanupSrc.indexOf('.remove(');
-      assert.ok(gateIdx < storageIdx, 'gate must run before storage deletion');
+      assert.ok(gateIdx >= 0 && storageIdx >= 0 && gateIdx < storageIdx, 'gate must run before storage deletion');
     });
 
     it('gate runs before DB delete', () => {
-      const gateIdx = cleanupSrc.indexOf('requireFullAuthAccess');
+      const gateIdx = cleanupSrc.indexOf('await requireFullAuthAccess(req)');
       const deleteIdx = cleanupSrc.indexOf('.delete()');
-      assert.ok(gateIdx < deleteIdx, 'gate must run before DB delete');
+      assert.ok(gateIdx >= 0 && deleteIdx >= 0 && gateIdx < deleteIdx, 'gate must run before DB delete');
     });
 
     it('checks callerUserId profile for is_active and is_admin', () => {
@@ -79,22 +80,22 @@ describe('Phase 5B-3 — Edge Gate Coverage', () => {
     });
 
     it('gate runs before req.json() body read', () => {
-      const gateIdx = baleSrc.indexOf('requireFullAuthAccess');
+      const gateIdx = baleSrc.indexOf('await requireFullAuthAccess(req)');
       const jsonIdx = baleSrc.indexOf('req.json()');
       assert.ok(gateIdx > -1 && jsonIdx > -1);
       assert.ok(gateIdx < jsonIdx, 'gate must run before body read');
     });
 
     it('gate runs before service role client creation', () => {
-      const gateIdx = baleSrc.indexOf('requireFullAuthAccess');
+      const gateIdx = baleSrc.indexOf('await requireFullAuthAccess(req)');
       const serviceIdx = baleSrc.indexOf('SUPABASE_SERVICE_ROLE_KEY');
-      assert.ok(gateIdx < serviceIdx, 'gate must run before service role access');
+      assert.ok(gateIdx >= 0 && serviceIdx >= 0 && gateIdx < serviceIdx, 'gate must run before service role access');
     });
 
     it('gate runs before external Bale fetch', () => {
-      const gateIdx = baleSrc.indexOf('requireFullAuthAccess');
-      const fetchIdx = baleSrc.indexOf('tapi.bale.ai');
-      assert.ok(gateIdx < fetchIdx, 'gate must run before external Bale request');
+      const gateIdx = baleSrc.indexOf('await requireFullAuthAccess(req)');
+      const fetchIdx = baleSrc.indexOf('await deliverBaleNotification(');
+      assert.ok(gateIdx >= 0 && fetchIdx >= 0 && gateIdx < fetchIdx, 'gate must run before external Bale request');
     });
 
     it('preserves same-organization check', () => {
@@ -173,12 +174,12 @@ describe('Phase 5B-3 — Edge Gate Coverage', () => {
 
     it('auth gate runs before config update', () => {
       const authIdx = checkResetSrc.indexOf('requireFullAuthAccess(req)');
-      const updateIdx = checkResetSrc.indexOf('system_config');
-      assert.ok(authIdx < updateIdx, 'auth gate must run before config update');
+      const updateIdx = checkResetSrc.indexOf('.upsert(compatibilityRows');
+      assert.ok(authIdx >= 0 && updateIdx >= 0 && authIdx < updateIdx, 'auth gate must run before config update');
     });
 
     it('uses callerUserId for profile check', () => {
-      assert.ok(checkResetSrc.includes('callerUserId'), 'must use callerUserId');
+      assert.match(checkResetSrc, /\.eq\("user_id", authResult\.userId!\)/, 'profile lookup must use the authenticated caller ID');
     });
 
     it('checks is_admin and canonical account_status via service role', () => {
@@ -246,7 +247,7 @@ describe('Phase 5B-3 — Edge Gate Coverage', () => {
 
   describe('send-daily-meetings', () => {
     it('imports requireFullAuthAccess and deniedResponse', () => {
-      assert.ok(dailySrc.includes('requireFullAuthAccess'), 'must import requireFullAuthAccess');
+      assert.ok(dailyAuthSrc.includes('requireFullAuthAccess'), 'authorization helper must import requireFullAuthAccess');
       assert.ok(dailySrc.includes('deniedResponse'), 'must import deniedResponse');
     });
 
@@ -255,34 +256,35 @@ describe('Phase 5B-3 — Edge Gate Coverage', () => {
     });
 
     it('does not accept SUPABASE_ANON_KEY as cron credential', () => {
-      assert.ok(!dailySrc.includes('SUPABASE_ANON_KEY'), 'must not use anon key as cron credential');
+      assert.ok(!dailyAuthSrc.includes('SUPABASE_ANON_KEY'), 'must not use anon key as cron credential');
     });
 
     it('preserves X-Cron-Secret check', () => {
-      assert.ok(dailySrc.includes('DAILY_REPORT_CRON_SECRET'), 'must keep X-Cron-Secret check');
+      assert.ok(dailyAuthSrc.includes('DAILY_REPORT_CRON_SECRET'), 'must keep X-Cron-Secret check');
       assert.ok(dailySrc.includes('cronSecretHeader'), 'must keep cron secret header');
     });
 
     it('preserves verify_cron_secret RPC', () => {
-      assert.ok(dailySrc.includes('verify_cron_secret'), 'must keep verify_cron_secret RPC');
+      assert.ok(dailyAuthSrc.includes('verify_cron_secret'), 'must keep verify_cron_secret RPC');
     });
 
     it('preserves service role key as cron credential', () => {
-      assert.ok(dailySrc.includes('SUPABASE_SERVICE_ROLE_KEY'), 'must keep service role as cron credential');
+      assert.ok(dailyAuthSrc.includes('SUPABASE_SERVICE_ROLE_KEY'), 'must keep service role as cron credential');
     });
 
     it('preserves legacy CRON_SECRET', () => {
-      assert.ok(dailySrc.includes('CRON_SECRET'), 'must keep legacy CRON_SECRET');
+      assert.ok(dailyAuthSrc.includes('CRON_SECRET'), 'must keep legacy CRON_SECRET');
     });
 
     it('admin JWT path uses requireFullAuthAccess', () => {
-      assert.ok(dailySrc.includes('requireFullAuthAccess(req)'), 'must call requireFullAuthAccess with req');
+      assert.ok(dailyAuthSrc.includes('requireFullAuthAccess(req)'), 'must call requireFullAuthAccess with req');
     });
 
     it('admin path checks is_active and is_admin after gate', () => {
-      const authIdx = dailySrc.indexOf('requireFullAuthAccess');
-      const adminIdx = dailySrc.indexOf('is_admin', authIdx);
-      const activeIdx = dailySrc.indexOf('is_active', authIdx);
+      const authIdx = dailyAuthSrc.indexOf('await requireFullAuthAccess(req)');
+      assert.ok(authIdx >= 0);
+      const adminIdx = dailyAuthSrc.indexOf('profile?.is_admin', authIdx);
+      const activeIdx = dailyAuthSrc.indexOf('profile?.is_active', authIdx);
       assert.ok(adminIdx > -1, 'must check is_admin after gate');
       assert.ok(activeIdx > -1, 'must check is_active after gate');
     });
@@ -309,9 +311,9 @@ describe('Phase 5B-3 — Edge Gate Coverage', () => {
     });
 
     it('gate runs before req.json() body read', () => {
-      const gateIdx = dailySrc.indexOf('requireFullAuthAccess(req)');
+      const gateIdx = dailySrc.indexOf('await authorize(req, cronSecretHeader)');
       const jsonIdx = dailySrc.indexOf('req.json()');
-      assert.ok(gateIdx < jsonIdx, 'gate must run before body read');
+      assert.ok(gateIdx >= 0 && jsonIdx >= 0 && gateIdx < jsonIdx, 'gate must run before body read');
     });
 
     it('no-recipients branch uses meeting_count: 0 not meetingCount', () => {

@@ -25,6 +25,10 @@ const verifyOtpSrc = readFileSync(
   'utf8',
 );
 
+const retiredRouteSrc = readFileSync(join(root, 'supabase', 'functions', '_shared', 'retiredPhoneLoginRoute.ts'), 'utf8');
+const requestOtpImplementation = requestOtpSrc + '\n' + retiredRouteSrc;
+const verifyOtpImplementation = verifyOtpSrc + '\n' + retiredRouteSrc;
+
 describe('Phase 5B-2 — Session Issuers', () => {
 
   describe('authorizeGatewaySession helper', () => {
@@ -80,17 +84,30 @@ describe('Phase 5B-2 — Session Issuers', () => {
     });
 
     it('ALREADY_CONSUMED path runs gateway authorization', () => {
-      const alreadyIdx = verifyRegSrc.indexOf('ALREADY_CONSUMED');
-      const authIdx = verifyRegSrc.indexOf('authorizeGatewaySession', alreadyIdx);
-      assert.ok(alreadyIdx > -1, 'must have ALREADY_CONSUMED path');
-      assert.ok(authIdx > alreadyIdx, 'must call authorizeGatewaySession after ALREADY_CONSUMED');
+      assert.match(verifyRegSrc, /claim\.error === "ALREADY_CONSUMED" && claim\.created_user_id[\s\S]*?await signInRegisteredUser\([\s\S]*?claim\.created_user_id[\s\S]*?if \(signIn\.ok\)/);
+      const helper = verifyRegSrc.slice(
+        verifyRegSrc.indexOf('async function signInRegisteredUser('),
+        verifyRegSrc.indexOf('Deno.serve('),
+      );
+      assert.match(helper, /await authorizeGatewaySession\(\{[\s\S]*?expectedUserId,[\s\S]*?\}\)/);
+      assert.match(helper, /if \(!authResult\.authorized\)[\s\S]*?await revokeLocalSession\(accessToken\)[\s\S]*?GATEWAY_AUTHORIZATION_FAILED/);
     });
 
     it('new user path runs gateway authorization', () => {
-      const createIdx = verifyRegSrc.indexOf('createUser');
-      const authIdx = verifyRegSrc.indexOf('authorizeGatewaySession', createIdx);
-      assert.ok(createIdx > -1, 'must have createUser');
-      assert.ok(authIdx > createIdx, 'must call authorizeGatewaySession after createUser');
+      assert.match(verifyRegSrc, /\.createUser\([\s\S]*?const userId = userData\.user\.id;[\s\S]*?const signIn = await signInRegisteredUser\([\s\S]*?userId,[\s\S]*?if \(!signIn\.ok\)/);
+      const helper = verifyRegSrc.slice(
+        verifyRegSrc.indexOf('async function signInRegisteredUser('),
+        verifyRegSrc.indexOf('Deno.serve('),
+      );
+      assert.match(helper, /await authorizeGatewaySession\(\{[\s\S]*?expectedUserId,[\s\S]*?\}\)/);
+    });
+
+    it('the shared registration sign-in helper revokes any session denied by the gateway', () => {
+      const helper = verifyRegSrc.slice(
+        verifyRegSrc.indexOf('async function signInRegisteredUser('),
+        verifyRegSrc.indexOf('Deno.serve('),
+      );
+      assert.match(helper, /if \(!authResult\.authorized\) \{\s*await revokeLocalSession\(accessToken\);\s*return \{ ok: false, error: "GATEWAY_AUTHORIZATION_FAILED" \};/);
     });
 
     it('returns session only after authorized === true', () => {
@@ -100,17 +117,9 @@ describe('Phase 5B-2 — Session Issuers', () => {
       assert.ok(sessionReturnIdx > authCheckIdx, 'must return session only after authorization');
     });
 
-    it('revokes local session on authorization failure in ALREADY_CONSUMED', () => {
-      const alreadyIdx = verifyRegSrc.indexOf('ALREADY_CONSUMED');
-      const revokeIdx = verifyRegSrc.indexOf('revokeLocalSession', alreadyIdx);
-      assert.ok(revokeIdx > alreadyIdx, 'must call revokeLocalSession on ALREADY_CONSUMED auth failure');
-    });
 
-    it('revokes local session on authorization failure in new user path', () => {
-      const createIdx = verifyRegSrc.indexOf('createUser');
-      const revokeIdx = verifyRegSrc.indexOf('revokeLocalSession', createIdx);
-      assert.ok(revokeIdx > createIdx, 'must call revokeLocalSession on new user auth failure');
-    });
+
+
 
     it('does not delete user or profile on authorization failure', () => {
       assert.ok(!verifyRegSrc.includes('deleteUser'), 'must not delete user on auth failure');
@@ -130,92 +139,99 @@ describe('Phase 5B-2 — Session Issuers', () => {
 
   describe('request-phone-login-otp (disabled)', () => {
     it('returns 410 for POST', () => {
-      assert.ok(requestOtpSrc.includes('410'), 'must return 410 for POST');
-      assert.ok(requestOtpSrc.includes('LOGIN_ROUTE_REPLACED'), 'must return LOGIN_ROUTE_REPLACED');
+      assert.ok(requestOtpImplementation.includes('410'), 'must return 410 for POST');
+      assert.ok(requestOtpImplementation.includes('LOGIN_ROUTE_REPLACED'), 'must return LOGIN_ROUTE_REPLACED');
     });
 
     it('returns 405 for non-POST methods', () => {
-      assert.ok(requestOtpSrc.includes('405'), 'must return 405 for non-POST');
-      assert.ok(requestOtpSrc.includes('METHOD_NOT_ALLOWED'), 'must return METHOD_NOT_ALLOWED');
+      assert.ok(requestOtpImplementation.includes('405'), 'must return 405 for non-POST');
+      assert.ok(requestOtpImplementation.includes('METHOD_NOT_ALLOWED'), 'must return METHOD_NOT_ALLOWED');
     });
 
     it('does not call verifyOtp or signInWithPassword', () => {
-      assert.ok(!requestOtpSrc.includes('verifyOtp'), 'must not call verifyOtp');
-      assert.ok(!requestOtpSrc.includes('signInWithPassword'), 'must not call signInWithPassword');
+      assert.ok(!requestOtpImplementation.includes('verifyOtp'), 'must not call verifyOtp');
+      assert.ok(!requestOtpImplementation.includes('signInWithPassword'), 'must not call signInWithPassword');
     });
 
     it('does not send SMS or OTP', () => {
-      assert.ok(!requestOtpSrc.includes('sendOtp'), 'must not send OTP');
-      assert.ok(!requestOtpSrc.includes('sendSMS'), 'must not send SMS');
-      assert.ok(!requestOtpSrc.includes('rahyab'), 'must not call SMS provider');
+      assert.ok(!requestOtpImplementation.includes('sendOtp'), 'must not send OTP');
+      assert.ok(!requestOtpImplementation.includes('sendSMS'), 'must not send SMS');
+      assert.ok(!requestOtpImplementation.includes('rahyab'), 'must not call SMS provider');
     });
 
     it('does not return tokens', () => {
-      assert.ok(!requestOtpSrc.includes('access_token'), 'must not return access_token');
-      assert.ok(!requestOtpSrc.includes('refresh_token'), 'must not return refresh_token');
+      assert.ok(!requestOtpImplementation.includes('access_token'), 'must not return access_token');
+      assert.ok(!requestOtpImplementation.includes('refresh_token'), 'must not return refresh_token');
     });
 
     it('uses exact origin match from get_phone_auth_config', () => {
-      assert.ok(requestOtpSrc.includes('get_phone_auth_config'), 'must read from get_phone_auth_config');
-      assert.ok(requestOtpSrc.includes('config.origins.includes(origin)'), 'must use exact origin match');
+      assert.ok(requestOtpImplementation.includes('get_phone_auth_config'), 'must read from get_phone_auth_config');
+      assert.ok(requestOtpImplementation.includes('config.origins.includes(origin)'), 'must use exact origin match');
     });
 
     it('has no CORS wildcard', () => {
-      assert.ok(!requestOtpSrc.includes('"*"'), 'must not use wildcard CORS');
+      assert.ok(!requestOtpImplementation.includes('"*"'), 'must not use wildcard CORS');
     });
 
     it('does not consume rate limit', () => {
-      assert.ok(!requestOtpSrc.includes('rate_limit'), 'must not consume rate limit');
+      assert.ok(!requestOtpImplementation.includes('rate_limit'), 'must not consume rate limit');
     });
   });
 
   describe('verify-phone-login-otp (disabled)', () => {
     it('returns 410 for POST', () => {
-      assert.ok(verifyOtpSrc.includes('410'), 'must return 410 for POST');
-      assert.ok(verifyOtpSrc.includes('LOGIN_ROUTE_REPLACED'), 'must return LOGIN_ROUTE_REPLACED');
+      assert.ok(verifyOtpImplementation.includes('410'), 'must return 410 for POST');
+      assert.ok(verifyOtpImplementation.includes('LOGIN_ROUTE_REPLACED'), 'must return LOGIN_ROUTE_REPLACED');
     });
 
     it('returns 405 for non-POST methods', () => {
-      assert.ok(verifyOtpSrc.includes('405'), 'must return 405 for non-POST');
-      assert.ok(verifyOtpSrc.includes('METHOD_NOT_ALLOWED'), 'must return METHOD_NOT_ALLOWED');
+      assert.ok(verifyOtpImplementation.includes('405'), 'must return 405 for non-POST');
+      assert.ok(verifyOtpImplementation.includes('METHOD_NOT_ALLOWED'), 'must return METHOD_NOT_ALLOWED');
     });
 
     it('does not call verifyOtp or signInWithPassword', () => {
-      assert.ok(!verifyOtpSrc.includes('verifyOtp'), 'must not call verifyOtp');
-      assert.ok(!verifyOtpSrc.includes('signInWithPassword'), 'must not call signInWithPassword');
+      assert.ok(!verifyOtpImplementation.includes('verifyOtp'), 'must not call verifyOtp');
+      assert.ok(!verifyOtpImplementation.includes('signInWithPassword'), 'must not call signInWithPassword');
     });
 
     it('does not send SMS or OTP', () => {
-      assert.ok(!verifyOtpSrc.includes('sendOtp'), 'must not send OTP');
-      assert.ok(!verifyOtpSrc.includes('sendSMS'), 'must not send SMS');
+      assert.ok(!verifyOtpImplementation.includes('sendOtp'), 'must not send OTP');
+      assert.ok(!verifyOtpImplementation.includes('sendSMS'), 'must not send SMS');
     });
 
     it('does not return tokens or sessions', () => {
-      assert.ok(!verifyOtpSrc.includes('access_token'), 'must not return access_token');
-      assert.ok(!verifyOtpSrc.includes('refresh_token'), 'must not return refresh_token');
-      assert.ok(!verifyOtpSrc.includes('session'), 'must not return session');
+      assert.ok(!verifyOtpImplementation.includes('access_token'), 'must not return access_token');
+      assert.ok(!verifyOtpImplementation.includes('refresh_token'), 'must not return refresh_token');
+      assert.ok(!verifyOtpImplementation.includes('session'), 'must not return session');
     });
 
     it('does not look up profile', () => {
-      assert.ok(!verifyOtpSrc.includes('profiles'), 'must not look up profiles');
+      assert.ok(!verifyOtpImplementation.includes('profiles'), 'must not look up profiles');
     });
 
     it('does not use rate limit', () => {
-      assert.ok(!verifyOtpSrc.includes('rate_limit'), 'must not use rate limit');
+      assert.ok(!verifyOtpImplementation.includes('rate_limit'), 'must not use rate limit');
     });
 
     it('does not use PHONE_RATE_LIMIT_PEPPER fallback', () => {
-      assert.ok(!verifyOtpSrc.includes('PHONE_RATE_LIMIT_PEPPER'), 'must not use PHONE_RATE_LIMIT_PEPPER');
+      assert.ok(!verifyOtpImplementation.includes('PHONE_RATE_LIMIT_PEPPER'), 'must not use PHONE_RATE_LIMIT_PEPPER');
     });
 
     it('uses exact origin match from get_phone_auth_config', () => {
-      assert.ok(verifyOtpSrc.includes('get_phone_auth_config'), 'must read from get_phone_auth_config');
-      assert.ok(verifyOtpSrc.includes('config.origins.includes(origin)'), 'must use exact origin match');
+      assert.ok(verifyOtpImplementation.includes('get_phone_auth_config'), 'must read from get_phone_auth_config');
+      assert.ok(verifyOtpImplementation.includes('config.origins.includes(origin)'), 'must use exact origin match');
     });
 
     it('has no CORS wildcard', () => {
-      assert.ok(!verifyOtpSrc.includes('"*"'), 'must not use wildcard CORS');
+      assert.ok(!verifyOtpImplementation.includes('"*"'), 'must not use wildcard CORS');
     });
+  });
+
+  it('both retired routes register the shared non-authenticating handler', () => {
+    for (const route of [requestOtpSrc, verifyOtpSrc]) {
+      assert.match(route, /from "\.\.\/_shared\/retiredPhoneLoginRoute\.ts"/);
+      assert.match(route, /Deno\.serve\(retiredPhoneLoginRoute\);/);
+    }
   });
 
   describe('no formal tests', () => {

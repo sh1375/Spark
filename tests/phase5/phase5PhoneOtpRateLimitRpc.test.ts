@@ -299,11 +299,9 @@ describe('Phase 5E-B3 Fix — Fail-closed NULL Input Validation', () => {
   it('preserves regex validation after IS NULL for phone_hash and ip_hash', () => {
     assert.ok(nullFixMigration);
     const sql = readFileSync(join(migrationsDir, nullFixMigration!), 'utf8');
-    assert.ok(/p_phone_hash\s+IS\s+NULL\s*OR\s*p_phone_hash\s*!~\s*'\^\[0-9a-f\]\{64\}\
-/i.test(sql),
+    assert.ok(/p_phone_hash\s+IS\s+NULL\s*OR\s*p_phone_hash\s*!~\s*'\^\[0-9a-f\]\{64\}\$'/i.test(sql),
       'phone_hash must preserve hex64 regex after IS NULL');
-    assert.ok(/p_ip_hash\s+IS\s+NULL\s*OR\s*p_ip_hash\s*!~\s*'\^\[0-9a-f\]\{64\}\
-/i.test(sql),
+    assert.ok(/p_ip_hash\s+IS\s+NULL\s*OR\s*p_ip_hash\s*!~\s*'\^\[0-9a-f\]\{64\}\$'/i.test(sql),
       'ip_hash must preserve hex64 regex after IS NULL');
   });
 

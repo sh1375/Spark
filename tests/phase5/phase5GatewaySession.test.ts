@@ -396,12 +396,10 @@ describe('Phase 5D — Phone Password Login Resolver Migration', () => {
     assert.ok(/STABLE/i.test(sql), 'must be STABLE');
   });
 
-  it('RPC validates canonical phone format ^989[0-9]{9}
-, () => {
+  it('RPC validates canonical phone format ^989[0-9]{9}$', () => {
     assert.ok(resolverMigration);
     const sql = readFileSync(join(migrationsDir, resolverMigration!), 'utf8');
-    assert.ok(sql.includes('^989[0-9]{9}
-), 'must validate canonical phone format');
+    assert.ok(sql.includes('^989[0-9]{9}$'), 'must validate canonical phone format');
   });
 
   it('RPC resolves from public.profiles with normalize_iran_phone_sql', () => {
