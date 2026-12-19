@@ -192,6 +192,10 @@ export type Database = Omit<BaseDatabase, 'public'> & {
       };
       get_my_call_history: { Args: { p_limit?: number }; Returns: { id: string; caller_id: string; callee_id: string; created_at: string; duration_seconds: number }[] };
       clear_my_call_history: { Args: Record<string, never>; Returns: number };
+      security_admin_totp_v1: {
+        Args: { p_op: string; p_data: Record<string, string> };
+        Returns: unknown;
+      };
       my_pending_minutes_v1: {
         Args: Record<PropertyKey, never>;
         Returns: {

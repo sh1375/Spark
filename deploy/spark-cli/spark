@@ -230,6 +230,7 @@ spark_backend_dispatch_inner() {
     security-studio-open) new_log "supabase-studio-open"; open_supabase_studio_access ;;
     security-studio-close) new_log "supabase-studio-close"; close_supabase_studio_access ;;
     security-report) security_status_report ;;
+    security-totp-status) security_totp_status ;;
     security-bootstrap-status) security_bootstrap_status ;;
     security-bootstrap-provision) security_first_admin_provision ;;
     security-account-unlock) new_log "account-unlock"; spark_account_unlock ;;
@@ -338,6 +339,7 @@ Run without an option to open the full-screen dynamic control center.
   --update        Update Spark application without opening the UI
   --resources     Show server resource usage without opening the UI
   --ui-self-test  Validate the installed curses UI runtime
+  security-totp-status       Look up Authenticator status by exact username, phone or email
   security-bootstrap-status  Check initial administrator readiness (read-only)
   security-bootstrap-provision  Provision the first administrator (interactive local deployment only)
 EOF_HELP
@@ -347,6 +349,7 @@ EOF_HELP
   --update) spark_backend_action app-update ;;
   --resources) spark_backend_action resources ;;
   --ui-self-test) spark_ui_self_test ;;
+  security-totp-status) spark_backend_action security-totp-status ;;
   security-bootstrap-status) spark_backend_action security-bootstrap-status ;;
   security-bootstrap-provision) spark_backend_action security-bootstrap-provision ;;
   --backend-action)

@@ -557,6 +557,58 @@ version_info() {
   } 2>&1 | tee -a "$CURRENT_LOG"
 }
 
+security_totp_status() {
+  local lookup encoded
+  if [[ "$EUID" != 0 || ! -t 0 || ! -t 1 || ! -S /var/run/docker.sock ]]; then
+    printf '%s\n' 'Interactive local root access required.' >&2
+    return 1
+  fi
+  read -rs -p 'Exact username, mobile number or email (input hidden): ' lookup || return 1
+  printf '\n'
+  [[ -n "${lookup//[[:space:]]/}" && "${#lookup}" -le 254 ]] || return 1
+  encoded="$(printf '%s' "$lookup" | base64 -w0)" || return 1
+  unset lookup
+  # The lookup travels on stdin, not in command-line arguments or shell history.
+  {
+    printf "\\\\set lookup '%s'\n" "$encoded"
+    cat <<'SQL'
+BEGIN READ ONLY;
+SET LOCAL statement_timeout='5s';
+WITH input AS (
+ SELECT lower(trim(convert_from(decode(:'lookup','base64'),'UTF8'))) AS value
+), normalized AS (
+ SELECT value,regexp_replace(translate(value,'۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','01234567890123456789'),'[ ()-]','','g') AS tel FROM input
+), candidates AS (
+ SELECT p.user_id,p.mfa_method
+ FROM public.profiles p JOIN auth.users u ON u.id=p.user_id CROSS JOIN normalized n
+ WHERE lower(p.username)=n.value OR lower(u.email)=n.value OR lower(p.email)=n.value
+ OR (n.tel ~ '^(0098|[+]98|98|0)?9[0-9]{9}$' AND EXISTS (
+   SELECT FROM unnest(array[p.phone::text,u.phone::text]) AS phone(value)
+   WHERE regexp_replace(translate(phone.value,'۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','01234567890123456789'),'[ ()-]','','g')
+     ~ ('^(0098|[+]98|98|0)?'||right(n.tel,10)||'$')))
+ LIMIT 2
+), matched AS (SELECT * FROM candidates WHERE (SELECT count(*) FROM candidates)=1)
+SELECT CASE WHEN count(*)=0 THEN 'No matching account.'
+ WHEN count(*)>1 THEN 'Ambiguous identifier. Use a unique username.'
+ ELSE (SELECT concat_ws(E'\n',
+ 'Account reference: '||m.user_id,
+ 'Authenticator: '||case when m.mfa_method='totp' and f.total>0 then 'Active'
+   when m.mfa_method='totp' then 'Enrollment required'
+   when m.mfa_method='sms' then 'Inactive (SMS selected)'
+   when f.total>0 then 'Inactive (enrolled)' else 'Not enrolled' end,
+ 'Verified factors: '||f.total,
+ 'Latest TOTP verification in retained sessions (UTC): '||coalesce((
+   SELECT to_char(max(greatest(c.updated_at,c.created_at)) at time zone 'UTC','YYYY-MM-DD HH24:MI')
+   FROM auth.sessions s JOIN auth.mfa_amr_claims c ON c.session_id=s.id
+   WHERE s.user_id=m.user_id AND c.authentication_method='totp'),'unavailable'))
+ FROM matched m CROSS JOIN LATERAL (
+   SELECT count(*) total FROM auth.mfa_factors WHERE user_id=m.user_id AND factor_type='totp' AND status='verified'
+ ) f) END FROM candidates;
+COMMIT;
+SQL
+  } | docker --host unix:///var/run/docker.sock exec -i supabase-db psql -X -U postgres -d postgres -qAt -v ON_ERROR_STOP=1
+}
+
 security_bootstrap_status() {
   local result security_total security_active admin_total history_total
   if ! result="$(docker exec supabase-db psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -F '|' -c 'BEGIN READ ONLY; SELECT count(*) FILTER (WHERE is_security_admin), count(*) FILTER (WHERE is_security_admin AND is_active), count(*) FILTER (WHERE is_admin), (SELECT count(*) FROM public.security_admin_role_history) FROM public.profiles; COMMIT;')"; then

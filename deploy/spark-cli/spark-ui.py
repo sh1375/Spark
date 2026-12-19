@@ -212,6 +212,12 @@ def _extend_categories() -> None:
     database = _database_actions(original_security)
     security = [action for action in original_security if action.action_id not in DATABASE_ACTION_IDS and action.action_id not in {"security-bootstrap-status", "security-bootstrap-provision"}]
     security.append(core.Action(
+        "security-totp-status",
+        "Authenticator — Account status",
+        "Read-only lookup by username, mobile or email. No codes or credentials displayed.",
+        "safe",
+    ))
+    security.append(core.Action(
         "security-bootstrap-status",
         "First Security Admin — Preflight",
         "Read-only check of administrator counts and role history; never grants access.",
