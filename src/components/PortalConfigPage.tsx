@@ -316,7 +316,7 @@ export function PortalConfigPage({ currentUserId }: Props) {
 
       case 'authenticator_users':
         return (
-          <SectionCard title="امنیت ورود" icon={Shield} color="red">
+          <SectionCard title="مدیریت Authenticator کاربران" icon={Shield} color="blue">
             <Suspense fallback={<p>در حال بارگذاری مدیریت Authenticator…</p>}>
               <SecurityAdminTotp />
             </Suspense>

@@ -1,3 +1,4 @@
+import { LockKeyhole, Pause, Power, RefreshCw, RotateCcw, Search, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { supabase } from '../../../lib/supabase';
 import { listCurrentUserTotpFactors, verifyTotpFactor, validateTotpCode } from '../services/mfaOperations';
@@ -9,6 +10,7 @@ type Account = {
   username: string;
   mfa_method: string | null;
   verified: boolean;
+  security_admin?: boolean;
   expires: string | null;
 };
 type Result = { users?: Account[]; ticket?: string; ok?: boolean; error?: string };
@@ -36,6 +38,9 @@ async function request(op: string, data: Record<string, string> = {}) {
 }
 
 export function SecurityAdminTotp() {
+  const [scope, setScope] = useState<'all' | 'security'>('all');
+  const [offset, setOffset] = useState(0);
+  const [loading, setLoading] = useState(true);
   const [users, setUsers] = useState<Account[]>();
   const [query, setQuery] = useState('');
   const [version, setVersion] = useState(0);
@@ -49,20 +54,24 @@ export function SecurityAdminTotp() {
   const [notice, setNotice] = useState('');
   useEffect(() => {
     let live = true;
+    setLoading(true);
     const timer = setTimeout(() => {
-      request('search', { query })
+      request('search', { query, scope, offset: String(offset) })
         .then((r) => {
-          if (live) setUsers(r.users);
+          if (live) setUsers(scope === 'security' ? r.users?.filter((u) => u.security_admin) : r.users);
         })
         .catch(() => {
           if (live) setUsers(undefined);
+        })
+        .finally(() => {
+          if (live) setLoading(false);
         });
     }, 250);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [query, version]);
+  }, [query, scope, offset, version]);
 
   async function choose(user: Account, operation: keyof typeof actions) {
     setSelected(user);
@@ -117,75 +126,218 @@ export function SecurityAdminTotp() {
       setBusy(false);
     }
   }
-  if (!users) return null;
-  const field = 'w-full rounded-xl border p-2 dark:bg-gray-800';
+  const field =
+    'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-800 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-blue-900';
+  const neutral =
+    'inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800';
   return (
-    <section className="space-y-3 border-t pt-5 text-sm dark:text-white" dir="rtl">
-      <h3 className="font-bold">مدیریت Authenticator کاربران</h3>
-      <p>
-        پس از احراز هویت صاحب حساب اقدام کنید. حساب‌های مدیریتی و روش پیامکی از این فهرست قابل تغییر نیستند.
-      </p>
-      <input
-        className={field}
-        disabled={busy}
-        aria-label="جستجوی حساب"
-        placeholder="نام، نام کاربری یا شناسه"
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setSelected(undefined);
-          setNotice('');
-          setCode('');
-        }}
-      />
+    <section
+      className="col-span-full min-w-0 space-y-3 text-xs leading-6 text-slate-700 dark:text-slate-200"
+      dir="rtl"
+    >
       {!selected && (
-        <div className="max-h-72 divide-y overflow-auto">
-          {!users.length && <p>حسابی پیدا نشد.</p>}
-          {users.map((u) => (
-            <div key={u.user_id} className="space-y-2 py-3">
-              <strong>
-                {u.full_name} · <bdi>{u.username || u.user_id}</bdi>
-              </strong>
-              <p>
-                {u.mfa_method === 'sms'
-                  ? 'پیامکی'
-                  : u.mfa_method === 'totp'
-                    ? u.verified
-                      ? 'فعال'
-                      : 'در انتظار ثبت مجدد'
-                    : u.expires
-                      ? 'تعلیق تا ' + new Date(u.expires).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' })
-                      : 'غیرفعال'}
-              </p>
-              {(!u.mfa_method || u.mfa_method === 'totp') && (
-                <div className="flex flex-wrap gap-2">
-                  {(Object.keys(actions) as (keyof typeof actions)[])
-                    .filter((k) =>
-                      k === 'enable'
-                        ? !u.mfa_method
-                        : k === 'pause'
-                          ? u.mfa_method === 'totp' && u.verified
-                          : u.verified || u.mfa_method === 'totp',
-                    )
-                    .map((k) => (
-                      <button
-                        key={k}
-                        type="button"
-                        disabled={busy}
-                        className="rounded-lg border px-3 py-1"
-                        onClick={() => choose(u, k)}
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-0 flex-auto sm:min-w-56">
+              <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                className={field + ' pr-10'}
+                aria-label="جستجوی حساب"
+                placeholder="نام، نام کاربری یا شناسه"
+                value={query}
+                maxLength={100}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setOffset(0);
+                  setNotice('');
+                }}
+              />
+            </div>
+            <div className="inline-flex rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+              {(['all', 'security'] as const).map((key) => (
+                <button
+                  type="button"
+                  key={key}
+                  aria-pressed={scope === key}
+                  className={
+                    'rounded-lg px-3 py-1.5 text-xs font-semibold transition ' +
+                    (scope === key
+                      ? 'bg-white text-blue-700 shadow-sm dark:bg-slate-700 dark:text-blue-200'
+                      : 'text-slate-500 dark:text-slate-400')
+                  }
+                  onClick={() => {
+                    setScope(key);
+                    setOffset(0);
+                    setNotice('');
+                  }}
+                >
+                  {key === 'all' ? 'همه کاربران' : 'Security Admin'}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className={neutral}
+              aria-label="تازه‌سازی"
+              onClick={() => setVersion((v) => v + 1)}
+            >
+              <RefreshCw size={15} />
+            </button>
+          </div>
+          <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
+            <div className="hidden grid-cols-[minmax(0,1fr)_26%_34%] bg-slate-50 px-4 py-2 font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300 lg:grid">
+              <span>حساب کاربری</span>
+              <span>وضعیت ورود</span>
+              <span className="text-left">عملیات</span>
+            </div>
+            <div
+              className="max-h-[55vh] divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800"
+              aria-busy={loading}
+            >
+              {loading || !users?.length ? (
+                <p className="p-6 text-center text-slate-500">
+                  {loading
+                    ? 'در حال دریافت کاربران…'
+                    : users
+                      ? 'حسابی پیدا نشد.'
+                      : 'دریافت فهرست ممکن نشد. دسترسی را بررسی و دوباره تلاش کنید.'}
+                </p>
+              ) : (
+                users.slice(0, 30).map((u) => {
+                  const active = u.mfa_method === 'totp' && u.verified;
+                  const pending = u.mfa_method === 'totp' && !u.verified;
+                  const status = active
+                    ? 'فعال'
+                    : pending
+                      ? 'در انتظار ثبت'
+                      : u.mfa_method === 'sms'
+                        ? 'پیامکی'
+                        : u.expires
+                          ? 'تعلیق تا ' +
+                            new Date(u.expires).toLocaleTimeString('fa-IR', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              timeZone: 'Asia/Tehran',
+                            })
+                          : 'غیرفعال';
+                  const tone = active
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+                    : pending || u.expires
+                      ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
+                      : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+                  return (
+                    <div
+                      key={u.user_id}
+                      className="grid items-center gap-y-2 px-4 py-3 transition hover:bg-slate-50/70 dark:hover:bg-slate-800/50 lg:grid-cols-[minmax(0,1fr)_26%_34%]"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5 pl-2">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-50 font-bold text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
+                          {u.security_admin ? (
+                            <ShieldCheck size={18} />
+                          ) : (
+                            u.full_name?.trim().slice(0, 1) || '؟'
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <strong className="break-words text-slate-800 dark:text-slate-100">
+                              {u.full_name || 'بدون نام'}
+                            </strong>
+                            {u.security_admin && (
+                              <span className="rounded-md bg-indigo-50 px-1.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
+                                Security Admin
+                              </span>
+                            )}
+                          </div>
+                          <bdi
+                            dir="ltr"
+                            className="block truncate text-right text-[11px] text-slate-500 dark:text-slate-400"
+                          >
+                            {u.username || u.user_id}
+                          </bdi>
+                        </div>
+                      </div>
+                      <span
+                        className={
+                          'inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium ' +
+                          tone
+                        }
                       >
-                        {actions[k]}
-                      </button>
-                    ))}
-                </div>
+                        <i className="h-1.5 w-1.5 rounded-full bg-current" />
+                        {status}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                        {u.security_admin || u.mfa_method === 'sms' ? (
+                          <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                            <LockKeyhole size={13} />
+                            فقط مشاهده
+                          </span>
+                        ) : (
+                          (Object.keys(actions) as (keyof typeof actions)[])
+                            .filter((k) =>
+                              k === 'enable' ? !u.mfa_method : k === 'pause' ? active : u.verified || pending,
+                            )
+                            .map((k) => (
+                              <button
+                                key={k}
+                                type="button"
+                                disabled={busy}
+                                onClick={() => choose(u, k)}
+                                className={
+                                  'inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium transition hover:brightness-95 ' +
+                                  (k === 'reset'
+                                    ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300'
+                                    : k === 'pause'
+                                      ? 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300'
+                                      : 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300')
+                                }
+                              >
+                                {k === 'reset' ? (
+                                  <RotateCcw size={13} />
+                                ) : k === 'pause' ? (
+                                  <Pause size={13} />
+                                ) : (
+                                  <Power size={13} />
+                                )}
+                                {actions[k]}
+                              </button>
+                            ))
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
-          ))}
-        </div>
+          </div>
+          {(offset > 0 || (users?.length ?? 0) > 30) && (
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                className={neutral}
+                disabled={loading || !offset}
+                onClick={() => setOffset(offset - 30)}
+              >
+                قبلی
+              </button>
+              <span>صفحه {(offset / 30 + 1).toLocaleString('fa-IR')}</span>
+              <button
+                type="button"
+                className={neutral}
+                disabled={loading || (users?.length ?? 0) <= 30}
+                onClick={() => setOffset(offset + 30)}
+              >
+                بعدی
+              </button>
+            </div>
+          )}
+        </>
       )}
       {selected && (
-        <fieldset disabled={busy} className="space-y-3 rounded-xl border p-4">
+        <fieldset
+          disabled={busy}
+          className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/40"
+        >
           <strong>
             {actions[action]} · {selected.full_name} · <bdi>{selected.username || selected.user_id}</bdi>
           </strong>
@@ -213,7 +365,7 @@ export function SecurityAdminTotp() {
               ))}
             </select>
           )}
-          <label>
+          <label className="block max-w-sm space-y-1">
             کد تازه Authenticator خود مدیر
             <input
               type="password"
@@ -237,6 +389,7 @@ export function SecurityAdminTotp() {
             </button>
             <button
               type="button"
+              className={neutral}
               onClick={() => {
                 setSelected(undefined);
                 setCode('');
@@ -248,7 +401,12 @@ export function SecurityAdminTotp() {
           </div>
         </fieldset>
       )}
-      <p role="status">{notice}</p>
+      <p
+        className="rounded-lg bg-blue-50 px-3 py-2 text-blue-800 empty:hidden dark:bg-blue-500/10 dark:text-blue-200"
+        role="status"
+      >
+        {notice}
+      </p>
     </section>
   );
 }
