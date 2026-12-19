@@ -133,6 +133,7 @@ export interface DraftDecision {
   title: string;
   description: string;
   primaryOwnerUserId: string;
+  relatedUnitIds?: string[];
   responsibleUnitId: string | null;
   responsibleUnitNameSnapshot: string;
   priority: DecisionPriority;

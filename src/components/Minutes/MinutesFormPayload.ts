@@ -116,6 +116,7 @@ function serializeDecision(
     primary_owner_user_id: executionSource.responsiblePartyType === 'external'
       ? null
       : (executionSource.primaryOwnerUserId || null),
+    related_unit_ids: decision.relatedUnitIds,
     responsible_unit_id: executionSource.responsibleUnitId || null,
     responsible_unit_name_snapshot: executionSource.responsibleUnitNameSnapshot || null,
     priority: executionSource.priority,

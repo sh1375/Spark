@@ -426,11 +426,8 @@ export function CalendarPage({
     const checkReminders = () => {
       if (!currentUserId || !meetings.length) return;
       const now = new Date();
-      const IST_OFFSET_MS = 210 * 60 * 1000;
-      const tehranNow = new Date(now.getTime() + IST_OFFSET_MS);
-      const todayStr = `${tehranNow.getUTCFullYear()}-${String(tehranNow.getUTCMonth()+1).padStart(2,'0')}-${String(tehranNow.getUTCDate()).padStart(2,'0')}`;
       meetings.forEach(m => {
-        if (m.series_id) return; // Server scheduler owns reminders for managed series.
+        if (m.series_id || m.status_type !== 'scheduled' || m.status === 'closed') return;
         if (!m.reminder_minutes || m.reminder_minutes === 0) return;
         if (!m.start_time) return;
         const isParticipant = m.user_id === currentUserId ||
@@ -439,23 +436,18 @@ export function CalendarPage({
         if (!isParticipant) return;
 
         const dateStr = parseRequestDateToDateStr(m.request_date);
-        if (dateStr !== todayStr) return;
-
-        const [hh, mm] = m.start_time.split(':').map(Number);
-        const meetingMs = new Date(todayStr + 'T00:00:00').getTime() + (hh * 60 + mm) * 60000;
-        const reminderMs = meetingMs - m.reminder_minutes * 60000;
-        const nowMs = now.getTime();
-        const key = `${m.id}-${m.reminder_minutes}`;
-
-        // Fire if we're within a 30-second window of reminder time and haven't fired yet
-        if (nowMs >= reminderMs && nowMs < reminderMs + 30000 && !firedRemindersRef.current.has(key)) {
+        if (!dateStr) return;
+        const meetingMs = Date.parse(dateStr + 'T' + m.start_time.slice(0, 5) + ':00+03:30');
+        const remaining = Math.ceil((meetingMs - now.getTime()) / 60000);
+        const key = [currentUserId, m.id, meetingMs, m.reminder_minutes].join(':');
+        if (remaining > 0 && remaining <= m.reminder_minutes && !firedRemindersRef.current.has(key)) {
           firedRemindersRef.current.add(key);
-          const label = m.reminder_minutes >= 60
-            ? `${m.reminder_minutes / 60} ساعت`
-            : `${m.reminder_minutes} دقیقه`;
+          const label = remaining >= 60
+            ? `${remaining / 60} ساعت`
+            : `${remaining} دقیقه`;
           const body = `جلسه "${m.subject}" ${label} دیگر شروع می‌شود — ${m.start_time}`;
           sendNotification('یادآوری جلسه', body);
-          setReminderAlert({ meeting: m, minutesBefore: m.reminder_minutes });
+          setReminderAlert({ meeting: m, minutesBefore: remaining });
         }
       });
     };

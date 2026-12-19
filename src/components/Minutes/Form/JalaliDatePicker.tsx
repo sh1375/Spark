@@ -94,7 +94,7 @@ export function JalaliDatePicker({
     else setViewMonth(m => m + 1);
   };
 
-  const daysInMonth = viewMonth < 6 ? 31 : viewMonth < 11 ? 30 : 29;
+  const daysInMonth = moment.jDaysInMonth(viewYear, viewMonth);
   const firstDow = (moment(`${viewYear}/${viewMonth + 1}/01`, 'jYYYY/jMM/jDD').day() + 1) % 7;
 
   const selectedJY = value ? moment(value).jYear() : null;

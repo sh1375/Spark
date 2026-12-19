@@ -1,5 +1,6 @@
 import { Clock, CreditCard as Edit2 } from 'lucide-react';
-import moment from 'moment-jalaali';
+import { JalaliDatePicker } from '../Minutes/Form/JalaliDatePicker';
+import { gregorianToJalaliDate, jalaliToGregorianDate } from '../../lib/minutesDate';
 import { JALAALI_MONTHS } from './constants';
 
 export function DateTimeSection(props: {
@@ -69,16 +70,17 @@ export function DateTimeSection(props: {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-xl border border-blue-200 dark:border-blue-700">
           <div>
             <label className="block text-xs text-blue-600 dark:text-blue-400 mb-1">تاریخ (شمسی)</label>
-            <input type="text" value={manualDateStr || (scheduleDate ? `${scheduleDate.jy}/${String(scheduleDate.jm).padStart(2, '0')}/${String(scheduleDate.jd).padStart(2, '0')}` : '')} onChange={e => {
-              setManualDateStr(e.target.value);
-              const parts = e.target.value.split('/').map(Number);
-              if (parts.length === 3 && parts[0] > 1300 && parts[1] >= 1 && parts[1] <= 12 && parts[2] >= 1) {
-                const gd = moment(`${parts[0]}/${parts[1]}/${parts[2]}`, 'jYYYY/jM/jD').toDate();
-                if (!isNaN(gd.getTime())) setScheduleDate({ jy: parts[0], jm: parts[1], jd: parts[2] });
-              }
-            }}
-              placeholder="1405/03/15"
-              className="w-full p-2 border border-blue-300 dark:border-blue-600 rounded-lg dark:bg-gray-700 dark:text-white text-sm" />
+            <JalaliDatePicker
+              value={scheduleDate ? jalaliToGregorianDate([scheduleDate.jy, scheduleDate.jm, scheduleDate.jd].map(n => String(n).padStart(2, '0')).join('/')) : null}
+              onChange={date => {
+                const jalali = gregorianToJalaliDate(date);
+                setShowManualDateTime(true);
+                setManualDateStr(jalali || '');
+                if (!jalali) { setScheduleDate(null); return; }
+                const [jy, jm, jd] = jalali.split('/').map(Number);
+                setScheduleDate({ jy, jm, jd });
+              }}
+            />
           </div>
           <div>
             <label className="block text-xs text-blue-600 dark:text-blue-400 mb-1">ساعت شروع</label>

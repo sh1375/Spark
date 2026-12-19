@@ -28,6 +28,7 @@ type DecisionFieldValue = DraftDecision[keyof DraftDecision];
 function copyExecutionFields(source: DraftDecision) {
   return {
     primaryOwnerUserId: source.primaryOwnerUserId,
+    relatedUnitIds: source.relatedUnitIds,
     responsibleUnitId: source.responsibleUnitId,
     responsibleUnitNameSnapshot: source.responsibleUnitNameSnapshot,
     priority: source.priority,
@@ -174,6 +175,17 @@ export function SectionDecisions({
           <option value="external">خارج سازمان</option>
         </select>
       </div>
+
+      <label className="block text-sm font-medium">
+        واحدهای مرتبط (فقط مشاهده پس از انتشار)
+        <select multiple className="mt-1 w-full rounded-xl border p-2 dark:bg-gray-700"
+          disabled={orgUnitsDisabled} value={item.relatedUnitIds ?? []}
+          onChange={event => update(item.id, 'relatedUnitIds',
+            Array.from(event.currentTarget.selectedOptions, option => option.value))}>
+          {orgUnits.map(unit => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
+        </select>
+        <span className="text-xs text-gray-500">برای انتخاب چند واحد در ویندوز Ctrl را نگه دارید</span>
+      </label>
 
       {item.responsiblePartyType === 'internal' && (
         <div>

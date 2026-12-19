@@ -39,7 +39,14 @@ interface MyDecisionsSummary {
 }
 
 export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
-  const liveRefreshRef = useLiveData(LIVE_DATA.minutes, async () => { await Promise.all([fetchData(offset), fetchSummary()]); });
+  const [shared, setShared] = useState<{id: string; title: string; description: string | null; status: string}[]>([]);
+  const fetchShared = useCallback(async () => {
+    const { data: items, error } = await supabase.rpc('my_unit_decisions_v1');
+    setShared(error ? [] : items ?? []);
+    if (error && error.code !== 'PGRST202') toast.error('خواندن مصوبات مرتبط با واحد ناموفق بود');
+  }, []);
+  useEffect(() => { void fetchShared(); }, [fetchShared]);
+  const liveRefreshRef = useLiveData(LIVE_DATA.minutes, async () => { await Promise.all([fetchData(offset), fetchSummary(), fetchShared()]); });
   const [data, setData]                         = useState<MyDecisionRow[]>([]);
   const [total, setTotal]                       = useState(0);
   const [loading, setLoading]                   = useState(true);
@@ -161,6 +168,18 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
           </div>
         }
       />
+
+      {shared.length > 0 && (
+        <details className="mb-4 rounded-xl border p-4">
+          <summary className="cursor-pointer">مصوبات مرتبط با واحد من (فقط مشاهده) — {toPersianDigits(String(shared.length))}</summary>
+          {shared.map(item => (
+            <article key={item.id} className="mt-3 border-t pt-3">
+              <strong>{item.title}</strong>
+              <p className="whitespace-pre-wrap">{item.description}</p>
+            </article>
+          ))}
+        </details>
+      )}
 
       {/* Stats */}
       <div className="mb-4 grid grid-cols-2 gap-2.5 sm:mb-6 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5">

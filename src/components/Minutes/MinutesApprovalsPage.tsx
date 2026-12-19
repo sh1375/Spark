@@ -43,6 +43,13 @@ export function MinutesApprovalsPage({ onNavigate, currentUserId }: Props) {
     if (!liveRefreshRef.current) setIsLoading(true);
     setError(null);
     try {
+      // One session-scoped snapshot avoids losing rows to separate table visibility rules.
+      const inbox = await supabase.rpc('my_pending_minutes_v1');
+      if (!inbox.error) {
+        setRows(inbox.data ?? []);
+        return;
+      }
+      if (inbox.error.code !== 'PGRST202') throw inbox.error;
       const { data: approvalsData, error: approvalsErr } = await supabase
         .from('minutes_approvals')
         .select('id, minute_id, revision_number, status, approver_user_id, delegate_user_id, delegated_at, updated_at')
@@ -88,7 +95,7 @@ export function MinutesApprovalsPage({ onNavigate, currentUserId }: Props) {
         updated_at: string;
       }>) {
         const m = minuteMap.get(a.minute_id) as Record<string, unknown> | undefined;
-        if (!m) continue;
+        if (!m || m.revision_number !== a.revision_number) continue;
         const isDelegate = a.delegate_user_id === currentUserId;
         inboxRows.push({
           approval_id: a.id,

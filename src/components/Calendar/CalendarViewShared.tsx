@@ -1,3 +1,4 @@
+import { gregorianToJalaliDate } from '../../lib/minutesDate';
 import {
   meetingResizeMouseHolds, meetingTouchHoldStates, meetingResizeTouchHoldStates,
   meetingTouchSuppressClickUntil, meetingTouchLastTapAt, meetingTouchSingleTapTimers,
@@ -267,7 +268,18 @@ export function renderMeetingBlock(
       || (e.nativeEvent as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities?.firesTouchEvents) return;
     if (calendarCardActivationBlocked()) return;
     dragMovedRef.current = false;
-    if (!canMove || !origDateStr) return;
+    // Leave the normal move gesture intact. Shift-drag starts a second meeting.
+    if (e.shiftKey || !origDateStr) {
+      if (origDateStr && e.button === 0) {
+        const date = gregorianToJalaliDate(origDateStr);
+        if (date) {
+          const [jy, jm, jd] = date.split('/').map(Number);
+          p.handleGridMouseDown(e, jy, jm, jd);
+        }
+      }
+      return;
+    }
+    if (!canMove) return;
     setPreviewMeeting(null);
     setDragMoveMeeting(meeting); setDragMoveStartY(e.clientY); setDragMoveStartX(e.clientX);
     setDragMoveOriginalSlot(startSlot); setDragMoveOriginalEndSlot(endSlot);
@@ -524,7 +536,8 @@ export function renderMeetingBlock(
   return (
     <div key={meeting.id}
       className={`absolute rounded-xl overflow-hidden select-none group ${delegateRing} ${isNested ? 'ring-[3px] ring-white dark:ring-gray-900 shadow-[0_2px_8px_rgba(0,0,0,0.35)] border-2 border-white/80 dark:border-gray-900/80' : 'border-2 border-white/60 dark:border-gray-900/60 shadow-sm'} ${(isBeingDragged || isBeingResized) ? 'shadow-2xl opacity-90 cursor-grabbing' : canMove ? 'cursor-grab hover:shadow-xl' : 'cursor-pointer hover:shadow-xl'} transition-shadow`}
-      style={{ top: weekZoomPixels(visualTop, p.mobileWeekZoom), height: weekZoomPixels(visualHeight, p.mobileWeekZoom), backgroundColor: color, zIndex: (isBeingDragged || isBeingResized) ? 30 : blockZIndex, touchAction: isBeingDragged ? 'none' : 'pan-x pan-y', ...insetStyle, transition: (isBeingDragged || isBeingResized) ? 'none' : 'box-shadow 0.15s', ...ghostStyle }}
+      title="برای ایجاد جلسه هم‌زمان، Shift را نگه دارید و بکشید"
+      style={{ pointerEvents: p.isDragging ? 'none' : undefined, top: weekZoomPixels(visualTop, p.mobileWeekZoom), height: weekZoomPixels(visualHeight, p.mobileWeekZoom), backgroundColor: color, zIndex: (isBeingDragged || isBeingResized) ? 30 : blockZIndex, touchAction: isBeingDragged ? 'none' : 'pan-x pan-y', ...insetStyle, transition: (isBeingDragged || isBeingResized) ? 'none' : 'box-shadow 0.15s', ...ghostStyle }}
       onMouseDown={onBlockDown}
       onTouchStart={onBlockTouch}
       onTouchMove={onBlockTouchMove}

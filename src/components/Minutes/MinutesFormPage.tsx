@@ -265,6 +265,12 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
           setEditLoading(false);
           return;
         }
+        const { data: links, error: linksError } = await supabase.rpc('decision_unit_links_v1', { p_minute_id: targetId });
+        if (linksError && linksError.code !== 'PGRST202') {
+          setDecisionsLoadFailed(true);
+          setEditError('خواندن واحدهای مرتبط ناموفق بود');
+          return;
+        }
         if (decisionData) {
           const rows = decisionData as unknown as Record<string, unknown>[];
           const agendaResultMap = new Map<string, string>();
@@ -287,6 +293,7 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
             title: (row.title as string) || '',
             description: (row.description as string) || '',
             primaryOwnerUserId: (row.primary_owner_user_id as string) || '',
+            relatedUnitIds: (links as Record<string, string[]> | null)?.[String(row.id)] ?? [],
             responsibleUnitId: (row.responsible_unit_id as string) || null,
             responsibleUnitNameSnapshot: (row.responsible_unit_name_snapshot as string) || '',
             status: row.status as import('./types').DecisionStatus,

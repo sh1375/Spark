@@ -192,6 +192,24 @@ export type Database = Omit<BaseDatabase, 'public'> & {
       };
       get_my_call_history: { Args: { p_limit?: number }; Returns: { id: string; caller_id: string; callee_id: string; created_at: string; duration_seconds: number }[] };
       clear_my_call_history: { Args: Record<string, never>; Returns: number };
+      my_pending_minutes_v1: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          approval_id: string; minute_id: string; revision_number: number;
+          meeting_title: string; meeting_date: string; secretary_name: string;
+          approval_mode: 'system' | 'in_person'; submitted_at: string; my_status: 'pending';
+          is_delegate: boolean; original_approver_name: string | null;
+          delegate_user_id: string | null; delegate_name: string | null; updated_at: string;
+        }[];
+      };
+      decision_unit_links_v1: {
+        Args: { p_minute_id: string };
+        Returns: unknown;
+      };
+      my_unit_decisions_v1: {
+        Args: Record<PropertyKey, never>;
+        Returns: { id: string; title: string; description: string | null; status: string }[];
+      };
       admin_correct_minutes: {
         Args: {
           p_minute_id: string; p_expected_updated_at: string; p_payload: Json;
