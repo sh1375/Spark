@@ -1,3 +1,4 @@
+type DecisionPeopleMap = Record<string,{owners:string[];related:Record<string,string[]>}>;
 import { useNavigationDraft } from '../../app/navigation/navigationGuards';
 import { useLiveRevision, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -282,7 +283,9 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
           return;
         }
         const { data: links, error: linksError } = await supabase.rpc('decision_unit_links_v1', { p_minute_id: targetId });
-        if (linksError) {
+        const {data: peopleRaw, error: peopleError} = await supabase.rpc('decision_people_v1',{p_minute_id:targetId});
+        const people = peopleRaw as DecisionPeopleMap | null;
+        if (linksError || peopleError) {
           setDecisionsLoadFailed(true);
           setEditError('خواندن واحدهای مرتبط ناموفق بود');
           return;
@@ -309,6 +312,8 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
             title: (row.title as string) || '',
             description: (row.description as string) || '',
             primaryOwnerUserId: (row.primary_owner_user_id as string) || '',
+            coOwners: people?.[String(row.id)]?.owners ?? [],
+            relatedPeople: people?.[String(row.id)]?.related ?? {},
             relatedUnitIds: (links as Record<string, string[]> | null)?.[String(row.id)] ?? [],
             responsibleUnitId: (row.responsible_unit_id as string) || null,
             responsibleUnitNameSnapshot: (row.responsible_unit_name_snapshot as string) || '',
@@ -562,11 +567,16 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
   };
 
   const verifyRelatedUnits = async (id: string) => {
-    const expected = decisions.filter(d => d.relatedUnitIds !== undefined);
+    const expected = decisions.filter(d => d.relatedUnitIds !== undefined || d.coOwners?.length);
     if (!expected.length) return true;
     const { data, error } = await supabase.rpc('decision_unit_links_v1', { p_minute_id: id });
     const links = data as Record<string, string[]> | null;
-    if (error || !links || expected.some(d => {
+    const {data: savedRaw, error: peopleError} = await supabase.rpc('decision_people_v1',{p_minute_id:id});
+    const saved = savedRaw as DecisionPeopleMap | null;
+    const same = (a:string[]=[],b:string[]=[]) => a.length===b.length && a.every(x=>b.includes(x));
+    if (error || peopleError || !links || expected.some(d => {
+      const row = saved?.[d.decisionId ?? ''];
+      if (!same(row?.owners,d.coOwners) || d.relatedUnitIds?.some(unit=>!same(row?.related[unit],d.relatedPeople?.[unit]))) return true;
       const actual = links[d.decisionId ?? ''] ?? [];
       const selected = new Set(d.relatedUnitIds);
       return actual.length !== selected.size || actual.some(unit => !selected.has(unit));
@@ -605,6 +615,10 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
             p_decisions: makeDecisionsPayload(),
           });
           if (rpcError) {
+            if (rpcError.message?.includes('UNIT_MISMATCH')) {
+              toast.error('یکی از همکاران عضو واحد انتخاب‌شده نیست. واحد مسئول و اسامی همکاران را بررسی کنید.');
+              return null;
+            }
             console.error('[MinutesDraftRPC] create failed', {
               code: rpcError?.code,
               message: rpcError?.message,
@@ -717,6 +731,10 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
             })
           : await supabase.rpc('update_minutes_draft', updateArgs);
         if (rpcError) {
+            if (rpcError.message?.includes('UNIT_MISMATCH')) {
+              toast.error('یکی از همکاران عضو واحد انتخاب‌شده نیست. واحد مسئول و اسامی همکاران را بررسی کنید.');
+              return null;
+            }
           console.error('[MinutesUpdateRPC] update failed', {
             code: rpcError?.code,
             message: rpcError?.message,

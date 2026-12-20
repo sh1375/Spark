@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
+import { supabase } from '../../../lib/supabase';
 import { ChevronLeft, ListChecks, Plus, Trash2 } from 'lucide-react';
 import type { DraftAgendaItem, DraftDecision, OrgUnitOption, ProfileOption } from './types';
 import { defaultDecision } from './defaults';
@@ -29,6 +30,7 @@ function copyExecutionFields(source: DraftDecision) {
   return {
     primaryOwnerUserId: source.primaryOwnerUserId,
     relatedUnitIds: source.relatedUnitIds,
+    coOwners: source.coOwners, relatedPeople: source.relatedPeople,
     responsibleUnitId: source.responsibleUnitId,
     responsibleUnitNameSnapshot: source.responsibleUnitNameSnapshot,
     priority: source.priority,
@@ -82,7 +84,8 @@ export function SectionDecisions({
       agendaResultId: parent.agendaResultId,
       ...(siblings.length === 0 ? copyExecutionFields(parent) : {}),
     };
-    setDecisions(list => [...list, clause]);
+    setDecisions(list => [...list.map(row => row.id===parent.id && !siblings.length
+      ? {...row, coOwners: [], relatedPeople: {}, relatedUnitIds: []} : row), clause]);
     setOpenClauseId(clause.id);
   };
 
@@ -120,7 +123,18 @@ export function SectionDecisions({
     if (openClauseId === clause.id) setOpenClauseId(null);
   };
 
-  const usersDisabled = profilesLoading || profiles.length === 0 || !!readOnly;
+  const [members, setMembers] = useState<Record<string,string[]> | null>(null);
+  const [failed,setFailed] = useState(false);
+  const [retry,setRetry] = useState(0);
+  useEffect(() => {
+    let current=true;
+    setFailed(false);
+    setMembers(null);
+    void supabase.rpc('decision_directory_v1').then(({data,error})=>{
+      if(current) { setFailed(!!error || !data); setMembers(data); }
+    });
+    return ()=>{current=false;};
+  },[retry,profiles]);
   const orgUnitsDisabled = orgUnitsLoading || !!readOnly;
   const profileLabel = (profile: ProfileOption) => profile.full_name || profile.username || profile.user_id;
   const ownerOptions = profiles.map(profile => ({
@@ -165,6 +179,9 @@ export function SectionDecisions({
               update(item.id, 'externalResponsiblePositionSnapshot', '');
             } else {
               update(item.id, 'primaryOwnerUserId', '');
+                update(item.id,'coOwners',[]);
+                update(item.id,'responsibleUnitId',null);
+                update(item.id,'responsibleUnitNameSnapshot','');
               update(item.id, 'followupRecipientType', 'secretary');
             }
           }}
@@ -176,8 +193,8 @@ export function SectionDecisions({
         </select>
       </div>
 
-        <RelatedUnits key={item.id} units={orgUnits} selected={item.relatedUnitIds ?? []}
-          disabled={orgUnitsDisabled} onChange={ids => update(item.id, 'relatedUnitIds', ids)} />
+
+
 
       {item.responsiblePartyType === 'internal' && (
         <div>
@@ -193,9 +210,10 @@ export function SectionDecisions({
                 const unitId = value || null;
                 const unit = orgUnits.find(candidate => candidate.id === unitId);
                 update(item.id, 'responsibleUnitId', unitId);
+                  if (unitId !== item.responsibleUnitId) { update(item.id,'primaryOwnerUserId',''); update(item.id,'coOwners',[]); }
                 update(item.id, 'responsibleUnitNameSnapshot', unit?.name || '');
               }}
-              placeholder="— بدون واحد —"
+                  placeholder="انتخاب واحد مسئول"
               searchPlaceholder="جستجوی واحد سازمانی..."
               emptyText="واحدی یافت نشد"
               disabled={!!readOnly}
@@ -204,27 +222,33 @@ export function SectionDecisions({
         </div>
       )}
 
-      {item.responsiblePartyType === 'internal' && (
-        <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-            مسئول <span className="text-red-500">*</span>
-          </label>
-          {usersDisabled ? (
-            <div className="px-3 py-2.5 text-sm text-gray-400 border border-gray-200 dark:border-gray-600 rounded-xl dark:bg-gray-700">در حال بارگذاری...</div>
-          ) : (
-            <SearchableSelect
-              id={`${prefix}-owner-${item.id}`}
-              value={item.primaryOwnerUserId}
-              options={ownerOptions}
-              onChange={value => update(item.id, 'primaryOwnerUserId', value)}
-              placeholder="انتخاب مسئول"
-              searchPlaceholder="جستجو بر اساس نام یا سمت..."
-              emptyText="کاربری یافت نشد"
-              disabled={!!readOnly}
-            />
-          )}
-        </div>
-      )}
+      {item.responsiblePartyType === 'internal' && <People id={prefix+'-owners-'+item.id} primary
+        unit={item.responsibleUnitId || ''} members={members} options={ownerOptions} disabled={!!readOnly || profilesLoading}
+        selected={[item.primaryOwnerUserId,...(item.coOwners ?? [])].filter(Boolean)}
+        onChange={ids => {
+          update(item.id,'primaryOwnerUserId',ids[0] ?? '');
+          update(item.id,'coOwners',ids.slice(1));
+        }} />}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
       {item.responsiblePartyType === 'external' && (
         <div className="sm:col-span-2">
@@ -266,6 +290,12 @@ export function SectionDecisions({
         </div>
       )}
 
+      {failed && <button type="button" className="sm:col-span-2 text-red-600" onClick={()=>setRetry(n=>n+1)}>خواندن اعضای واحد ناموفق بود، تلاش مجدد</button>}
+      <RelatedUnits key={item.id} item={item} units={orgUnits} options={ownerOptions} members={members}
+        disabled={orgUnitsDisabled || profilesLoading} onChange={(ids,people)=>{
+          update(item.id,'relatedUnitIds',ids);
+          update(item.id,'relatedPeople',people);
+        }} />
       <div>
         <label htmlFor={`${prefix}-start-${item.id}`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">تاریخ شروع</label>
         <JalaliDatePicker
@@ -493,27 +523,68 @@ export function SectionDecisions({
   );
 }
 
-function RelatedUnits({ units, selected, disabled, onChange }: {
-  units: OrgUnitOption[]; selected: string[]; disabled: boolean; onChange: (ids: string[]) => void;
+type MemberProps = {
+  members: Record<string,string[]> | null;
+  options: {value:string; label:string; sublabel?:string}[];
+  disabled: boolean;
+};
+
+function People({unit,members,options,selected,onChange,disabled,id,primary}: MemberProps & {
+  unit:string; selected:string[]; onChange:(ids:string[])=>void; id:string; primary?:boolean;
 }) {
-  const [query, setQuery] = useState('');
-  const normalize = (s: string) => s.trim().replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c]+/g, ' ').toLowerCase();
-  const term = normalize(query);
-  const hits = term ? units.filter(u => !selected.includes(u.id) && normalize(u.name).includes(term)) : [];
-  return <fieldset disabled={disabled} className="space-y-2 text-sm">
-    <legend>واحدهای مرتبط (فقط مشاهده پس از انتشار)</legend>
-    <div className="flex flex-wrap gap-2">{selected.map(id => {
-      const name = units.find(u => u.id === id)?.name ?? 'واحد خارج از فهرست';
-      return <button key={id} type="button" className="rounded-full bg-blue-50 px-3 py-1 text-blue-800 dark:bg-blue-950 dark:text-blue-200"
-        aria-label={'حذف ' + name} onClick={() => onChange(selected.filter(v => v !== id))}>{name} · <bdi>{id.slice(0,8)}</bdi> ×</button>;
-    })}</div>
-    <input type="search" aria-label="جستجوی واحد مرتبط" placeholder="نام واحد را جستجو کنید" value={query}
-      className="w-full rounded-xl border p-2 dark:bg-gray-800" onChange={e => setQuery(e.target.value)}
-      onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }} />
-    {term && <div className="max-h-44 overflow-y-auto rounded-xl border">
-      {!hits.length && <p className="p-2">واحد دیگری یافت نشد</p>}
-      {hits.map(u => <button key={u.id} type="button" className="block w-full p-2 text-right hover:bg-blue-500/10"
-        onClick={() => { onChange([...selected, u.id]); setQuery(''); }}>＋ {u.name} · <bdi>{u.id.slice(0,8)}</bdi></button>)}
-    </div>}
-  </fieldset>;
+  const valid = new Set(members?.[unit] ?? []);
+  const available = options.filter(p => valid.has(p.value) && !selected.includes(p.value));
+  return <div className="min-w-0 space-y-1">
+    <div className="text-sm font-medium">{primary ? 'همکار مسئول *' : 'همکار مرتبط'}</div>
+    <SearchableSelect id={id} value="" options={available} disabled={disabled || !unit || !members}
+      onChange={value => { if (value && !selected.includes(value)) onChange([...selected,value]); }}
+      placeholder={!unit ? 'ابتدا واحد را انتخاب کنید' : !members ? 'در انتظار فهرست اعضا' : '＋ افزودن همکار'}
+      searchPlaceholder="نام یا سمت" emptyText="عضو دیگری برای این واحد یافت نشد" />
+    {unit && members && !valid.size && <p className="text-xs text-amber-600">این واحد عضو فعال یا مدیر ثبت‌شده ندارد.</p>}
+    {primary && <p className="text-xs">نفر اول مسئول اجراست. سایر افراد فقط تسک خود را به‌روز می‌کنند.</p>}
+    {selected.map((person,index) => <div key={person} className="flex items-center gap-2 rounded-lg bg-slate-100 px-2 py-1 text-xs dark:bg-slate-700">
+      <span className="min-w-0 flex-1 break-words">{options.find(o => o.value===person)?.label || 'کاربر خارج از فهرست'}
+        {primary && (index===0 ? ' · مسئول اصلی اجرا' : ' · تسک شخصی')}
+        {members && !valid.has(person) && <span className="text-amber-600"> · عضویت در این واحد تأیید نشد</span>}
+      </span>
+      {primary && index>0 && <button type="button" disabled={disabled} onClick={() => onChange([person,...selected.filter(x=>x!==person)])}>مسئول اصلی شود</button>}
+      <button type="button" disabled={disabled} aria-label="حذف همکار" className="px-2 text-lg" onClick={() => onChange(selected.filter(x=>x!==person))}>×</button>
+    </div>)}
+  </div>;
+}
+
+function RelatedUnits({item,units,onChange,...props}: MemberProps & {
+  item: DraftDecision; units: OrgUnitOption[];
+  onChange:(units:string[], people:Record<string,string[]>)=>void;
+}) {
+  const ids = item.relatedUnitIds ?? [];
+  const people = item.relatedPeople ?? {};
+  const [adding,setAdding] = useState(false);
+  const rows = adding || !ids.length ? [...ids,''] : ids;
+  return <div className="sm:col-span-2 space-y-3 rounded-xl border p-3 dark:border-gray-700">
+    <p className="text-xs leading-6">پس از انتشار، تمام اعضای مستقیم و مدیر هر واحد مرتبط می‌توانند مصوبه را ببینند. انتخاب نام همکار اختیاری است.</p>
+    {rows.map((unit,i) => <div key={unit || 'new'} className="grid gap-3 sm:grid-cols-2">
+      <div className="min-w-0 space-y-1">
+        <div className="text-sm font-medium">واحد همکار مرتبط {Number(i+1).toLocaleString('fa-IR')}</div>
+        <SearchableSelect id={item.id+'-unit-'+i} value={unit} disabled={props.disabled}
+          options={units.filter(u => u.id===unit || !ids.includes(u.id)).map(u=>({value:u.id,label:u.name}))}
+          placeholder="انتخاب واحد مرتبط" searchPlaceholder="نام واحد" onChange={value=>{
+            if (value===unit || (value && ids.includes(value))) return;
+            const next = {...people};
+            delete next[unit];
+            const list = [...ids];
+            list.splice(i,1,...(value ? [value] : []));
+            onChange(list,next);
+            setAdding(false);
+          }} />
+        {unit && <button type="button" disabled={props.disabled} className="text-xs text-red-600" onClick={()=>{
+          const next = {...people}; delete next[unit]; onChange(ids.filter(x=>x!==unit),next);
+        }}>حذف واحد و همکاران آن</button>}
+      </div>
+      <People {...props} id={item.id+'-people-'+i} unit={unit} selected={people[unit] ?? []}
+        onChange={list=>onChange(ids,{...people,[unit]:list})} />
+    </div>)}
+    {ids.length>0 && !props.disabled && <button type="button" className="text-sm font-medium text-teal-700 dark:text-teal-300"
+      onClick={()=>setAdding(!adding)}>{adding ? 'انصراف' : '＋ افزودن واحد مرتبط دیگر'}</button>}
+  </div>;
 }

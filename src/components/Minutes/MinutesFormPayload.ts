@@ -116,7 +116,9 @@ function serializeDecision(
     primary_owner_user_id: executionSource.responsiblePartyType === 'external'
       ? null
       : (executionSource.primaryOwnerUserId || null),
-    related_unit_ids: decision.relatedUnitIds,
+    related_unit_ids: decision.relatedUnitIds ?? [],
+    co_owners: decision.responsiblePartyType === 'internal' ? decision.coOwners ?? [] : [],
+    related_people: decision.relatedPeople ?? {},
     responsible_unit_id: executionSource.responsibleUnitId || null,
     responsible_unit_name_snapshot: executionSource.responsibleUnitNameSnapshot || null,
     priority: executionSource.priority,
@@ -159,6 +161,7 @@ export function buildDecisionsPayload(decisions: DraftDecision[]) {
 }
 
 function validateExecutionOwner(decision: DraftDecision, noun: 'مصوبه' | 'بند'): string | null {
+  if (decision.responsiblePartyType === 'internal' && !decision.responsibleUnitId) return 'واحد مسئول را انتخاب کنید';
   if (decision.responsiblePartyType === 'internal' && !decision.primaryOwnerUserId) {
     return `انتخاب مسئول برای هر ${noun} الزامی است`;
   }

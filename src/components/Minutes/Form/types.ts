@@ -134,6 +134,8 @@ export interface DraftDecision {
   description: string;
   primaryOwnerUserId: string;
   relatedUnitIds?: string[];
+  coOwners?: string[];
+  relatedPeople?: Record<string,string[]>;
   responsibleUnitId: string | null;
   responsibleUnitNameSnapshot: string;
   priority: DecisionPriority;

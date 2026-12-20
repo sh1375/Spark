@@ -43,7 +43,7 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
   const [sharedError, setSharedError] = useState('');
   const [scope, setScope] = useState<{id:string; name:string; manager:boolean}[]>([]);
   const request = useRef(0);
-  const [shared, setShared] = useState<{id: string; meeting?: string; title: string; description: string | null; status: string; related?: string; unit?: string | null; due_date?: string | null}[] | null>(null);
+  const [shared, setShared] = useState<{id: string; meeting?: string; lead?:string; overall?:number; task?: PersonalTask; title: string; description: string | null; status: string; related?: string; unit?: string | null; due_date?: string | null}[] | null>(null);
   const fetchShared = useCallback(async () => {
     const current = ++request.current;
     const { data, error } = await supabase.rpc('my_unit_decisions_v2');
@@ -174,7 +174,7 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
     <div className="mx-auto max-w-7xl p-0 sm:p-6" dir="rtl">
       <PageHeader
         title={showRelated ? 'مصوبات مرتبط' : 'مصوبات من'}
-        description={showRelated ? 'فقط مشاهده پس از انتشار، خارج از آمار عملکرد شما' : 'فهرست مصوباتی که شما مسئول اصلی آن‌ها هستید'}
+        description={showRelated ? 'مشاهده پس از انتشار و ثبت پیشرفت تسک شخصی، خارج از آمار اجرای مصوبه' : 'فهرست مصوباتی که شما مسئول اصلی آن‌ها هستید'}
         actions={
           <div className="mobile-scroll-actions max-w-full sm:overflow-visible">
             <MinutesBackButton
@@ -188,7 +188,7 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
       <div className="mb-4 flex gap-2">
         {[false, true].map(related => <button key={String(related)} type="button" aria-pressed={related === showRelated}
           className="rounded-xl border px-4 py-2 text-sm aria-pressed:bg-blue-600 aria-pressed:text-white"
-          onClick={() => { setShowRelated(related); if (related) void fetchShared(); }}>{related ? 'مصوبات مرتبط (فقط مشاهده)' : 'مصوبات من'}</button>)}
+          onClick={() => { setShowRelated(related); if (related) void fetchShared(); }}>{related ? 'مصوبات مرتبط با من' : 'مصوبات من'}</button>)}
       </div>
       {showRelated ? <section className="space-y-3">
         {!!scope.length && <div className="space-y-1 rounded-xl border p-3 text-sm">
@@ -203,10 +203,13 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
             <p className="whitespace-pre-wrap">{item.description}</p>
             <div className="flex flex-wrap gap-4 text-sm">
               <span>واحد مسئول اجرا‌: {item.unit || '—'}</span>
-              {item.related && <span>واحدهای مرتبط / همکار‌: {item.related}</span>}
+              {item.lead && <span>مسئول اصلی‌: {item.lead}</span>}
+                  <span>پیشرفت کل مصوبه‌: {item.overall ?? 0}٪</span>
+                  {item.related && <span>واحدهای مرتبط / همکار‌: {item.related}</span>}
                   <span>مهلت‌: {item.due_date ? formatJalaliDateForDisplay(item.due_date) : '—'}</span>
               <DecisionStatusBadge status={item.status as MyDecisionRow['status']} />
             </div>
+            {item.task && <TaskEditor key={item.task.version} id={item.id} task={item.task} refresh={fetchShared} />}
           </article>))}
       </section> : <>
 
@@ -505,4 +508,29 @@ function DecisionMobileCard({ dec, onViewDetail, onAction, onNavigate }: RowProp
       </div>
     </article>
   );
+}
+
+type PersonalTask = {progress:number; note:string; version:number};
+function TaskEditor({id,task,refresh}:{id:string;task:PersonalTask;refresh:()=>Promise<void>}) {
+  const [progress,setProgress] = useState(String(task.progress));
+  const [note,setNote] = useState(task.note);
+  const [saving,setSaving] = useState(false);
+  async function save() {
+    if (saving || !progress || !Number.isInteger(+progress) || +progress<0 || +progress>100) return toast.error('درصد باید عدد صحیح بین صفر و صد باشد');
+    setSaving(true);
+    try {
+      const {data,error} = await supabase.rpc('update_decision_personal_task_v1',{
+        p_id:id,p_version:task.version,p_progress:+progress,p_note:note.trim(),
+      });
+      if(error || !data) return toast.error('ثبت انجام نشد. دسترسی یا نسخهٔ تسک را بررسی و صفحه را به‌روز کنید.');
+      toast.success('تسک شما ثبت شد');
+      await refresh();
+    } finally {setSaving(false);}
+  }
+  return <fieldset disabled={saving} className="space-y-2 border-t pt-3">
+    <legend className="font-medium">تسک من</legend>
+    <label className="block">درصد پیشرفت شخصی <input className="w-24 rounded-lg border bg-transparent p-2" type="number" min={0} max={100} value={progress} onChange={e=>setProgress(e.target.value)} /></label>
+    <label className="block">گزارش کار من<textarea className="block w-full rounded-lg border bg-transparent p-2" maxLength={2000} value={note} onChange={e=>setNote(e.target.value)} /></label>
+    <button type="button" className="rounded-xl bg-teal-700 px-4 py-2 text-white" onClick={()=>void save()}>{saving?'در حال ثبت…':'ثبت تسک من'}</button>
+  </fieldset>;
 }

@@ -214,9 +214,12 @@ export type Database = Omit<BaseDatabase, 'public'> & {
         Args: { p_minute_id: string };
         Returns: unknown;
       };
+      decision_directory_v1: { Args: Record<PropertyKey, never>; Returns: Record<string,string[]> };
+      decision_people_v1: { Args: {p_minute_id:string}; Returns: unknown };
+      update_decision_personal_task_v1: { Args:{p_id:string;p_progress:number;p_note:string;p_version:number}; Returns:boolean };
       my_unit_decisions_v2: {
         Args: Record<PropertyKey, never>;
-        Returns: { state: string; units?: {id:string; name:string; manager:boolean}[]; items?: { id: string; meeting?: string; title: string; description: string | null; status: string; related?: string; unit: string | null; due_date: string | null }[] };
+        Returns: { state: string; units?: {id:string; name:string; manager:boolean}[]; items?: { id: string; meeting?: string; lead?: string; overall?:number; task?: {progress:number;note:string;version:number}; title: string; description: string | null; status: string; related?: string; unit: string | null; due_date: string | null }[] };
       };
       my_unit_decisions_v1: {
         Args: Record<PropertyKey, never>;
