@@ -219,7 +219,10 @@ export async function loadDocumentSnapshot(
     if (row.owner_name && row.primary_owner_user_id) ownerNames[row.primary_owner_user_id] = row.owner_name;
   }
 
+  const { data: unitNames, error: unitError } = await supabase.rpc('visible_decision_units_v1', { p_minute_id: minuteId });
+  if (unitError) throw new Error('دریافت واحدهای همکار برای خروجی صورت‌جلسه ناموفق بود');
   const docData = toDocData({
+    unitNames: unitNames ?? {},
     minute: {
       id: minute.id,
       meeting_title_snapshot: minute.meeting_title_snapshot,

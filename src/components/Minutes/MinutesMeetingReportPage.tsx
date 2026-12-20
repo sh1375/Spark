@@ -53,6 +53,7 @@ interface AgendaRow {
 }
 
 interface DecisionRow {
+  related?: string;
   id: string;
   title: string;
   status: DecisionStatus;
@@ -89,14 +90,16 @@ export function MinutesMeetingReportPage({ onNavigate }: Props) {
     if (!id) { setError('صورت‌جلسه‌ای انتخاب نشده است.'); setLoading(false); return; }
       if (!liveRefreshRef.current) setLoading(true); setError(null);
       try {
-        const [mRes, iRes, eRes, aRes, dRes] = await Promise.all([
+      const [mRes, iRes, eRes, aRes, dRes, labels] = await Promise.all([
           supabase.from('minutes').select('id,meeting_title_snapshot,meeting_date_snapshot,secretary_name_snapshot,chair_name_snapshot,org_unit_name_snapshot,confidentiality,status,approval_mode,revision_number,notes').eq('id', id).maybeSingle(),
           supabase.from('minutes_participants').select('id,user_id,name_snapshot,position_snapshot,org_unit_name_snapshot,attendance_status').eq('minute_id', id).order('created_at'),
           supabase.from('minutes_external_participants').select('id,full_name,organization,attendance_status').eq('minute_id', id).order('created_at'),
           supabase.from('minutes_agenda_results').select('id,sort_order,title,discussion_result,result_type').eq('minute_id', id).order('sort_order'),
           supabase.rpc('get_minutes_decisions_for_view', { p_minute_id: id }),
+        supabase.rpc('visible_decision_units_v1', { p_minute_id: id }),
         ]);
-        if (mRes.error) throw mRes.error;
+      if (labels.error || dRes.error) throw new Error('خواندن مصوبات و واحدهای همکار ناموفق بود');
+      if (mRes.error) throw mRes.error;
         if (!mRes.data) { setError('صورت‌جلسه یافت نشد.'); setLoading(false); return; }
         if (request !== requestRef.current) return;
         setMinute(mRes.data as MinuteRow);
@@ -109,7 +112,7 @@ export function MinutesMeetingReportPage({ onNavigate }: Props) {
           primary_owner_user_id: string; owner_name: string | null;
         }>;
         setDecisions(viewRows.map(r => ({
-          id: r.id, minute_id: id, agenda_result_id: null,
+          id: r.id, related: labels.data?.[r.id], minute_id: id, agenda_result_id: null,
           title: r.title, description: null,
           primary_owner_user_id: r.primary_owner_user_id,
           responsible_unit_id: null, responsible_unit_name_snapshot: r.responsible_unit_name_snapshot,
@@ -282,6 +285,7 @@ export function MinutesMeetingReportPage({ onNavigate }: Props) {
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs text-gray-500 dark:text-gray-400">{d.responsible_unit_name_snapshot || '—'}</span>
+                  {d.related && <span className="text-xs break-words">واحدهای مرتبط / همکار‌: {d.related}</span>}
                   <ProgressIndicator percent={d.progress_percent} />
                 </div>
               </div>

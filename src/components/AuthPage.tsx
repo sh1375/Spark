@@ -1023,6 +1023,13 @@ function phoneVerificationError(status: number, code?: string, stage?: string): 
   if (status === 409) return 'بررسی کد قبلی هنوز تمام نشده است. چند ثانیه صبر کنید.';
   if (status === 400) return 'درخواست تأیید معتبر نیست. شماره و کد را بررسی کنید.';
   if (status === 401 || status === 403) return 'درخواست ورود توسط درگاه پذیرفته نشد. با پشتیبانی تماس بگیرید.';
+  if (stage === 'session_config') return 'کلید عمومی سرویس ورود روی سرور تنظیم نشده است (S1-0).';
+  if (stage === 'session_link') return 'سرویس ورود مجوز موقت نشست را صادر نکرد (S1-1).';
+  if (stage === 'session_exchange') return 'تبدیل مجوز موقت به نشست ناموفق بود (S1-2).';
+  if (stage === 'session_identity') return 'حساب نشست با حساب درخواست ورود مطابقت ندارد (S1-3).';
+  if (stage === 'session_claims') return 'مشخصات امنیتی نشست پذیرفته نشد (S1-4).';
+  if (stage === 'session_subject') return 'شناسه کاربر در نشست مطابقت ندارد (S1-5).';
+  if (stage === 'session_validation') return 'سرویس احراز هویت نشست را تأیید نکرد (S1-6).';
   if (stage === 'session') return 'ایجاد نشست ورود ناموفق بود. خطای S1 را به پشتیبانی اعلام کنید.';
   if (stage === 'gateway') return 'ثبت نهایی نشست ناموفق بود. خطای S2 را به پشتیبانی اعلام کنید.';
   if (status === 503) return 'سرویس اعتبارسنجی کد موقتاً آماده نیست. کمی بعد تلاش کنید.';

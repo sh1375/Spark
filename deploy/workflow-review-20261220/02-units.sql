@@ -56,6 +56,7 @@ $$;
 create or replace function public.my_unit_decisions_v1() returns jsonb
 language sql stable security definer set search_path='' as $$
  select coalesce(jsonb_agg(jsonb_build_object('id',d.id,'title',d.title,
+   'related', (select string_agg(u.name,'، ' order by u.name) from private.decision_reader_units r join public.org_units u on u.id=r.unit_id where r.decision_id=d.id),
    'description',d.description,'status',d.status,'due_date',d.due_date,
    'unit',coalesce(nullif(d.responsible_unit_name_snapshot,''),ou.name)) order by m.submitted_at desc,d.id),'[]'::jsonb)
  from public.minutes_decisions d join public.minutes m on m.id=d.minute_id
@@ -75,10 +76,10 @@ language sql stable security definer set search_path='' as $$
        -- Respect explicit expired/future assignments even if the primary profile is stale.
        not exists (
          select from public.org_position_members a join public.org_positions ap on ap.id=a.position_id
-         where a.user_id=viewer.user_id and (ap.unit_id=l.unit_id or ap.id=viewer.primary_position_id)
+         where a.user_id=viewer.user_id and ap.unit_id=l.unit_id
        )
        and (
-         (viewer.primary_position_id is null and viewer.primary_unit_id=l.unit_id)
+         (viewer.primary_unit_id=l.unit_id)
          or exists(select from public.org_positions primary_pos
                    where primary_pos.id=viewer.primary_position_id and primary_pos.unit_id=l.unit_id)
        )
@@ -89,4 +90,24 @@ $$;
 
 revoke all on function public.my_unit_decisions_v1(),public.decision_unit_links_v1(uuid) from public,anon;
 grant execute on function public.my_unit_decisions_v1(),public.decision_unit_links_v1(uuid) to authenticated;
+-- Return labels only for decision IDs visible through the existing view RPC.
+create or replace function public.visible_decision_units_v1(p_minute_id uuid)
+returns jsonb language sql stable security definer set search_path='' as $$
+ with visible as (
+   select item->>'id' id from public.get_minutes_decisions_for_view(p_minute_id) v
+   cross join lateral jsonb_array_elements(case when jsonb_typeof(to_jsonb(v))='array'
+     then to_jsonb(v) else jsonb_build_array(to_jsonb(v)) end) item
+   where private.is_current_session_fully_authorized()
+ ), labels as (
+   select d.id,string_agg(u.name,'، ' order by u.name,u.id) names
+   from private.decision_reader_units r join public.org_units u on u.id=r.unit_id
+   join public.minutes_decisions d on d.id=r.decision_id
+   where d.minute_id=p_minute_id and d.id::text in (select id from visible)
+   group by d.id
+ )
+ select coalesce(jsonb_object_agg(id,names),'{}'::jsonb) from labels
+$$;
+revoke all on function public.visible_decision_units_v1(uuid) from public,anon;
+grant execute on function public.visible_decision_units_v1(uuid) to authenticated;
+notify pgrst,'reload schema';
 commit;

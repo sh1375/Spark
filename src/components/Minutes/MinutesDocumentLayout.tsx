@@ -202,6 +202,7 @@ export function MinutesDocumentLayout({ data, variant }: MinutesDocumentLayoutPr
                     <div className="mp-item-title">
                       مصوبه {toPersianDigits(String(i + 1))} ـ {mainText}
                     </div>
+                    {d.related && <div style={{ overflowWrap: 'anywhere' }}>واحدهای مرتبط / همکار‌: {d.related}</div>}
                     {d.clauses.length === 0 ? (
                       <div className="mp-decision-meta">
                         <div className="mp-decision-field">
@@ -224,6 +225,7 @@ export function MinutesDocumentLayout({ data, variant }: MinutesDocumentLayoutPr
                               <div className="mp-decision-field">
                                 <span className="mp-item-label">واحد مسئول: </span>
                                 <span>{orDash(clause.responsibleUnitName)}</span>
+                                {clause.related && <div style={{ overflowWrap: 'anywhere' }}>واحدهای مرتبط / همکار‌: {clause.related}</div>}
                               </div>
                               <div className="mp-decision-field">
                                 <span className="mp-item-label">مهلت انجام: </span>

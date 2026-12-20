@@ -225,12 +225,18 @@ interface SessionResult {
   userId: string;
 }
 
+function anonKey(): string {
+  const key = Deno.env.get("SUPABASE_ANON_KEY")?.trim() || Deno.env.get("ANON_KEY")?.trim();
+  if (!key) throw new Error("ANON_KEY_MISSING");
+  return key;
+}
+
 async function createSessionViaVerifyOtp(
   hashedToken: string,
 ): Promise<SessionResult> {
   const anon = createClient(
     Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_ANON_KEY")!,
+    anonKey(),
     {
       auth: {
         autoRefreshToken: false,
@@ -274,7 +280,7 @@ function decodeJwt(token: string): JwtClaims {
     encodedPayload.length + ((4 - (encodedPayload.length % 4)) % 4),
     "=",
   );
-  const payload = JSON.parse(atob(paddedPayload));
+  const payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(paddedPayload), char => char.charCodeAt(0))));
 
   const sub = payload.sub;
   const sessionId = payload.session_id;
@@ -317,7 +323,7 @@ async function localLogout(accessToken: string): Promise<boolean> {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${accessToken}`,
-        "apikey": Deno.env.get("SUPABASE_ANON_KEY")!,
+        "apikey": anonKey(),
       },
       signal: controller.signal,
     });
@@ -607,22 +613,22 @@ Deno.serve(async (req: Request) => {
   } catch {
     await releaseClaim(admin, challengeIdRaw, claimId);
     console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable link");
-    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session" }, 503, allowedOrigin);
+    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session_link" }, 503, allowedOrigin);
   }
 
   let session: SessionResult;
   try {
     session = await createSessionViaVerifyOtp(hashedToken);
-  } catch {
+  } catch (error) {
     await releaseClaim(admin, challengeIdRaw, claimId);
     console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable exchange");
-    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session" }, 503, allowedOrigin);
+    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: error instanceof Error && error.message === "ANON_KEY_MISSING" ? "session_config" : "session_exchange" }, 503, allowedOrigin);
   }
 
   if (session.userId !== claim.userId) {
     await cleanupCreatedSession(admin, session.accessToken, challengeIdRaw, claimId);
     console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable identity");
-    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session" }, 503, allowedOrigin);
+    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session_identity" }, 503, allowedOrigin);
   }
 
   let jwtClaims: JwtClaims;
@@ -631,13 +637,13 @@ Deno.serve(async (req: Request) => {
   } catch {
     await cleanupCreatedSession(admin, session.accessToken, challengeIdRaw, claimId);
     console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable claims");
-    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session" }, 503, allowedOrigin);
+    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session_claims" }, 503, allowedOrigin);
   }
 
   if (jwtClaims.sub !== claim.userId) {
     await cleanupCreatedSession(admin, session.accessToken, challengeIdRaw, claimId);
     console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable subject");
-    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session" }, 503, allowedOrigin);
+    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session_subject" }, 503, allowedOrigin);
   }
 
   try {
@@ -645,7 +651,7 @@ Deno.serve(async (req: Request) => {
   } catch {
     await cleanupCreatedSession(admin, session.accessToken, challengeIdRaw, claimId);
     console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable validation");
-    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session" }, 503, allowedOrigin);
+    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session_validation" }, 503, allowedOrigin);
   }
 
   const gatewayParams: GatewayParams = {

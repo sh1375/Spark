@@ -155,24 +155,29 @@ returns jsonb language sql stable security definer set search_path='' as $$
    select e.item, e.ord, right(regexp_replace(e.item->>'phone','[^0-9]','','g'),10) digits
    from history cross join lateral jsonb_array_elements(items) with ordinality e(item,ord)
  ), matched as (
-   select e.*,coalesce(person.person,contact.person) person from events e
+   select e.*,coalesce(person.person,contact.person) person,person.uid matched_uid from events e
    left join lateral (
      select min(r.person) person,min(r.uid) uid from roster r
      where case when e.item->>'uid' is not null then r.uid=(e.item->>'uid')
-                else r.uid is null and length(e.digits)=10 and r.digits=e.digits end
+                else length(e.digits)=10 and r.digits=e.digits end
      having count(*)=1
    ) person on true
    left join lateral (
      select min(trim(c.name)) person from owned m
      join public.contacts_email c on c.user_id=m.user_id
      where e.item->>'uid' is null and person.person is null and length(e.digits)=10
+       and not exists(select from roster rr where rr.digits=e.digits)
        and right(regexp_replace(c.phone,'[^0-9]','','g'),10)=e.digits
      having count(distinct trim(c.name))=1
    ) contact on true
  )
  select coalesce((select jsonb_agg((e.item-'uid'-'log')||jsonb_build_object(
    'recipient',coalesce(nullif(e.person,''),nullif(nullif(e.item->>'recipient','مخاطب'),''),'گیرنده بدون نام ثبت‌شده'),
-   'lookup',case when sp.provider_type='rahyab_rest' and sp.is_active and l.provider_message_id is not null
+   'lookupReason',case when l.id is null then 'no_log'
+     when sp.id is null then 'no_provider' when not sp.is_active then 'inactive'
+     when sp.provider_type is distinct from 'rahyab_rest' then 'unsupported'
+     when nullif(trim(l.provider_message_id::text),'') is null then 'missing_id' end,
+   'lookup',case when sp.provider_type='rahyab_rest' and sp.is_active and nullif(trim(l.provider_message_id::text),'') is not null
                      and l.status='sent' and coalesce(l.delivery_status,'pending') not in ('delivered','not_delivered','blocked')
                      then l.id end
  ) order by e.ord)
@@ -183,7 +188,7 @@ returns jsonb language sql stable security definer set search_path='' as $$
    'state',case when r.phone is null then 'no_phone' else 'no_record' end,
    'attempt',0,'kind','roster','retryable',false) order by r.person)
  from roster r where not exists(select from matched e where
-   (r.uid is not null and e.item->>'uid'=r.uid) or
+   (r.uid is not null and coalesce(e.item->>'uid',e.matched_uid)=r.uid) or
    (r.uid is null and e.item->>'uid' is null and e.person=r.person))),'[]'::jsonb)
 $$;
 

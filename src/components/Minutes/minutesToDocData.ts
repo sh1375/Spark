@@ -27,6 +27,7 @@ export interface ToDocDataInput {
   approvals: ApprovalRow[];
   approvalComments: ApprovalCommentRow[];
   decisions: DecisionRow[];
+  unitNames?: Record<string,string>;
   ownerNames: Record<string, string>;
   logoUrl: string | null;
   config?: MinutesLayoutConfig | null;
@@ -83,6 +84,7 @@ export function toDocData(props: ToDocDataInput): MinutesDocumentData {
 
   const decisions: DocDecision[] = getParentDecisionRows(props.decisions).map(d => ({
     id: d.id,
+      related: props.unitNames?.[d.id],
     title: d.title,
     description: d.description || '',
     primaryOwnerName: d.responsible_party_type === 'external'
@@ -102,6 +104,7 @@ export function toDocData(props: ToDocDataInput): MinutesDocumentData {
     additionalNotes: d.additional_notes || '',
     clauses: getDecisionRowClauses(props.decisions, d.id).map(clause => ({
       id: clause.id,
+      related: props.unitNames?.[clause.id],
       order: clause.clause_order || 1,
       text: clause.description || clause.title,
       responsibleUnitName: clause.responsible_party_type === 'external'

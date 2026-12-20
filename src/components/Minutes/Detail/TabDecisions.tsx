@@ -17,6 +17,7 @@ export interface TabDecisionsProps {
 }
 
 interface ViewDecisionRow {
+  related?: string;
   id: string;
   parent_decision_id: string | null;
   clause_order: number | null;
@@ -92,7 +93,9 @@ export function TabDecisions({ minuteId, minuteStatus, secretaryId, currentUserI
         hMap[history.decision_id].push(history);
       }
       setHistoryMap(hMap);
-      setDecisions(viewRows);
+      const { data: unitNames, error: unitError } = await supabase.rpc('visible_decision_units_v1', { p_minute_id: minuteId });
+      if (unitError) throw new Error('خواندن واحدهای همکار ناموفق بود');
+      setDecisions(viewRows.map(row => ({ ...row, related: unitNames?.[row.id] })));
     } catch {
       setError('بارگذاری مصوبات ناموفق بود. لطفاً دوباره تلاش کنید.');
     } finally {
@@ -183,6 +186,7 @@ export function TabDecisions({ minuteId, minuteStatus, secretaryId, currentUserI
         )}
         <div className="flex flex-wrap justify-between gap-2 text-xs">
           <div><span className="text-gray-400">واحد مسئول: </span><span className="text-gray-700 dark:text-gray-300">{dec.responsible_unit_name_snapshot || dec.external_responsible_organization_snapshot || '—'}</span></div>
+          {dec.parent_decision_id && dec.related && <div>واحدهای مرتبط / همکار‌: {dec.related}</div>}
           <div><span className="text-gray-400">مهلت انجام: </span><span className="text-gray-700 dark:text-gray-300">{dec.due_date ? formatJalaliDateForDisplay(dec.due_date) : '—'}</span></div>
           {overdue && <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900/30 dark:text-red-400"><AlertTriangle className="w-3 h-3" /> سررسید گذشته</span>}
         </div>
@@ -232,6 +236,7 @@ export function TabDecisions({ minuteId, minuteStatus, secretaryId, currentUserI
                 <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-600 dark:bg-blue-900/20 dark:text-blue-400">{clauses.length.toLocaleString('fa-IR')} بند اجرایی</span>
               )}
             </div>
+            {parent.related && <p className="text-sm break-words">واحدهای مرتبط / همکار‌: {parent.related}</p>}
             {clauses.length === 0 ? renderExecution(parent) : (
               <div className="space-y-2.5 border-r-2 border-blue-100 pr-3 dark:border-blue-900/50">
                 {clauses.map(clause => <div id={`decision-${clause.id}`} key={clause.id} className={focusDecisionId === clause.id ? 'rounded-xl ring-2 ring-violet-400/50' : ''}>{renderExecution(clause, true)}</div>)}

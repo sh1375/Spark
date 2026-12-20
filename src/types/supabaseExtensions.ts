@@ -209,13 +209,14 @@ export type Database = Omit<BaseDatabase, 'public'> & {
           delegate_user_id: string | null; delegate_name: string | null; updated_at: string;
         }[];
       };
+      visible_decision_units_v1: { Args: { p_minute_id: string }; Returns: Record<string,string> };
       decision_unit_links_v1: {
         Args: { p_minute_id: string };
         Returns: unknown;
       };
       my_unit_decisions_v1: {
         Args: Record<PropertyKey, never>;
-        Returns: { id: string; title: string; description: string | null; status: string; unit: string | null; due_date: string | null }[];
+        Returns: { id: string; title: string; description: string | null; status: string; related?: string; unit: string | null; due_date: string | null }[];
       };
       admin_correct_minutes: {
         Args: {
@@ -388,6 +389,6 @@ export type Database = Omit<BaseDatabase, 'public'> & {
 
 export type SmsAttempt = { state: string; at?: string | null; reason?: string | null; attempt: number };
 export type MeetingSmsReceipt = SmsAttempt & {
-  id: string; recipient: string; suffix?: string; phone?: string | null; lookup?: string | null; checked?: string | null; kind: string; subject?: string;
+  id: string; recipient: string; suffix?: string; phone?: string | null; lookupReason?: string; lookup?: string | null; checked?: string | null; kind: string; subject?: string;
   scheduled?: string; delivery?: string; retryable: boolean; past?: SmsAttempt[] | null;
 };

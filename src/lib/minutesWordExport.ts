@@ -53,7 +53,7 @@ function buildFilename(title: string | null | undefined, dateIso: string | null 
   return `${base}.docx`;
 }
 
-function rtlParagraph(children: Parameters<typeof Paragraph>[0]['children'], opts?: { alignment?: typeof AlignmentType.RIGHT | typeof AlignmentType.CENTER, spacingAfter?: number, bold?: boolean, fontSize?: number }): Paragraph {
+function rtlParagraph(children: TextRun | TextRun[], opts?: { alignment?: typeof AlignmentType.RIGHT | typeof AlignmentType.CENTER, spacingAfter?: number, bold?: boolean, fontSize?: number }): Paragraph {
   return new Paragraph({
     bidirectional: true,
     alignment: opts?.alignment ?? AlignmentType.RIGHT,
@@ -250,6 +250,12 @@ function decisionsSection(data: MinutesDocumentData): Paragraph[] {
           textRun(orDash(d.responsibleUnitName)),
         ],
       }));
+      if (d.related) paras.push(rtlParagraph(textRun('واحدهای مرتبط / همکار‌: ' + d.related)));
+      for (const clause of d.clauses) {
+        paras.push(rtlParagraph(textRun('بند ' + toPersianDigits(String(clause.order)) + ' ـ ' + clause.text)));
+        paras.push(rtlParagraph(textRun('واحد مسئول‌: ' + orDash(clause.responsibleUnitName))));
+        if (clause.related) paras.push(rtlParagraph(textRun('واحدهای مرتبط / همکار‌: ' + clause.related)));
+      }
       paras.push(new Paragraph({
         bidirectional: true,
         alignment: AlignmentType.RIGHT,

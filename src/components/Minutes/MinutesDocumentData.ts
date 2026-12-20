@@ -1,7 +1,7 @@
 import type {
   MinutesStatus, ConfidentialityLevel, ApprovalMode, ApprovalStatus,
   DecisionPriority, DecisionStatus,
-} from '../types';
+} from './types';
 import { formatJalaliDateForDisplay, formatJalaliTimestampDateOnly, formatJalaliTimestamp } from '../../lib/minutesDate';
 
 export interface DocMinute {
@@ -56,6 +56,7 @@ export interface DocDecisionClause {
   id: string;
   order: number;
   text: string;
+  related?: string;
   responsibleUnitName: string | null;
   dueDate: string;
 }
@@ -65,6 +66,7 @@ export interface DocDecision {
   title: string;
   description: string;
   primaryOwnerName: string;
+  related?: string;
   responsibleUnitName: string | null;
   priority: DecisionPriority;
   startDate: string;

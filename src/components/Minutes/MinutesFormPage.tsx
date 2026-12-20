@@ -282,7 +282,7 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
           return;
         }
         const { data: links, error: linksError } = await supabase.rpc('decision_unit_links_v1', { p_minute_id: targetId });
-        if (linksError && linksError.code !== 'PGRST202') {
+        if (linksError) {
           setDecisionsLoadFailed(true);
           setEditError('خواندن واحدهای مرتبط ناموفق بود');
           return;
@@ -561,6 +561,22 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
     return operation;
   };
 
+  const verifyRelatedUnits = async (id: string) => {
+    const expected = decisions.filter(d => d.relatedUnitIds !== undefined);
+    if (!expected.length) return true;
+    const { data, error } = await supabase.rpc('decision_unit_links_v1', { p_minute_id: id });
+    const links = data as Record<string, string[]> | null;
+    if (error || !links || expected.some(d => {
+      const actual = links[d.decisionId ?? ''] ?? [];
+      const selected = new Set(d.relatedUnitIds);
+      return actual.length !== selected.size || actual.some(unit => !selected.has(unit));
+    })) {
+      toast.error('صورت‌جلسه ذخیره شد اما ثبت واحدهای همکار تأیید نشد. قبل از ارسال، نسخه پایگاه داده و واحدها را بررسی کنید.');
+      return false;
+    }
+    return true;
+  };
+
   const ensureWorkingMinute = async (options: { saveCurrentValues: boolean }): Promise<WorkingMinuteResult | null> => {
     if (persistMinuteRef.current) return persistMinuteRef.current;
 
@@ -641,7 +657,8 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
             setEditUpdatedAt(realUpdatedAt);
             setWorkingMinuteId(newId);
             setMinuteIdInUrl(newId);
-            if (isDev) await verifyStoredDraft(newId, createPayload);
+            if (!(await verifyRelatedUnits(newId))) return null;
+          if (isDev) await verifyStoredDraft(newId, createPayload);
             return { minuteId: newId, updatedAt: realUpdatedAt };
           }
           if (isDev) console.error('[MinutesDraftRPC] Unexpected response:', data);
@@ -746,6 +763,7 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
           setEditUpdatedAt(returnedUpdatedAt);
           setWorkingMinuteId(existingMinuteId);
           setMinuteIdInUrl(existingMinuteId);
+          if (!(await verifyRelatedUnits(existingMinuteId))) return null;
           if (isDev) await verifyStoredDraft(existingMinuteId, updatePayload);
           return { minuteId: existingMinuteId, updatedAt: returnedUpdatedAt };
         }

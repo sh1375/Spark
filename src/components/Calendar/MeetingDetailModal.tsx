@@ -1089,6 +1089,13 @@ function MeetingReceipts({ meeting }: { meeting: MeetingData }) {
   const [failed, setFailed] = useState(false);
   const lock = useRef(false);
   const [unavailable, setUnavailable] = useState<Set<string>>(new Set());
+  const lookupReasons: Record<string,string> = {
+    no_log: 'سابقهٔ سرویس به این پیام متصل نیست',
+    no_provider: 'سرویس ارسال در سابقه مشخص نیست',
+    inactive: 'سرویس ارسال غیرفعال است',
+    unsupported: 'استعلام این سرویس در اسپارک پشتیبانی نمی‌شود',
+    missing_id: 'شناسهٔ پیگیری سرویس ثبت نشده است',
+  };
   async function load(row?: MeetingSmsReceipt, force = false) {
     if (lock.current) return;
     lock.current = true;
@@ -1146,7 +1153,7 @@ function MeetingReceipts({ meeting }: { meeting: MeetingData }) {
     {rows?.length === 0 && <p>سابقه پیامکی ثبت نشده است</p>}
     {rows?.map(row => <article key={row.id} className="border-t py-3 dark:border-gray-700">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <strong>{row.recipient}</strong>
+        <strong>{row.recipient === 'مخاطب' ? 'نام گیرنده ثبت نشده' : row.recipient}</strong>
         <bdi dir="ltr" className="font-mono">{row.phone || (row.suffix ? '•••' + row.suffix : 'شماره در دسترس نیست')}</bdi>
       </div>
       <p>{smsLabels[row.kind?.replace(/^(series|informee)_/, '')] ?? 'اطلاع‌رسانی جلسه'} · {row.subject || meeting.subject}</p>
@@ -1155,11 +1162,14 @@ function MeetingReceipts({ meeting }: { meeting: MeetingData }) {
       {row.scheduled && <p>زمان برنامه‌ریزی‌شده {smsTime(row.scheduled)}</p>}
       {row.state === 'sent' && <p className="mt-1 text-xs">تحویل به مخاطب · {
         row.lookup && unavailable.has(row.lookup) ? 'استعلام ناموفق بود، مجدداً بررسی کنید'
-        : !row.lookup && (!row.delivery || row.delivery === 'pending') ? 'امکان استعلام از سرویس وجود ندارد'
+        : !row.lookup && (!row.delivery || row.delivery === 'pending') ? (lookupReasons[row.lookupReason ?? ''] ?? 'رسید تحویل در دسترس نیست')
         : row.delivery === 'pending' ? (row.checked ? 'هنوز توسط اپراتور تأیید نشده' : 'در حال استعلام')
         : smsLabels[row.delivery ?? 'unknown'] ?? 'نامشخص'
       }</p>}
       {row.checked && <p className="text-xs text-gray-500">آخرین استعلام · {smsTime(row.checked)}</p>}
+      {!row.retryable && row.state === 'failed' && <p className="text-xs mt-1">ارسال مجدد برای این سابقه مجاز نیست. گیرنده، تغییرات جلسه و سوابق بعدی را بررسی کنید.</p>}
+      {row.state === 'sent' && row.delivery !== 'delivered' && <p className="mt-1 text-xs text-gray-500">سرویس پیام را پذیرفته است. برای جلوگیری از تکرار، ارسال مجدد غیرفعال است.</p>}
+      {row.state === 'no_record' && <p className="mt-1 text-xs">برای این عضو پیام ثبت نشده است. فهرست گیرندگان دعوت را بررسی کنید.</p>}
       {row.retryable && <button type="button" className="mt-2 text-blue-600" disabled={busy}
         onClick={() => void load(row)}>ارسال مجدد برای این شخص</button>}
     </article>)}

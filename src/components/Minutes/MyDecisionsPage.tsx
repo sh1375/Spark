@@ -41,7 +41,7 @@ interface MyDecisionsSummary {
 export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
   const [showRelated, setShowRelated] = useState(false);
   const [sharedError, setSharedError] = useState(false);
-  const [shared, setShared] = useState<{id: string; title: string; description: string | null; status: string; unit?: string | null; due_date?: string | null}[] | null>(null);
+  const [shared, setShared] = useState<{id: string; title: string; description: string | null; status: string; related?: string; unit?: string | null; due_date?: string | null}[] | null>(null);
   const fetchShared = useCallback(async () => {
     const { data: items, error } = await supabase.rpc('my_unit_decisions_v1');
     setSharedError(!!error);
@@ -184,7 +184,8 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
             <p className="whitespace-pre-wrap">{item.description}</p>
             <div className="flex flex-wrap gap-4 text-sm">
               <span>واحد مسئول اجرا‌: {item.unit || '—'}</span>
-              <span>مهلت‌: {item.due_date ? formatJalaliDateForDisplay(item.due_date) : '—'}</span>
+              {item.related && <span>واحدهای مرتبط / همکار‌: {item.related}</span>}
+                  <span>مهلت‌: {item.due_date ? formatJalaliDateForDisplay(item.due_date) : '—'}</span>
               <DecisionStatusBadge status={item.status as MyDecisionRow['status']} />
             </div>
           </article>))}

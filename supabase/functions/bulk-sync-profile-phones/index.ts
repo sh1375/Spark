@@ -50,7 +50,42 @@ async function getIdentityState(
     p_expected_normalized_phone: normalizedPhone,
   });
   if (error || !data) return null;
-  return data as unknown as IdentityState;
+  const state = Array.isArray(data) ? (data.length === 1 ? data[0] : null) : data;
+  return state && Number.isInteger(state.identity_count) && state.identity_count >= 0 ? state as IdentityState : null;
+}
+
+// A mismatch is not evidence that an identity may be overwritten.
+async function inspectMismatch(client: ReturnType<typeof createClient>, id: string) {
+  if (!id) return "unavailable";
+  const { data: p } = await client.from("profiles").select("phone,is_active,account_status").eq("user_id", id).maybeSingle();
+  const phone = normalizeIranPhone(p?.phone);
+  if (!p?.is_active || p.account_status !== "ACTIVE" || !phone) return "profile";
+  const { data, error } = await client.auth.admin.getUserById(id);
+  if (error || data?.user?.id !== id) return "unavailable";
+  if (normalizeIranPhone(data.user.phone) !== phone) return "phone";
+  if (!data.user.phone_confirmed_at) return "unconfirmed";
+  const state = await getIdentityState(client,id,phone);
+  if (!state) return "unavailable";
+  if (state.identity_count === 0) {
+    const { data: resolved, error: resolveError } = await client.rpc("resolve_phone_password_reset_target_detailed", { p_normalized_phone: phone });
+    const target = Array.isArray(resolved) ? (resolved.length === 1 ? resolved[0] : null) : resolved;
+    if (resolveError || !target) return "unavailable";
+    if (!["MATCHED","AUTH_PROFILE_MISMATCH","IDENTITY_REPAIR_REQUIRED"].includes(target.status) ||
+        (target.user_id && target.user_id !== id) || (target.auth_user_id && target.auth_user_id !== id)) return "owner";
+    return "missing";
+  }
+  if (!state.exactly_one_phone_identity) return "multiple";
+  if (!state.identity_same_user || !state.identity_sub_matches_user) return "owner";
+  if (!state.identity_phone_matches) return "identityPhone";
+  return state.identity_phone_verified ? "resolver" : "unverified";
+}
+
+async function repairCandidates(client: ReturnType<typeof createClient>, rows: Array<{user_id:string; status:string; masked_phone:string}>) {
+  const candidates = rows.filter(r => r.status === "IDENTITY_REPAIR_REQUIRED");
+  for (const row of rows.filter(r => r.status === "AUTH_PROFILE_MISMATCH")) {
+    if (await inspectMismatch(client, row.user_id) === "missing") candidates.push(row);
+  }
+  return candidates;
 }
 
 function isCanonicalIdentity(state: IdentityState | null): boolean {
@@ -108,7 +143,7 @@ async function repairOneIdentity(
     }
 
     const currentAuthPhone = normalizeIranPhone(currentUser.phone);
-    if (currentAuthPhone && currentAuthPhone !== normalized) {
+    if (!currentAuthPhone || currentAuthPhone !== normalized) {
       await logRepair(supabase, row.user_id, masked, "AUTH_PHONE_CONFLICT");
       return { user_id: row.user_id, masked_phone: masked, success: false, status: 0, error: "AUTH_PHONE_CONFLICT" };
     }
@@ -133,7 +168,7 @@ async function repairOneIdentity(
     }
 
     // Identity exists but non-canonical → CONFLICT, NO WRITE
-    if (preState.identity_count > 0) {
+    if (preState.identity_count !== 0) {
       await logRepair(supabase, row.user_id, masked, "IDENTITY_STATE_CONFLICT");
       return { user_id: row.user_id, masked_phone: masked, success: false, status: 0, error: "IDENTITY_STATE_CONFLICT" };
     }
@@ -297,7 +332,13 @@ Deno.serve(async (req: Request) => {
         summary[st] = (summary[st] || 0) + 1;
       }
 
-      return json({ ok: true, mode: "dry_run", summary });
+      const diagnostics: Record<string,number> = {};
+      for (const row of rows) {
+        if (row.status !== "AUTH_PROFILE_MISMATCH") continue;
+        const reason = await inspectMismatch(supabase, row.user_id).catch(() => "unavailable");
+        diagnostics[reason] = (diagnostics[reason] ?? 0) + 1;
+      }
+      return json({ ok: true, mode: "dry_run", summary, diagnostics });
     }
 
     // ── Execute: sync only SAFE_TO_SYNC users ──────────────────────────────
@@ -400,7 +441,7 @@ Deno.serve(async (req: Request) => {
       if (error) return json({ ok: false, error: "CLASSIFY_FAILED" }, 500);
 
       const rows = classifications || [];
-      const repairNeeded = rows.filter((r: { status: string }) => r.status === "IDENTITY_REPAIR_REQUIRED");
+      const repairNeeded = await repairCandidates(supabase, rows);
 
       if (repairNeeded.length === 0) {
         return json({ ok: true, mode: "identity_canary", result: "NO_CANDIDATES", message: "No IDENTITY_REPAIR_REQUIRED users found" });
@@ -419,7 +460,7 @@ Deno.serve(async (req: Request) => {
       if (canaryErr) return json({ ok: false, error: "CLASSIFY_FAILED" }, 500);
 
       const canaryRows = canaryClassifications || [];
-      const canaryCandidates = canaryRows.filter((r: { status: string }) => r.status === "IDENTITY_REPAIR_REQUIRED");
+      const canaryCandidates = await repairCandidates(supabase, canaryRows);
 
       if (canaryCandidates.length === 0) {
         return json({ ok: true, mode: "identity_repair", canary_passed: true, total: 0, succeeded: 0, failed: 0, skipped: 0, results: [], message: "No IDENTITY_REPAIR_REQUIRED users found" });
@@ -444,7 +485,7 @@ Deno.serve(async (req: Request) => {
       if (bulkErr) return json({ ok: false, error: "CLASSIFY_FAILED" }, 500);
 
       const bulkRows = bulkClassifications || [];
-      const repairNeeded = bulkRows.filter((r: { status: string }) => r.status === "IDENTITY_REPAIR_REQUIRED");
+      const repairNeeded = await repairCandidates(supabase, bulkRows);
 
       const results: InternalRepairResult[] = [canaryResult];
       let skipped = 0;
@@ -509,7 +550,7 @@ Deno.serve(async (req: Request) => {
           continue;
         }
 
-        if (preState.identity_count > 0) {
+        if (preState.identity_count !== 0) {
           results.push({ user_id: r.user_id, masked_phone: maskPhone(normalized), success: false, status: 0, error: "IDENTITY_STATE_CONFLICT" });
           await logRepair(supabase, r.user_id, maskPhone(normalized), "IDENTITY_STATE_CONFLICT");
           skipped++;

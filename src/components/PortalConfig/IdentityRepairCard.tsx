@@ -32,6 +32,7 @@ interface RepairResponse {
   ok: boolean;
   mode: string;
   summary?: DryRunSummary;
+  diagnostics?: Record<string,number>;
   canary_passed?: boolean;
   canary_result?: CanaryResult;
   total?: number;
@@ -111,6 +112,7 @@ function errorLabel(code?: string | null): string {
 export function IdentityRepairCard() {
   const [loading, setLoading] = useState(true);
   const [isSecurityAdmin, setIsSecurityAdmin] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<Record<string,number>>({});
   const [summary, setSummary] = useState<DryRunSummary | null>(null);
   const [busy, setBusy] = useState<string>('');
   const [canaryResult, setCanaryResult] = useState<CanaryResult | null>(null);
@@ -162,7 +164,10 @@ export function IdentityRepairCard() {
 
   const refreshSummary = useCallback(async () => {
     const result = await invokeBulkSync('dry_run');
-    if (result?.summary) setSummary(result.summary as DryRunSummary);
+    if (result?.summary) {
+      setSummary(result.summary);
+      setDiagnostics(result.diagnostics ?? {});
+    }
   }, [invokeBulkSync]);
 
   const handleCheckStatus = useCallback(async () => {
@@ -249,7 +254,14 @@ export function IdentityRepairCard() {
   if (loading || !isSecurityAdmin) return null;
 
   const safeToSync = summary?.SAFE_TO_SYNC ?? 0;
-  const repairNeeded = summary?.IDENTITY_REPAIR_REQUIRED ?? 0;
+  const repairNeeded = (summary?.IDENTITY_REPAIR_REQUIRED ?? 0) + (diagnostics.missing ?? 0);
+  const causes: Record<string,string> = {
+    phone: 'شماره حساب ورود و پروفایل متفاوت است', profile: 'وضعیت یا شماره پروفایل معتبر نیست',
+    unconfirmed: 'شماره حساب ورود تأیید نشده', missing: 'شماره تأیید شده، هویت موبایلی موجود نیست و قابل ترمیم است',
+    multiple: 'چند هویت یا ساختار نامعتبر', owner: 'شناسه مالک با هویت یکسان نیست',
+    identityPhone: 'شماره در هویت موبایلی متفاوت است', unverified: 'تأیید هویت موبایلی ناقص است',
+    resolver: 'هویت منطبق است اما تطبیق حساب خطا دارد', unavailable: 'جزئیات از سرویس هویت دریافت نشد',
+  };
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-5">
@@ -297,6 +309,11 @@ export function IdentityRepairCard() {
                 </div>
               ))}
             </div>
+            {!!summary.AUTH_PROFILE_MISMATCH && <div className="space-y-1 rounded-xl border p-3 text-xs leading-6">
+              {Object.entries(diagnostics).map(([reason,n]) => <p key={reason}>{causes[reason] ?? causes.unavailable} · {n}</p>)}
+              {!Object.keys(diagnostics).length && <p>جزئیات ناهمگونی در نسخه فعلی سرویس موجود نیست.</p>}
+              <p>فقط هویت مفقود با شماره یکسان و تأییدشده قابل ترمیم خودکار است. تعارض مالک یا شماره را در حساب کاربر بررسی کنید.</p>
+            </div>}
             {safeToSync > 0 && (
               <div className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-700 dark:border-blue-900/40 dark:bg-blue-900/20 dark:text-blue-300">
                 {safeToSync} کاربر شماره معتبر در پروفایل دارند اما شماره Auth آن‌ها هنوز ثبت نشده است. ابتدا «همگام‌سازی آماده‌ها» را اجرا کنید؛ سپس وضعیت هویت موبایلی دوباره بررسی می‌شود.

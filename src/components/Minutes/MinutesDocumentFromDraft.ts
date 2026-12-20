@@ -31,6 +31,7 @@ export function buildDocumentDataFromDraft(
     const clauses = getDraftDecisionClauses(decisions, parent.decisionId);
     return {
       id: parent.id,
+      related: parent.relatedUnitIds?.map(unitLabel).filter(Boolean).join('، '),
       title: parent.title,
       description: parent.description,
       primaryOwnerName: parent.responsiblePartyType === 'external'
@@ -50,6 +51,7 @@ export function buildDocumentDataFromDraft(
       additionalNotes: parent.additionalNotes,
       clauses: clauses.map(clause => ({
         id: clause.id,
+      related: clause.relatedUnitIds?.map(unitLabel).filter(Boolean).join('، '),
         order: clause.clauseOrder || 1,
         text: clause.description || clause.title,
         responsibleUnitName: clause.responsiblePartyType === 'external'
