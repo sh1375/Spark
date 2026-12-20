@@ -14,7 +14,7 @@ import {
 } from '../../lib/minutesDate';
 import {
   DEADLINE_STATE_LABELS,
-  getDecisionDeadlineState, formatDecisionDaysLabel,
+  getDecisionRemainingDays, getDecisionDeadlineState, formatDecisionDaysLabel,
 } from './decisionHelpers';
 import { DecisionActionModal } from './DecisionActionModal';
 import { DecisionDetailsDrawer } from './DecisionDetailsDrawer';
@@ -41,9 +41,9 @@ interface MyDecisionsSummary {
 export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
   const [showRelated, setShowRelated] = useState(false);
   const [sharedError, setSharedError] = useState('');
-  const [scope, setScope] = useState<{id:string; name:string; manager:boolean}[]>([]);
+  const [scope,setScope] = useState<UnitInfo[]>([]);
   const request = useRef(0);
-  const [shared, setShared] = useState<{id: string; meeting?: string; lead?:string; overall?:number; task?: PersonalTask; title: string; description: string | null; status: string; related?: string; unit?: string | null; due_date?: string | null}[] | null>(null);
+  const [shared,setShared] = useState<RelatedDecision[]|null>(null);
   const fetchShared = useCallback(async () => {
     const current = ++request.current;
     const { data, error } = await supabase.rpc('my_unit_decisions_v2');
@@ -173,7 +173,7 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
   return (
     <div className="mx-auto max-w-7xl p-0 sm:p-6" dir="rtl">
       <PageHeader
-        title={showRelated ? 'مصوبات مرتبط' : 'مصوبات من'}
+        title={showRelated ? 'مصوبات مرتبط با من' : 'مصوبات من'}
         description={showRelated ? 'مشاهده پس از انتشار و ثبت پیشرفت تسک شخصی، خارج از آمار اجرای مصوبه' : 'فهرست مصوباتی که شما مسئول اصلی آن‌ها هستید'}
         actions={
           <div className="mobile-scroll-actions max-w-full sm:overflow-visible">
@@ -190,43 +190,15 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
           className="rounded-xl border px-4 py-2 text-sm aria-pressed:bg-blue-600 aria-pressed:text-white"
           onClick={() => { setShowRelated(related); if (related) void fetchShared(); }}>{related ? 'مصوبات مرتبط با من' : 'مصوبات من'}</button>)}
       </div>
-      {showRelated ? <section className="space-y-3">
-        {!!scope.length && <div className="space-y-1 rounded-xl border p-3 text-sm">
-          <strong>واحدهای شناسایی‌شده برای شما</strong>
-          {scope.map(unit => <p key={unit.id}>{unit.name} · {unit.manager ? 'مدیر' : 'عضو مستقیم'} · <bdi>{unit.id.slice(0,8)}</bdi></p>)}
-        </div>}
-        {sharedError ? <button onClick={() => void fetchShared()}>{sharedError} تلاش مجدد</button>
-          : !shared ? 'در حال دریافت…' : !scope.length ? 'عضویت مستقیم فعال یا مدیریت واحد برای این حساب پیدا نشد. تخصیص سمت و تاریخ اعتبار آن را در ساختار سازمانی بررسی کنید.' : !shared.length ? 'برای شناسه‌های بالا مصوبهٔ منتشرشده‌ای ثبت نشده است.' : shared.map(item => (
-          <article key={item.id} className="space-y-2 rounded-xl border p-4">
-            {item.meeting && <p className="text-xs text-gray-500">{item.meeting}</p>}
-            <strong>{item.title}</strong>
-            <p className="whitespace-pre-wrap">{item.description}</p>
-            <div className="flex flex-wrap gap-4 text-sm">
-              <span>واحد مسئول اجرا‌: {item.unit || '—'}</span>
-              {item.lead && <span>مسئول اصلی‌: {item.lead}</span>}
-                  <span>پیشرفت کل مصوبه‌: {item.overall ?? 0}٪</span>
-                  {item.related && <span>واحدهای مرتبط / همکار‌: {item.related}</span>}
-                  <span>مهلت‌: {item.due_date ? formatJalaliDateForDisplay(item.due_date) : '—'}</span>
-              <DecisionStatusBadge status={item.status as MyDecisionRow['status']} />
-            </div>
-            {item.task && <TaskEditor key={item.task.version} id={item.id} task={item.task} refresh={fetchShared} />}
-          </article>))}
-      </section> : <>
-
-      {/* Stats */}
-      <div className="mb-4 grid grid-cols-2 gap-2.5 sm:mb-6 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5">
-        <StatCard label="کل مصوبات" value={toPersianDigits(String(summary.total_count ?? 0))} icon={<ListChecks className="w-5 h-5" />} colorClass="text-blue-600 bg-blue-100 dark:bg-blue-900/30" onClick={() => updateFilters({ statusFilter: 'all' })} />
-        <StatCard label="در جریان" value={toPersianDigits(String(summary.active_count ?? 0))} icon={<TrendingUp className="w-5 h-5" />} colorClass="text-emerald-600 bg-emerald-100 dark:bg-emerald-900/30" onClick={() => updateFilters({ statusFilter: 'active', deadlineFilter: 'all', followupOnly: false, dueFrom: null, dueTo: null, search: '', priorityFilter: 'all' })} />
-        <StatCard label="تکمیل‌شده" value={toPersianDigits(String(summary.completed_count ?? 0))} icon={<CheckCircle2 className="w-5 h-5" />} colorClass="text-green-600 bg-green-100 dark:bg-green-900/30" onClick={() => updateFilters({ statusFilter: 'completed' })} />
-        <StatCard label="متوقف‌شده" value={toPersianDigits(String(summary.stopped_count ?? 0))} icon={<PauseCircle className="w-5 h-5" />} colorClass="text-gray-600 bg-gray-100 dark:bg-gray-700" onClick={() => updateFilters({ statusFilter: 'stopped' })} />
-        <StatCard label="دارای تأخیر" value={toPersianDigits(String(summary.overdue_count ?? 0))} icon={<AlertTriangle className="w-5 h-5" />} colorClass="text-red-600 bg-red-100 dark:bg-red-900/30" onClick={() => updateFilters({ deadlineFilter: 'overdue' })} />
-      </div>
+      {showRelated ? (sharedError ? <button onClick={()=>void fetchShared()}>{sharedError} تلاش مجدد</button>
+        : !shared ? <p>در حال دریافت…</p> : <RelatedList items={shared} scope={scope} refresh={fetchShared}/>) : <>
+      <DecisionStats summary={summary} updateFilters={updateFilters}/>
 
       <DecisionFilters
         filters={filters}
         onChange={updateFilters}
         onReset={() => setFilters(EMPTY_FILTERS)}
-        hasFilters={hasFilters}
+        hasFilters={!!hasFilters}
         totalResultCount={total}
       />
 
@@ -245,27 +217,7 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
       ) : (
         <>
           {/* Desktop table */}
-          <div className="hidden overflow-hidden rounded-2xl border border-gray-100 bg-white dark:border-gray-700 dark:bg-gray-800 lg:block">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[1380px] table-fixed text-sm">
-                <colgroup>
-                  <col className="w-[400px]" />
-                  <col className="w-[170px]" />
-                  <col className="w-[110px]" />
-                  <col className="w-[130px]" />
-                  <col className="w-[150px]" />
-                  <col className="w-[110px]" />
-                  <col className="w-[120px]" />
-                  <col className="w-[190px]" />
-                </colgroup>
-                <thead className="border-b border-gray-100 bg-gray-50 dark:border-gray-700 dark:bg-gray-700/50">
-                  <tr>
-                    {['عنوان مصوبه','جلسه','اولویت','وضعیت','پیشرفت','مهلت','سررسید','اقدام'].map(h => (
-                      <th key={h} className="whitespace-nowrap px-4 py-3 text-right text-xs font-semibold text-gray-500 dark:text-gray-400">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50 dark:divide-gray-700/50">
+          <DecisionTable>
                   {data.map(dec => (
                     <DecisionTableRow
                       key={dec.id}
@@ -275,10 +227,7 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
                       onNavigate={onNavigate}
                     />
                   ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          </DecisionTable>
 
           {/* Mobile cards */}
           <div className="space-y-2.5 lg:hidden">
@@ -339,10 +288,12 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
 
 // ── DecisionTableRow ──────────────────────────────────────────────────────────
 interface RowProps {
-  dec: MyDecisionRow;
+  dec: Pick<MyDecisionRow,'title'|'minute_title'|'status'|'progress_percent'|'due_date'|'meeting_date_snapshot'|'requires_followup'> & {
+    priority?:MyDecisionRow['priority']; minute_id?:string; task?:PersonalTask; lead?:string;
+  };
   onViewDetail: () => void;
-  onAction: (t: ActionType) => void;
-  onNavigate: (page: string, params?: Record<string, unknown>) => void;
+  onAction?: (t: ActionType) => void;
+  onNavigate?: (page: string, params?: Record<string, unknown>) => void;
 }
 
 function DecisionTableRow({ dec, onViewDetail, onAction, onNavigate }: RowProps) {
@@ -351,6 +302,7 @@ function DecisionTableRow({ dec, onViewDetail, onAction, onNavigate }: RowProps)
   const isCompleted = dec.status === 'completed';
 
   const deadlineBadgeClass = {
+    this_week:'', next_7_days:'',
     overdue:    'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
     today:      'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
     approaching:'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
@@ -363,6 +315,8 @@ function DecisionTableRow({ dec, onViewDetail, onAction, onNavigate }: RowProps)
     <tr className="transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/30">
       <td className="px-4 py-3 align-top">
         <div title={dec.title} className="line-clamp-2 break-words font-medium leading-5 text-gray-900 dark:text-white">{dec.title}</div>
+          {dec.lead && <p className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">مسئول اجرا‌: {dec.lead}</p>}
+          {dec.task && <button className="mt-1 text-xs font-medium text-teal-600 dark:text-teal-300" onClick={onViewDetail}>پیگیری تسک من</button>}
         {dec.requires_followup && (
           <span className="mt-1 inline-flex items-center gap-0.5 text-xs text-orange-500">
             <Flag className="h-3 w-3 flex-shrink-0" /> پیگیری
@@ -371,9 +325,9 @@ function DecisionTableRow({ dec, onViewDetail, onAction, onNavigate }: RowProps)
       </td>
       <td className="px-4 py-3">
         <div className="truncate text-xs text-gray-500 dark:text-gray-400" title={dec.minute_title}>{dec.minute_title}</div>
-        <div className="whitespace-nowrap text-xs text-gray-400 dark:text-gray-500">{formatJalaliDateForDisplay(dec.meeting_date_snapshot)}</div>
+        <div className="whitespace-nowrap text-xs text-gray-400 dark:text-gray-500">{dec.meeting_date_snapshot ? formatJalaliDateForDisplay(dec.meeting_date_snapshot) : '—'}</div>
       </td>
-      <td className="px-4 py-3"><DecisionPriorityBadge priority={dec.priority} /></td>
+      <td className="px-4 py-3">{dec.priority ? <DecisionPriorityBadge priority={dec.priority} /> : '—'}</td>
       <td className="px-4 py-3"><DecisionStatusBadge status={dec.status} /></td>
       <td className="px-4 py-3">
         <div className="flex items-center gap-2">
@@ -400,7 +354,8 @@ function DecisionTableRow({ dec, onViewDetail, onAction, onNavigate }: RowProps)
           <button title="جزئیات" onClick={onViewDetail} className="rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 dark:hover:bg-gray-700">
             <Eye className="h-4 w-4" />
           </button>
-          <button title="مشاهده جلسه" onClick={() => { setMinuteIdInUrl(dec.minute_id); onNavigate('minutes-detail'); }}
+          {onAction && onNavigate && dec.minute_id && <>
+          <button title="مشاهده جلسه" onClick={() => { setMinuteIdInUrl(dec.minute_id!); onNavigate('minutes-detail'); }}
             className="rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 dark:hover:bg-gray-700">
             <SquareArrowUpRight className="h-4 w-4" />
           </button>
@@ -422,6 +377,7 @@ function DecisionTableRow({ dec, onViewDetail, onAction, onNavigate }: RowProps)
               )}
             </>
           )}
+          </>}
         </div>
       </td>
     </tr>
@@ -440,9 +396,11 @@ function DecisionMobileCard({ dec, onViewDetail, onAction, onNavigate }: RowProp
         <div className="min-w-0 flex-1">
           <h3 className="break-words text-sm font-semibold leading-6 text-gray-900 dark:text-white">{dec.title}</h3>
           <p className="mt-0.5 truncate text-[11px] text-gray-500 dark:text-gray-400">{dec.minute_title}</p>
+          {dec.lead && <p className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">مسئول اجرا‌: {dec.lead}</p>}
+          {dec.task && <button className="mt-1 text-xs font-medium text-teal-600 dark:text-teal-300" onClick={onViewDetail}>پیگیری تسک من</button>}
         </div>
         <div className="flex flex-shrink-0 items-center gap-1.5">
-          <DecisionPriorityBadge priority={dec.priority} />
+          {dec.priority ? <DecisionPriorityBadge priority={dec.priority} /> : '—'}
           {dec.requires_followup && <Flag className="h-3.5 w-3.5 text-orange-500" />}
         </div>
       </div>
@@ -468,11 +426,12 @@ function DecisionMobileCard({ dec, onViewDetail, onAction, onNavigate }: RowProp
 
       <div className="grid grid-cols-2 gap-2 rounded-xl bg-gray-50 px-2.5 py-2 text-[10px] text-gray-500 dark:bg-gray-700/30 dark:text-gray-400">
         <span>مهلت: {dec.due_date ? formatJalaliDateForDisplay(dec.due_date) : '—'}</span>
-        <span>جلسه: {formatJalaliDateForDisplay(dec.meeting_date_snapshot)}</span>
+        <span>جلسه: {dec.meeting_date_snapshot ? formatJalaliDateForDisplay(dec.meeting_date_snapshot) : '—'}</span>
       </div>
 
       {/* Mobile parity with desktop actions: nothing important is hidden. */}
       <div className="mobile-scroll-actions border-t border-gray-100 pt-2 dark:border-gray-700">
+          {onAction && onNavigate && dec.minute_id && <>
         {!isCompleted && (
           <button onClick={() => onAction('update')} title="به‌روزرسانی مصوبه"
             className="inline-flex flex-shrink-0 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-medium text-white hover:bg-blue-700">
@@ -497,14 +456,17 @@ function DecisionMobileCard({ dec, onViewDetail, onAction, onNavigate }: RowProp
             <CheckCircle2 className="h-4 w-4" />
           </button>
         )}
+          </>}
         <button onClick={onViewDetail} title="جزئیات" aria-label="جزئیات"
           className="inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700">
           <Eye className="h-4 w-4" />
         </button>
-        <button onClick={() => { setMinuteIdInUrl(dec.minute_id); onNavigate('minutes-detail'); }} title="مشاهده صورت‌جلسه" aria-label="مشاهده صورت‌جلسه"
+          {onAction && onNavigate && dec.minute_id && <>
+        <button onClick={() => { setMinuteIdInUrl(dec.minute_id!); onNavigate('minutes-detail'); }} title="مشاهده صورت‌جلسه" aria-label="مشاهده صورت‌جلسه"
           className="inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700">
           <SquareArrowUpRight className="h-4 w-4" />
         </button>
+          </>}
       </div>
     </article>
   );
@@ -533,4 +495,138 @@ function TaskEditor({id,task,refresh}:{id:string;task:PersonalTask;refresh:()=>P
     <label className="block">گزارش کار من<textarea className="block w-full rounded-lg border bg-transparent p-2" maxLength={2000} value={note} onChange={e=>setNote(e.target.value)} /></label>
     <button type="button" className="rounded-xl bg-teal-700 px-4 py-2 text-white" onClick={()=>void save()}>{saving?'در حال ثبت…':'ثبت تسک من'}</button>
   </fieldset>;
+}
+
+type UnitInfo = {id:string; name:string; manager:boolean; position?:string|null};
+type RelatedDecision = {id: string; meeting?: string; priority?:string; meetingDate?:string|null; followup?:boolean; lead?:string; overall?:number; task?: PersonalTask; title: string; description: string | null; status: string; related?: string; unit?: string | null; due_date?: string | null};
+
+function DecisionStats({summary,updateFilters}:{
+  summary:MyDecisionsSummary; updateFilters:(patch:Partial<DecisionFilterState>)=>void;
+}) {
+  return (
+      <div className="mb-4 grid grid-cols-2 gap-2.5 sm:mb-6 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5">
+        <StatCard label="کل مصوبات" value={toPersianDigits(String(summary.total_count ?? 0))} icon={<ListChecks className="w-5 h-5" />} colorClass="text-blue-600 bg-blue-100 dark:bg-blue-900/30" onClick={() => updateFilters({ statusFilter: 'all' })} />
+        <StatCard label="در جریان" value={toPersianDigits(String(summary.active_count ?? 0))} icon={<TrendingUp className="w-5 h-5" />} colorClass="text-emerald-600 bg-emerald-100 dark:bg-emerald-900/30" onClick={() => updateFilters({ statusFilter: 'active', deadlineFilter: 'all', followupOnly: false, dueFrom: null, dueTo: null, search: '', priorityFilter: 'all' })} />
+        <StatCard label="تکمیل‌شده" value={toPersianDigits(String(summary.completed_count ?? 0))} icon={<CheckCircle2 className="w-5 h-5" />} colorClass="text-green-600 bg-green-100 dark:bg-green-900/30" onClick={() => updateFilters({ statusFilter: 'completed' })} />
+        <StatCard label="متوقف‌شده" value={toPersianDigits(String(summary.stopped_count ?? 0))} icon={<PauseCircle className="w-5 h-5" />} colorClass="text-gray-600 bg-gray-100 dark:bg-gray-700" onClick={() => updateFilters({ statusFilter: 'stopped' })} />
+        <StatCard label="دارای تأخیر" value={toPersianDigits(String(summary.overdue_count ?? 0))} icon={<AlertTriangle className="w-5 h-5" />} colorClass="text-red-600 bg-red-100 dark:bg-red-900/30" onClick={() => updateFilters({ deadlineFilter: 'overdue' })} />
+      </div>
+  );
+}
+
+function DecisionTable({children}:{children:React.ReactNode}) {
+  return (
+          <div className="hidden overflow-hidden rounded-2xl border border-gray-100 bg-white dark:border-gray-700 dark:bg-gray-800 lg:block">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1380px] table-fixed text-sm">
+                <colgroup>
+                  <col className="w-[400px]" />
+                  <col className="w-[170px]" />
+                  <col className="w-[110px]" />
+                  <col className="w-[130px]" />
+                  <col className="w-[150px]" />
+                  <col className="w-[110px]" />
+                  <col className="w-[120px]" />
+                  <col className="w-[190px]" />
+                </colgroup>
+                <thead className="border-b border-gray-100 bg-gray-50 dark:border-gray-700 dark:bg-gray-700/50">
+                  <tr>
+                    {['عنوان مصوبه','جلسه','اولویت','وضعیت','پیشرفت','مهلت','سررسید','اقدام'].map(h => (
+                      <th key={h} className="whitespace-nowrap px-4 py-3 text-right text-xs font-semibold text-gray-500 dark:text-gray-400">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50 dark:divide-gray-700/50">
+                  {children}
+                </tbody>
+              </table>
+            </div>
+          </div>
+  );
+}
+
+const relatedDefaults: DecisionFilterState = {...EMPTY_FILTERS,statusFilter:'all'};
+function RelatedList({items,scope,refresh}:{items:RelatedDecision[];scope:UnitInfo[];refresh:()=>Promise<void>}) {
+  const [filters,setFilters] = useState(relatedDefaults);
+  const [selected,setSelected] = useState<string|null>(null);
+  const rows = items.map(item => ({
+    ...item, minute_title:item.meeting || '—', meeting_date_snapshot:item.meetingDate || '',
+    status:item.status as MyDecisionRow['status'], priority:item.priority as MyDecisionRow['priority'] | undefined,
+    progress_percent:item.overall ?? 0, requires_followup:!!item.followup, due_date:item.due_date || null,
+    deadline:getDecisionDeadlineState(item.due_date,item.status as MyDecisionRow['status']),
+    active:item.status !== 'completed' && item.status !== 'stopped',
+  }));
+  const summary = {
+    total_count:rows.length, active_count:rows.filter(r=>r.active).length,
+    completed_count:rows.filter(r=>r.status==='completed').length,
+    stopped_count:rows.filter(r=>r.status==='stopped').length,
+    overdue_count:rows.filter(r=>r.deadline==='overdue').length,
+  };
+  const query = filters.search.trim().toLowerCase();
+  const visible = rows.filter(r=>{
+    const f = filters;
+    if (hasDateRangeValidationError(f)) return false;
+    if (query && ![r.title,r.description,r.meeting,r.unit,r.lead,r.related].join(' ').toLowerCase().includes(query)) return false;
+    if (f.statusFilter !== 'all' && (f.statusFilter==='active' ? !r.active : r.status!==f.statusFilter)) return false;
+    if (f.priorityFilter !== 'all' && r.priority!==f.priorityFilter) return false;
+    if (f.followupOnly && !r.requires_followup) return false;
+    if (f.dueFrom && (!r.due_date || r.due_date<f.dueFrom)) return false;
+    if (f.dueTo && (!r.due_date || r.due_date>f.dueTo)) return false;
+    if (f.deadlineFilter==='this_week' || f.deadlineFilter==='next_7_days') {
+      const days = getDecisionRemainingDays(r.due_date);
+      if (days===null || !r.due_date || r.status==='completed') return false;
+      if (f.deadlineFilter==='next_7_days') return days>=0 && days<=7;
+      const weekday = (new Date(r.due_date).getUTCDay()+1)%7;
+      return weekday-days>=0 && weekday-days<7;
+    }
+    return f.deadlineFilter==='all' || f.deadlineFilter===r.deadline;
+  });
+  const detail = visible.find(r=>r.id===selected);
+  const view = (id:string)=>setSelected(id);
+  return <>
+    <DecisionStats summary={summary} updateFilters={patch=>setFilters({...relatedDefaults,...patch})}/>
+    {!!scope.length && <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-gray-500 dark:text-gray-300">
+      <span>{scope.length===1 ? 'واحد سازمانی شما' : 'واحدهای سازمانی شما'}</span>
+      {scope.map(unit=>{
+        const position = unit.position?.trim().replace(/^رییس/,'رئیس') || (unit.manager ? 'مدیر واحد' : '');
+        return <div key={unit.id} className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-gray-100 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-800">
+          <strong className="text-gray-800 dark:text-gray-100">{unit.name.trim()}</strong>
+          {position && <span className="text-xs text-teal-700 dark:text-teal-300">{position}</span>}
+        </div>;
+      })}
+    </div>}
+    <DecisionFilters filters={filters} onChange={patch=>setFilters(f=>({...f,...patch}))}
+      onReset={()=>setFilters(relatedDefaults)} totalResultCount={visible.length}
+      hasFilters={Object.keys(relatedDefaults).some(k=>filters[k as keyof DecisionFilterState]!==relatedDefaults[k as keyof DecisionFilterState])}/>
+    {!visible.length ? <p className="rounded-2xl bg-white p-6 text-center text-sm text-gray-500 dark:bg-gray-800 dark:text-gray-300">
+      {items.length ? 'مصوبه‌ای با این فیلترها پیدا نشد.' : 'هنوز مصوبهٔ مرتبطی برای شما منتشر نشده است.'}
+    </p> : <>
+      <DecisionTable>{visible.map(dec=><DecisionTableRow key={dec.id} dec={dec} onViewDetail={()=>view(dec.id)}/>)}</DecisionTable>
+      <div className="space-y-2.5 lg:hidden">{visible.map(dec=><DecisionMobileCard key={dec.id} dec={dec} onViewDetail={()=>view(dec.id)}/>)}</div>
+    </>}
+    {detail && <RelatedDetails item={detail} refresh={refresh} close={()=>setSelected(null)}/>}
+  </>;
+}
+
+function RelatedDetails({item,refresh,close}:{item:RelatedDecision;refresh:()=>Promise<void>;close:()=>void}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(()=>{ dialog.current?.showModal(); },[]);
+  return <dialog ref={dialog} onClose={close} aria-labelledby="related-title" dir="rtl"
+    className="m-auto max-h-[85dvh] w-[min(92vw,38rem)] space-y-4 overflow-auto rounded-2xl bg-white p-5 text-sm text-gray-800 shadow-xl backdrop:bg-black/40 dark:bg-gray-800 dark:text-gray-100">
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-gray-500 dark:text-gray-300">{item.meeting}</span>
+      <button className="rounded-lg bg-gray-100 px-3 py-2 dark:bg-gray-700" onClick={close}>بستن</button>
+    </div>
+    <h3 id="related-title" className="break-words text-base font-bold">{item.title}</h3>
+    {item.description?.trim() && item.description.trim()!==item.title.trim() && <p className="whitespace-pre-wrap break-words leading-7">{item.description}</p>}
+            <div className="flex flex-wrap gap-4 text-sm">
+              <span>واحد مسئول اجرا‌: {item.unit || '—'}</span>
+              {item.lead && <span>مسئول اصلی‌: {item.lead}</span>}
+                  <span>پیشرفت کل مصوبه‌: {item.overall ?? 0}٪</span>
+                  {item.related && <span>واحدهای مرتبط / همکار‌: {item.related}</span>}
+                  <span>مهلت‌: {item.due_date ? formatJalaliDateForDisplay(item.due_date) : '—'}</span>
+              <DecisionStatusBadge status={item.status as MyDecisionRow['status']} />
+            </div>
+            {item.task && <TaskEditor key={item.task.version} id={item.id} task={item.task} refresh={refresh} />}
+  </dialog>;
 }
