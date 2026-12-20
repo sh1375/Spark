@@ -459,6 +459,7 @@ export function MinutesConfigPanel({ currentUserId }: MinutesConfigPanelProps) {
                   <button
                     onClick={() => saveConfig(key, val ? 'false' : 'true')}
                     disabled={savingKey === key}
+                    data-spark-switch={Boolean(val)}
                     className={`relative w-12 h-6 rounded-full transition-colors flex-shrink-0 ${val ? 'bg-blue-500' : 'bg-gray-300 dark:bg-gray-600'}`}
                   >
                     <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${val ? 'translate-x-6' : 'translate-x-0.5'}`} />

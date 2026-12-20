@@ -96,6 +96,7 @@ function TaskEditModal({ task, profiles, onClose, onSaved }: {
             <div className="flex flex-col gap-1">
               <label className="text-xs font-medium text-gray-500 dark:text-gray-400">بایگانی</label>
               <button type="button" onClick={() => setForm(p => ({ ...p, archived: !p.archived }))}
+                data-spark-switch={Boolean(form.archived)}
                 className={`w-10 h-5 rounded-full relative transition-colors ${form.archived ? 'bg-gray-500' : 'bg-gray-300 dark:bg-gray-600'}`}>
                 <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${form.archived ? 'translate-x-5' : 'translate-x-0.5'}`} />
               </button>

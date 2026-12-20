@@ -70,6 +70,7 @@ function MeetingEditModal({ meeting, onClose, onSaved }: {
         </select>
       ) : type === 'toggle' ? (
         <button type="button" onClick={() => setForm(p => ({ ...p, [key]: !p[key] }))}
+          data-spark-switch={Boolean(form[key])}
           className={`w-10 h-5 rounded-full relative transition-colors ${form[key] ? 'bg-blue-500' : 'bg-gray-300 dark:bg-gray-600'}`}>
           <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${form[key] ? 'translate-x-5' : 'translate-x-0.5'}`} />
         </button>
@@ -118,6 +119,7 @@ function MeetingEditModal({ meeting, onClose, onSaved }: {
             <div className="flex flex-col gap-1">
               <label className="text-xs font-medium text-gray-500 dark:text-gray-400">فقط اعضا</label>
               <button type="button" onClick={() => setForm(p => ({ ...p, members_only: !p.members_only }))}
+                data-spark-switch={Boolean(form.members_only)}
                 className={`w-10 h-5 rounded-full relative transition-colors ${form.members_only ? 'bg-blue-500' : 'bg-gray-300 dark:bg-gray-600'}`}>
                 <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${form.members_only ? 'translate-x-5' : 'translate-x-0.5'}`} />
               </button>

@@ -295,6 +295,7 @@ export function UserSettingsModal({
                       hide_offhours: !prefs.hide_offhours,
                     })
                   }
+                  data-spark-switch={Boolean(prefs.hide_offhours)}
                   className={`relative w-10 h-5 rounded-full transition-colors ${
                     prefs.hide_offhours
                       ? 'bg-teal-500'
@@ -493,6 +494,7 @@ export function UserSettingsModal({
                         item.key as BooleanPreferenceKey;
                       handle({ [key]: !val });
                     }}
+                    data-spark-switch={Boolean(val)}
                     className={`relative w-10 h-5 rounded-full transition-colors ${
                       val
                         ? 'bg-teal-500'

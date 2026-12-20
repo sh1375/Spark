@@ -74,6 +74,7 @@ export function CreateEditCalendarModal({ editingCalendar, form, onChange, onSav
                   <button
                     type="button"
                     onClick={() => onChange({ ...form, [key]: !val })}
+                    data-spark-switch={Boolean(val)}
                     className={`relative inline-flex w-11 h-6 rounded-full transition-colors ${val ? 'bg-teal-400' : 'bg-gray-300 dark:bg-gray-600'}`}
                   >
                     <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-all ${val ? 'right-1' : 'right-6'}`} />

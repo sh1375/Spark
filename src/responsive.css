@@ -290,3 +290,42 @@ details > summary {
   .app-responsive-content [data-calendar-toolbar] button,
   .app-responsive-content [data-calendar-date-button] { min-height: 0; }
 }
+
+/* Keep the touch target tall without stretching the painted switch track.
+ * Position the thumb from the same physical edge in both RTL and LTR. */
+@media (max-width: 640px) {
+  [data-spark-switch].relative {
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    width: 48px !important;
+    min-width: 48px;
+    height: 44px !important;
+    padding: 10px 0;
+    border: 0;
+    border-radius: 12px / 22px;
+    background-clip: content-box;
+  }
+
+  [data-spark-switch].relative > .absolute.rounded-full {
+    width: 18px !important;
+    height: 18px !important;
+    top: 13px;
+    left: 3px;
+    right: auto;
+    margin: 0;
+    translate: none;
+    transform: none !important;
+    transition: left 160ms ease;
+    pointer-events: none;
+  }
+
+  [data-spark-switch="true"].relative > .absolute.rounded-full {
+    left: 27px;
+  }
+}
+
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+  [data-spark-switch].relative > .absolute.rounded-full {
+    transition: none;
+  }
+}

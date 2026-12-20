@@ -6,6 +6,7 @@ import { inpMono } from './types';
 export function Toggle({ value, onChange, color = 'bg-blue-500' }: { value: boolean; onChange: (v: boolean) => void; color?: string }) {
   return (
     <button type="button" onClick={() => onChange(!value)}
+      data-spark-switch={Boolean(value)}
       className={`w-11 h-6 rounded-full relative transition-colors flex-shrink-0 ${value ? color : 'bg-gray-200 dark:bg-gray-600'}`}>
       <span className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow transition-transform ${value ? 'translate-x-6' : 'translate-x-1'}`} />
     </button>

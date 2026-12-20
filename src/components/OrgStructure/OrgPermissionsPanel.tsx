@@ -381,6 +381,7 @@ function OrgPermissionsPanel({
                               </div>
                               <div
                                 onClick={() => togglePerm(item.key)}
+                                data-spark-switch={Boolean(perms[item.key])}
                                 className={`relative w-9 h-5 rounded-full transition-colors cursor-pointer flex-shrink-0 ${!perms[item.key] ? 'bg-gray-300 dark:bg-gray-600' : ''}`}
                                 style={perms[item.key] ? { backgroundColor: group.color } : {}}
                               >

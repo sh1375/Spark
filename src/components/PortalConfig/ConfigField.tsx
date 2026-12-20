@@ -60,6 +60,7 @@ export function ConfigField({ entry, onSave }: { entry: ConfigEntry; onSave: (id
         <div className="flex items-center gap-2">
           <button onClick={() => { const n = val === 'true' ? 'false' : 'true'; change(n); onSave(entry.id, n); }}
             type="button" role="switch" aria-checked={val === 'true'} aria-label={`${label}: ${val === 'true' ? 'فعال' : 'غیرفعال'}`}
+            data-spark-switch={Boolean(val === 'true')}
             className={`relative h-5 w-10 flex-shrink-0 rounded-full transition-colors ${val === 'true' ? 'bg-violet-600 dark:bg-violet-500' : 'bg-slate-300 dark:bg-slate-700'}`}>
             <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${val === 'true' ? 'translate-x-5' : 'translate-x-0'}`} />
           </button>

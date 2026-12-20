@@ -449,6 +449,8 @@ function ToggleRow({ label, value, onChange, disabled = false }: { label: string
         type="button"
         disabled={disabled}
         onClick={() => onChange(!value)}
+        data-spark-switch={Boolean(value)}
+        role="switch" aria-label={label} aria-checked={value}
         className={`relative w-12 h-6 rounded-full transition-colors flex-shrink-0 ${value ? 'bg-blue-500' : 'bg-gray-300 dark:bg-gray-600'} ${disabled ? 'cursor-not-allowed' : ''}`}
       >
         <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-all ${value ? 'left-7' : 'left-1'}`} />

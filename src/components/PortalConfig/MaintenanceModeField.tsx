@@ -103,6 +103,7 @@ export function MaintenanceModeField({ entry }: { entry: ConfigEntry }) {
           aria-label={`${label}: ${enabled ? 'فعال' : 'غیرفعال'}`}
           onClick={() => void toggle()}
           disabled={saving}
+          data-spark-switch={Boolean(enabled)}
           className={`relative h-5 w-10 flex-shrink-0 rounded-full transition-colors disabled:cursor-wait disabled:opacity-60 ${enabled ? 'bg-violet-600 dark:bg-violet-500' : 'bg-slate-300 dark:bg-slate-700'}`}
         >
           <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${enabled ? 'translate-x-5' : 'translate-x-0'}`} />

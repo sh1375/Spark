@@ -172,6 +172,7 @@ export function BaleConnectSection() {
               aria-pressed={authCodesEnabled}
               aria-label="دریافت کدهای ورود در بله"
               title={authCodesEnabled ? 'غیرفعال‌کردن دریافت کد در بله' : 'فعال‌کردن دریافت کد در بله'}
+              data-spark-switch={Boolean(authCodesEnabled)}
               className={`relative h-7 w-12 flex-shrink-0 rounded-full transition-colors ${authCodesEnabled ? 'bg-teal-500' : 'bg-gray-300 dark:bg-gray-600'} ${authCodesSaving ? 'opacity-50' : ''}`}
             >
               <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${authCodesEnabled ? 'right-6' : 'right-1'}`} />

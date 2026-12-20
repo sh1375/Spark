@@ -166,6 +166,7 @@ export function AccessPanel({ group, onBack }: { group: UserGroup; onBack: () =>
                       onClick={() => isMain ? toggleModule(key) : toggle(key)}
                       aria-pressed={Boolean(perms[key])}
                       aria-label={`${perms[key] ? 'غیرفعال کردن' : 'فعال کردن'} ${label}`}
+                      data-spark-switch={Boolean(perms[key])}
                       className={`w-10 h-5 rounded-full relative transition-colors flex-shrink-0 ${perms[key] ? 'bg-teal-500' : 'bg-gray-200 dark:bg-gray-600'}`}>
                       <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${perms[key] ? 'translate-x-5' : 'translate-x-0.5'}`} />
                     </button>

@@ -40,6 +40,7 @@ export function BrowserNotificationControl({ userId }: { userId: string | null }
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2"><BellRing className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400" /><span className="text-sm text-gray-700 dark:text-gray-300">اعلان مرورگر و صدا</span></div>
         <button type="button" role="switch" aria-label="اعلان مرورگر و صدا" aria-checked={enabled} disabled={busy || !userId}
+          data-spark-switch={Boolean(enabled)}
           className={`relative h-5 w-10 shrink-0 rounded-full transition-colors disabled:opacity-50 ${enabled ? 'bg-teal-500' : 'bg-gray-300 dark:bg-gray-600'}`}
           onClick={() => { if (enabled) { setBusy(true); void disableBrowserNotifications().finally(() => { setBusy(false); setState(getBrowserPushState()); setDeviceEnabled(isBrowserNotificationPreferenceEnabled(userId)); }); } else void activate(); }}>
           <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${enabled ? 'right-0.5' : 'left-0.5'}`} />

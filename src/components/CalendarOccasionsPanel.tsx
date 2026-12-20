@@ -26,6 +26,7 @@ const sel = 'appearance-none ' + inp;
 function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
   return (
     <button type="button" onClick={() => onChange(!value)}
+      data-spark-switch={Boolean(value)}
       className={`w-9 h-[18px] rounded-full relative transition-colors flex-shrink-0 ${value ? 'bg-blue-500' : 'bg-gray-200 dark:bg-gray-600'}`}>
       <span className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow transition-transform ${value ? 'translate-x-4' : 'translate-x-0.5'}`} />
     </button>

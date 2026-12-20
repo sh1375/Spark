@@ -211,6 +211,7 @@ function GeneralSection({ channel, isAdmin, onUpdated }: {
           </div>
           <button
             onClick={() => setIsPrivate(v => !v)}
+            data-spark-switch={Boolean(isPrivate)}
             className={`w-10 h-5.5 rounded-full transition-colors relative flex-shrink-0 ${isPrivate ? 'bg-gray-400' : 'bg-teal-500'}`}
             style={{ width: 40, height: 22 }}
           >
@@ -232,6 +233,7 @@ function GeneralSection({ channel, isAdmin, onUpdated }: {
           </div>
           <button
             onClick={() => setIsLocked((v: boolean) => !v)}
+            data-spark-switch={Boolean(isLocked)}
             className={`relative flex-shrink-0 rounded-full transition-colors ${isLocked ? 'bg-red-500' : 'bg-gray-300 dark:bg-gray-600'}`}
             style={{ width: 40, height: 22 }}
           >

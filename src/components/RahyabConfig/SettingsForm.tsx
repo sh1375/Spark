@@ -61,6 +61,7 @@ export function SettingsForm(props: {
         {/* Active toggle */}
         <div className="flex items-center gap-3 pt-1">
           <button type="button" onClick={() => set('is_active', !form.is_active)}
+            data-spark-switch={Boolean(form.is_active)}
             className={`w-11 h-6 rounded-full relative transition-colors flex-shrink-0 ${form.is_active ? 'bg-teal-500' : 'bg-gray-200 dark:bg-gray-600'}`}>
             <span className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow transition-transform ${form.is_active ? 'translate-x-6' : 'translate-x-1'}`} />
           </button>

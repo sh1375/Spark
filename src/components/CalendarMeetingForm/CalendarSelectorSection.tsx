@@ -47,6 +47,7 @@ export function CalendarSelectorSection(props: {
           <button
             type="button"
             onClick={() => setMembersOnly(v => !v)}
+            data-spark-switch={Boolean(membersOnly)}
             className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 ${membersOnly ? 'bg-teal-500' : 'bg-gray-300 dark:bg-gray-600'}`}
           >
             <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${membersOnly ? 'translate-x-5' : 'translate-x-0.5'}`} />

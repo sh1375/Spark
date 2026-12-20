@@ -180,6 +180,7 @@ export function PortalConfigPage({ currentUserId }: Props) {
                             await loadConfigs();
                           }
                         }}
+                        data-spark-switch={Boolean(isCollapsed)}
                         className={`relative w-12 h-6 rounded-full transition-colors flex-shrink-0 ${isCollapsed ? 'bg-blue-500' : 'bg-gray-300 dark:bg-gray-600'}`}
                       >
                         <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-all ${isCollapsed ? 'left-7' : 'left-1'}`} />
@@ -222,6 +223,7 @@ export function PortalConfigPage({ currentUserId }: Props) {
                           await loadConfigs();
                         }
                       }}
+                      data-spark-switch={Boolean(isEnabled)}
                       className={`relative w-12 h-6 rounded-full transition-colors ${isEnabled ? 'bg-teal-500' : 'bg-gray-300 dark:bg-gray-600'}`}
                     >
                       <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-all ${isEnabled ? 'left-7' : 'left-1'}`} />

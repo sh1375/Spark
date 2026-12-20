@@ -223,6 +223,7 @@ function PhoneAuthCard() {
               role="switch"
               onClick={() => { void requestToggle(!loginOn); }}
               disabled={toggling || !canManageSecurity}
+              data-spark-switch={Boolean(loginOn)}
               className={`w-11 h-6 rounded-full relative transition-colors flex-shrink-0 disabled:opacity-50 ${loginOn ? 'bg-teal-500' : 'bg-gray-300 dark:bg-gray-600'}`}
             >
               <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${loginOn ? 'translate-x-5' : 'translate-x-0.5'}`} />
@@ -244,6 +245,7 @@ function PhoneAuthCard() {
               role="switch"
               onClick={() => { void requestToggle(undefined, !recoveryOn); }}
               disabled={toggling || !canManageSecurity}
+              data-spark-switch={Boolean(recoveryOn)}
               className={`w-11 h-6 rounded-full relative transition-colors flex-shrink-0 disabled:opacity-50 ${recoveryOn ? 'bg-teal-500' : 'bg-gray-300 dark:bg-gray-600'}`}
             >
               <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${recoveryOn ? 'translate-x-5' : 'translate-x-0.5'}`} />

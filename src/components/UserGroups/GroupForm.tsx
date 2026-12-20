@@ -65,6 +65,7 @@ export function GroupForm({ group, onBack, onDone }: {
         <div className="flex items-center justify-between py-2 px-3 rounded-xl bg-gray-50 dark:bg-gray-700">
           <span className="text-sm font-medium text-gray-700 dark:text-gray-300">گروه عمومی (قابل دیدن توسط همه)</span>
           <button type="button" onClick={() => setForm(f => ({ ...f, is_public: !f.is_public }))}
+            data-spark-switch={Boolean(form.is_public)}
             className={`w-10 h-5 rounded-full relative transition-colors ${form.is_public ? 'bg-blue-500' : 'bg-gray-300 dark:bg-gray-600'}`}>
             <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${form.is_public ? 'translate-x-5' : 'translate-x-0.5'}`} />
           </button>
