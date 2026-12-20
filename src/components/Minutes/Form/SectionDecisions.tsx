@@ -505,7 +505,7 @@ function RelatedUnits({ units, selected, disabled, onChange }: {
     <div className="flex flex-wrap gap-2">{selected.map(id => {
       const name = units.find(u => u.id === id)?.name ?? 'واحد خارج از فهرست';
       return <button key={id} type="button" className="rounded-full bg-blue-50 px-3 py-1 text-blue-800 dark:bg-blue-950 dark:text-blue-200"
-        aria-label={'حذف ' + name} onClick={() => onChange(selected.filter(v => v !== id))}>{name} ×</button>;
+        aria-label={'حذف ' + name} onClick={() => onChange(selected.filter(v => v !== id))}>{name} · <bdi>{id.slice(0,8)}</bdi> ×</button>;
     })}</div>
     <input type="search" aria-label="جستجوی واحد مرتبط" placeholder="نام واحد را جستجو کنید" value={query}
       className="w-full rounded-xl border p-2 dark:bg-gray-800" onChange={e => setQuery(e.target.value)}
@@ -513,7 +513,7 @@ function RelatedUnits({ units, selected, disabled, onChange }: {
     {term && <div className="max-h-44 overflow-y-auto rounded-xl border">
       {!hits.length && <p className="p-2">واحد دیگری یافت نشد</p>}
       {hits.map(u => <button key={u.id} type="button" className="block w-full p-2 text-right hover:bg-blue-500/10"
-        onClick={() => { onChange([...selected, u.id]); setQuery(''); }}>＋ {u.name}</button>)}
+        onClick={() => { onChange([...selected, u.id]); setQuery(''); }}>＋ {u.name} · <bdi>{u.id.slice(0,8)}</bdi></button>)}
     </div>}
   </fieldset>;
 }

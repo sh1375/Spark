@@ -1,5 +1,5 @@
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Eye, TrendingUp, CircleCheck as CheckCircle2, TriangleAlert as AlertTriangle, Flag, ChevronRight, ChevronLeft, MessageSquare, SquareArrowUpRight, ListChecks, CirclePause as PauseCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
@@ -40,12 +40,26 @@ interface MyDecisionsSummary {
 
 export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
   const [showRelated, setShowRelated] = useState(false);
-  const [sharedError, setSharedError] = useState(false);
-  const [shared, setShared] = useState<{id: string; title: string; description: string | null; status: string; related?: string; unit?: string | null; due_date?: string | null}[] | null>(null);
+  const [sharedError, setSharedError] = useState('');
+  const [scope, setScope] = useState<{id:string; name:string; manager:boolean}[]>([]);
+  const request = useRef(0);
+  const [shared, setShared] = useState<{id: string; meeting?: string; title: string; description: string | null; status: string; related?: string; unit?: string | null; due_date?: string | null}[] | null>(null);
   const fetchShared = useCallback(async () => {
-    const { data: items, error } = await supabase.rpc('my_unit_decisions_v1');
-    setSharedError(!!error);
-    setShared(error ? null : items ?? []);
+    const current = ++request.current;
+    const { data, error } = await supabase.rpc('my_unit_decisions_v2');
+    if (current !== request.current) return;
+    if (error || data?.state !== 'ok' || !Array.isArray(data.items) || !Array.isArray(data.units)) {
+      setShared(null);
+      setScope([]);
+      setSharedError(error?.code === 'PGRST202' ? 'نسخه پایگاه داده به‌روز نیست. فایل ۰۶ مصوبات مرتبط را اجرا کنید.'
+        : data?.state === 'session' ? 'نشست ورود کامل نیست. دوباره وارد شوید.'
+        : data?.state === 'profile' ? 'پروفایل فعال برای این حساب پیدا نشد.'
+        : 'دریافت مصوبات مرتبط ناموفق بود.');
+      return;
+    }
+    setSharedError('');
+    setScope(data.units);
+    setShared(data.items);
   }, []);
   useEffect(() => { void fetchShared(); }, [fetchShared]);
   const liveRefreshRef = useLiveData(LIVE_DATA.minutes, async () => { await Promise.all([fetchData(offset), fetchSummary(), fetchShared()]); });
@@ -177,9 +191,14 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
           onClick={() => { setShowRelated(related); if (related) void fetchShared(); }}>{related ? 'مصوبات مرتبط (فقط مشاهده)' : 'مصوبات من'}</button>)}
       </div>
       {showRelated ? <section className="space-y-3">
-        {sharedError ? <button onClick={() => void fetchShared()}>دریافت اطلاعات ناموفق بود، تلاش مجدد</button>
-          : !shared ? 'در حال دریافت…' : !shared.length ? 'مصوبه‌ای برای واحدهای شما پیدا نشد. مصوبه فقط بعد از انتشار صورت‌جلسه برای اعضای واحد انتخاب‌شده نمایش داده می‌شود.' : shared.map(item => (
+        {!!scope.length && <div className="space-y-1 rounded-xl border p-3 text-sm">
+          <strong>واحدهای شناسایی‌شده برای شما</strong>
+          {scope.map(unit => <p key={unit.id}>{unit.name} · {unit.manager ? 'مدیر' : 'عضو مستقیم'} · <bdi>{unit.id.slice(0,8)}</bdi></p>)}
+        </div>}
+        {sharedError ? <button onClick={() => void fetchShared()}>{sharedError} تلاش مجدد</button>
+          : !shared ? 'در حال دریافت…' : !scope.length ? 'عضویت مستقیم فعال یا مدیریت واحد برای این حساب پیدا نشد. تخصیص سمت و تاریخ اعتبار آن را در ساختار سازمانی بررسی کنید.' : !shared.length ? 'برای شناسه‌های بالا مصوبهٔ منتشرشده‌ای ثبت نشده است.' : shared.map(item => (
           <article key={item.id} className="space-y-2 rounded-xl border p-4">
+            {item.meeting && <p className="text-xs text-gray-500">{item.meeting}</p>}
             <strong>{item.title}</strong>
             <p className="whitespace-pre-wrap">{item.description}</p>
             <div className="flex flex-wrap gap-4 text-sm">

@@ -214,6 +214,10 @@ export type Database = Omit<BaseDatabase, 'public'> & {
         Args: { p_minute_id: string };
         Returns: unknown;
       };
+      my_unit_decisions_v2: {
+        Args: Record<PropertyKey, never>;
+        Returns: { state: string; units?: {id:string; name:string; manager:boolean}[]; items?: { id: string; meeting?: string; title: string; description: string | null; status: string; related?: string; unit: string | null; due_date: string | null }[] };
+      };
       my_unit_decisions_v1: {
         Args: Record<PropertyKey, never>;
         Returns: { id: string; title: string; description: string | null; status: string; related?: string; unit: string | null; due_date: string | null }[];
