@@ -272,9 +272,11 @@ interface JwtClaims {
   exp: number;
 }
 
+class SessionClaimError extends Error {}
+
 function decodeJwt(token: string): JwtClaims {
   const parts = token.split(".");
-  if (parts.length !== 3) throw new Error("JWT_INVALID");
+  if (parts.length !== 3) throw new SessionClaimError("format");
   const encodedPayload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
   const paddedPayload = encodedPayload.padEnd(
     encodedPayload.length + ((4 - (encodedPayload.length % 4)) % 4),
@@ -289,18 +291,21 @@ function decodeJwt(token: string): JwtClaims {
   const amr = payload.amr;
   const exp = payload.exp;
 
-  if (typeof sub !== "string" || !isValidUuid(sub)) throw new Error("JWT_INVALID");
-  if (typeof sessionId !== "string" || !isValidUuid(sessionId)) throw new Error("JWT_INVALID");
-  if (typeof role !== "string" || role !== "authenticated") throw new Error("JWT_INVALID");
-  if (typeof aal !== "string" || aal !== "aal1") throw new Error("JWT_INVALID");
-  if (!Array.isArray(amr)) throw new Error("JWT_INVALID");
+  if (typeof sub !== "string" || !isValidUuid(sub)) throw new SessionClaimError("subject");
+  if (typeof sessionId !== "string" || !isValidUuid(sessionId)) throw new SessionClaimError("id");
+  if (typeof role !== "string" || role !== "authenticated") throw new SessionClaimError("role");
+  if (typeof aal !== "string" || aal !== "aal1") throw new SessionClaimError("level");
+  if (!Array.isArray(amr)) throw new SessionClaimError("methods");
 
   const hasMagiclink = amr.some((m: { method?: string }) => m?.method === "magiclink");
   const hasPassword = amr.some((m: { method?: string }) => m?.method === "password");
-  if (!hasMagiclink) throw new Error("JWT_INVALID");
-  if (hasPassword) throw new Error("JWT_INVALID");
+  // This token comes only from the server's own verified magic-link exchange.
+  // Some Auth versions report a single otp AMR for the hash exchange.
+  const hasOtp = amr.length === 1 && amr[0]?.method === "otp";
+  if (!hasMagiclink && !hasOtp) throw new SessionClaimError("method");
+  if (hasPassword) throw new SessionClaimError("password");
 
-  if (typeof exp !== "number" || exp <= Math.floor(Date.now() / 1000)) throw new Error("JWT_INVALID");
+  if (typeof exp !== "number" || exp <= Math.floor(Date.now() / 1000)) throw new SessionClaimError("expiry");
 
   return { sub, sessionId, role, aal, amr, exp };
 }
@@ -634,10 +639,11 @@ Deno.serve(async (req: Request) => {
   let jwtClaims: JwtClaims;
   try {
     jwtClaims = decodeJwt(session.accessToken);
-  } catch {
+  } catch (error) {
     await cleanupCreatedSession(admin, session.accessToken, challengeIdRaw, claimId);
-    console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable claims");
-    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session_claims" }, 503, allowedOrigin);
+    const reason = error instanceof SessionClaimError ? error.message : "format";
+    console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable claims", reason);
+    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session_claims", reason }, 503, allowedOrigin);
   }
 
   if (jwtClaims.sub !== claim.userId) {

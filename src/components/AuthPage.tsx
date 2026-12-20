@@ -419,7 +419,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !isNonEmptyString(result?.access_token) || !isNonEmptyString(result?.refresh_token)) {
-        const message = phoneVerificationError(response.status, result?.error, result?.stage);
+        const message = phoneVerificationError(response.status, result?.error, result?.stage, result?.reason);
         setPhoneOtpError(message);
         toast.error(message);
         return;
@@ -1017,7 +1017,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
   );
 }
 
-function phoneVerificationError(status: number, code?: string, stage?: string): string {
+function phoneVerificationError(status: number, code?: string, stage?: string, reason?: string): string {
   if (status === 401 && code === 'INVALID_OR_EXPIRED_OTP') return 'کد اشتباه یا منقضی شده است';
   if (status === 429) return 'تعداد تلاش‌ها بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.';
   if (status === 409) return 'بررسی کد قبلی هنوز تمام نشده است. چند ثانیه صبر کنید.';
@@ -1027,7 +1027,12 @@ function phoneVerificationError(status: number, code?: string, stage?: string): 
   if (stage === 'session_link') return 'سرویس ورود مجوز موقت نشست را صادر نکرد (S1-1).';
   if (stage === 'session_exchange') return 'تبدیل مجوز موقت به نشست ناموفق بود (S1-2).';
   if (stage === 'session_identity') return 'حساب نشست با حساب درخواست ورود مطابقت ندارد (S1-3).';
-  if (stage === 'session_claims') return 'مشخصات امنیتی نشست پذیرفته نشد (S1-4).';
+  if (stage === 'session_claims') {
+    const reasons = ['format', 'subject', 'id', 'role', 'level', 'methods', 'method', 'password', 'expiry'];
+    const index = reasons.indexOf(reason ?? '');
+    const ref = index < 0 ? 'S1-4' : 'S1-4-' + (index + 1);
+    return 'مشخصات امنیتی نشست پذیرفته نشد (' + '\u2066' + ref + '\u2069' + ').';
+  }
   if (stage === 'session_subject') return 'شناسه کاربر در نشست مطابقت ندارد (S1-5).';
   if (stage === 'session_validation') return 'سرویس احراز هویت نشست را تأیید نکرد (S1-6).';
   if (stage === 'session') return 'ایجاد نشست ورود ناموفق بود. خطای S1 را به پشتیبانی اعلام کنید.';
