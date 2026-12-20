@@ -39,11 +39,13 @@ interface MyDecisionsSummary {
 }
 
 export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
-  const [shared, setShared] = useState<{id: string; title: string; description: string | null; status: string}[]>([]);
+  const [showRelated, setShowRelated] = useState(false);
+  const [sharedError, setSharedError] = useState(false);
+  const [shared, setShared] = useState<{id: string; title: string; description: string | null; status: string; unit?: string | null; due_date?: string | null}[] | null>(null);
   const fetchShared = useCallback(async () => {
     const { data: items, error } = await supabase.rpc('my_unit_decisions_v1');
-    setShared(error ? [] : items ?? []);
-    if (error && error.code !== 'PGRST202') toast.error('خواندن مصوبات مرتبط با واحد ناموفق بود');
+    setSharedError(!!error);
+    setShared(error ? null : items ?? []);
   }, []);
   useEffect(() => { void fetchShared(); }, [fetchShared]);
   const liveRefreshRef = useLiveData(LIVE_DATA.minutes, async () => { await Promise.all([fetchData(offset), fetchSummary(), fetchShared()]); });
@@ -157,8 +159,8 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
   return (
     <div className="mx-auto max-w-7xl p-0 sm:p-6" dir="rtl">
       <PageHeader
-        title="مصوبات من"
-        description="فهرست مصوباتی که شما مسئول اصلی آن‌ها هستید"
+        title={showRelated ? 'مصوبات مرتبط' : 'مصوبات من'}
+        description={showRelated ? 'فقط مشاهده پس از انتشار، خارج از آمار عملکرد شما' : 'فهرست مصوباتی که شما مسئول اصلی آن‌ها هستید'}
         actions={
           <div className="mobile-scroll-actions max-w-full sm:overflow-visible">
             <MinutesBackButton
@@ -169,17 +171,24 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
         }
       />
 
-      {shared.length > 0 && (
-        <details className="mb-4 rounded-xl border p-4">
-          <summary className="cursor-pointer">مصوبات مرتبط با واحد من (فقط مشاهده) — {toPersianDigits(String(shared.length))}</summary>
-          {shared.map(item => (
-            <article key={item.id} className="mt-3 border-t pt-3">
-              <strong>{item.title}</strong>
-              <p className="whitespace-pre-wrap">{item.description}</p>
-            </article>
-          ))}
-        </details>
-      )}
+      <div className="mb-4 flex gap-2">
+        {[false, true].map(related => <button key={String(related)} type="button" aria-pressed={related === showRelated}
+          className="rounded-xl border px-4 py-2 text-sm aria-pressed:bg-blue-600 aria-pressed:text-white"
+          onClick={() => setShowRelated(related)}>{related ? 'مصوبات مرتبط (فقط مشاهده)' : 'مصوبات من'}</button>)}
+      </div>
+      {showRelated ? <section className="space-y-3">
+        {sharedError ? <button onClick={() => void fetchShared()}>دریافت اطلاعات ناموفق بود، تلاش مجدد</button>
+          : !shared ? 'در حال دریافت…' : !shared.length ? 'مصوبه مرتبط منتشرشده‌ای وجود ندارد' : shared.map(item => (
+          <article key={item.id} className="space-y-2 rounded-xl border p-4">
+            <strong>{item.title}</strong>
+            <p className="whitespace-pre-wrap">{item.description}</p>
+            <div className="flex flex-wrap gap-4 text-sm">
+              <span>واحد مسئول اجرا‌: {item.unit || '—'}</span>
+              <span>مهلت‌: {item.due_date ? formatJalaliDateForDisplay(item.due_date) : '—'}</span>
+              <DecisionStatusBadge status={item.status as MyDecisionRow['status']} />
+            </div>
+          </article>))}
+      </section> : <>
 
       {/* Stats */}
       <div className="mb-4 grid grid-cols-2 gap-2.5 sm:mb-6 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5">
@@ -300,6 +309,7 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
           onClose={() => setDetailDecision(null)}
         />
       )}
+      </>}
     </div>
   );
 }

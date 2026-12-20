@@ -105,6 +105,20 @@ export async function handleSendSms(req: Request): Promise<Response> {
     const body = await req.json();
     let mode: string = body.mode || "send";
     if (schedulerCaller && mode !== 'recurring_delivery') return json({ ok: false, errorCode: 'SCHEDULER_MODE_ONLY' }, 403);
+    if (mode === "retry_meeting_sms") {
+      if (caller.userId === "service" || typeof body.logId !== "string" || typeof body.meetingId !== "string") return deniedResponse();
+      const { data: retry, error } = await supabase.rpc("resolve_failed_meeting_sms_v1", {
+        p_owner: caller.userId, p_meeting_id: body.meetingId, p_log: body.logId,
+      });
+      if (error || !retry) return json({ ok: false, errorCode: "NOT_RETRYABLE" }, 409);
+      // The server derives the recipient and a stable dispatch key from the failed log.
+      const ctx = { supabase, body: retry, caller, json, sendRequest };
+      const response = retry.mode === "dispatch"
+        ? await handleDispatchMode(ctx)
+        : await handleExternalMode({ ...ctx, isAuthOtp: false });
+      const result = await response.json();
+      return json({ ok: response.ok && (result.status === "sent" || result.sent > 0 || !!result.deferredUntil) });
+    }
     if (mode === 'recurring_delivery') {
       if (schedulerCaller) {
         const prepared = await supabase.rpc('prepare_meeting_notification_jobs');

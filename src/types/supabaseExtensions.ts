@@ -173,6 +173,9 @@ export type Database = Omit<BaseDatabase, 'public'> & {
         Args: { p_ids: string[]; p_patch: Json; p_notify: boolean };
         Returns: { id: string; series_id: string | null; request_date: string; start_time: string; end_time: string; duration: string; timing_changed: boolean }[];
       };
+      has_management_dashboard_access_v2: { Args: Record<PropertyKey, never>; Returns: boolean };
+      meeting_sms_receipts_v1: { Args: { p_meeting_id: string }; Returns: MeetingSmsReceipt[] };
+      retry_meeting_sms_v1: { Args: { p_meeting_id: string; p_job: string; p_attempt: number }; Returns: boolean };
       retry_calendar_schedule_sms_v1: { Args: { p_meeting_id: string }; Returns: number };
       pick_meeting_agenda_decisions_v2: {
         Args: {
@@ -212,7 +215,7 @@ export type Database = Omit<BaseDatabase, 'public'> & {
       };
       my_unit_decisions_v1: {
         Args: Record<PropertyKey, never>;
-        Returns: { id: string; title: string; description: string | null; status: string }[];
+        Returns: { id: string; title: string; description: string | null; status: string; unit: string | null; due_date: string | null }[];
       };
       admin_correct_minutes: {
         Args: {
@@ -381,4 +384,10 @@ export type Database = Omit<BaseDatabase, 'public'> & {
       };
     };
   };
+};
+
+export type SmsAttempt = { state: string; at?: string | null; reason?: string | null; attempt: number };
+export type MeetingSmsReceipt = SmsAttempt & {
+  id: string; recipient: string; suffix?: string; kind: string; subject?: string;
+  scheduled?: string; delivery?: string; retryable: boolean; past?: SmsAttempt[] | null;
 };

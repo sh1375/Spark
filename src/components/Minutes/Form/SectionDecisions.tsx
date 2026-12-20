@@ -176,16 +176,8 @@ export function SectionDecisions({
         </select>
       </div>
 
-      <label className="block text-sm font-medium">
-        واحدهای مرتبط (فقط مشاهده پس از انتشار)
-        <select multiple className="mt-1 w-full rounded-xl border p-2 dark:bg-gray-700"
-          disabled={orgUnitsDisabled} value={item.relatedUnitIds ?? []}
-          onChange={event => update(item.id, 'relatedUnitIds',
-            Array.from(event.currentTarget.selectedOptions, option => option.value))}>
-          {orgUnits.map(unit => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
-        </select>
-        <span className="text-xs text-gray-500">برای انتخاب چند واحد در ویندوز Ctrl را نگه دارید</span>
-      </label>
+        <RelatedUnits key={item.id} units={orgUnits} selected={item.relatedUnitIds ?? []}
+          disabled={orgUnitsDisabled} onChange={ids => update(item.id, 'relatedUnitIds', ids)} />
 
       {item.responsiblePartyType === 'internal' && (
         <div>
@@ -499,4 +491,29 @@ export function SectionDecisions({
       })}
     </div>
   );
+}
+
+function RelatedUnits({ units, selected, disabled, onChange }: {
+  units: OrgUnitOption[]; selected: string[]; disabled: boolean; onChange: (ids: string[]) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const normalize = (s: string) => s.trim().replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c]+/g, ' ').toLowerCase();
+  const term = normalize(query);
+  const hits = term ? units.filter(u => !selected.includes(u.id) && normalize(u.name).includes(term)) : [];
+  return <fieldset disabled={disabled} className="space-y-2 text-sm">
+    <legend>واحدهای مرتبط (فقط مشاهده پس از انتشار)</legend>
+    <div className="flex flex-wrap gap-2">{selected.map(id => {
+      const name = units.find(u => u.id === id)?.name ?? 'واحد خارج از فهرست';
+      return <button key={id} type="button" className="rounded-full bg-blue-50 px-3 py-1 text-blue-800 dark:bg-blue-950 dark:text-blue-200"
+        aria-label={'حذف ' + name} onClick={() => onChange(selected.filter(v => v !== id))}>{name} ×</button>;
+    })}</div>
+    <input type="search" aria-label="جستجوی واحد مرتبط" placeholder="نام واحد را جستجو کنید" value={query}
+      className="w-full rounded-xl border p-2 dark:bg-gray-800" onChange={e => setQuery(e.target.value)}
+      onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }} />
+    {term && <div className="max-h-44 overflow-y-auto rounded-xl border">
+      {!hits.length && <p className="p-2">واحد دیگری یافت نشد</p>}
+      {hits.map(u => <button key={u.id} type="button" className="block w-full p-2 text-right hover:bg-blue-500/10"
+        onClick={() => { onChange([...selected, u.id]); setQuery(''); }}>＋ {u.name}</button>)}
+    </div>}
+  </fieldset>;
 }

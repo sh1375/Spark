@@ -1,3 +1,4 @@
+import type { MeetingSmsReceipt, SmsAttempt } from '../../types/supabaseExtensions';
 import { useHistoryOverlay } from '../../app/navigation/navigationGuards';
 import { dispatchRecurringMeetingDelivery } from '../../features/meetings/services/dispatchRecurringMeetingDelivery';
 import { useLiveRevision, LIVE_DATA } from '../../shared/realtime/useLiveData';
@@ -50,25 +51,7 @@ export function MeetingDetailModal({
   useHistoryOverlay(true, onClose);
   const isOwner = m.user_id === currentUserId;
   const isManager = m.meeting_manager === currentUserId;
-  const [retryingTimingSms, setRetryingTimingSms] = useState(false);
-  const retryTimingSms = async () => {
-    if (retryingTimingSms) return;
-    setRetryingTimingSms(true);
-    try {
-      const { data, error } = await supabase.rpc('retry_calendar_schedule_sms_v1', { p_meeting_id: m.id });
-      if (error) throw error;
-      if (!data) {
-        toast('پیامک ناموفق و قابل ارسال مجدد برای زمان فعلی جلسه یافت نشد.');
-        return;
-      }
-      toast.success('درخواست ارسال مجدد پیامک ثبت شد.');
-      await dispatchRecurringMeetingDelivery(m.series_id ?? m.id);
-    } catch {
-      toast.error('ثبت درخواست ارسال مجدد پیامک ناموفق بود.');
-    } finally {
-      setRetryingTimingSms(false);
-    }
-  };
+
   const canEdit = isOwner || isManager;
   const isInformee = Boolean(currentUserId && ((m.notify_users || []) as string[]).includes(currentUserId));
   const isListedParticipant = Boolean(currentUserId && (m.participant_user_ids || []).includes(currentUserId));
@@ -467,6 +450,7 @@ const getJalaliDate = (): string => {
 
         {/* Details */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {isOwner && <MeetingReceipts key={m.id} meeting={m} />}
           {/* Creator */}
           <div className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-800 rounded-xl">
             <User className="w-5 h-5 text-gray-400 flex-shrink-0" />
@@ -786,12 +770,7 @@ const getJalaliDate = (): string => {
               <Edit2 className="w-4 h-4" />ویرایش
             </button>
           )}
-          {isOwner && ((m.external_participants?.length ?? 0) > 0 || externalInformeeNames.length > 0) && (
-            <button type="button" disabled={retryingTimingSms} onClick={() => void retryTimingSms()}
-              className="px-3 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-sm font-medium disabled:opacity-50">
-              {retryingTimingSms ? 'در حال بررسی و ارسال…' : 'ارسال مجدد پیامک ناموفق تغییر زمان'}
-            </button>
-          )}
+
           {onCreateSimilar && (
             <button onClick={() => onCreateSimilar(m, agendaItems)} className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-violet-50 dark:bg-violet-900/20 text-violet-600 dark:text-violet-400 text-sm font-medium hover:bg-violet-100 dark:hover:bg-violet-900/40 transition-colors">
               <Copy className="w-4 h-4" />ایجاد جلسه مشابه
@@ -1082,4 +1061,72 @@ const getJalaliDate = (): string => {
       )}
     </div>
   );
+}
+
+const smsLabels: Record<string, string> = {
+  invite: 'دعوت', change: 'تغییر مشخصات جلسه', cancel: 'لغو', reminder: 'یادآوری',
+  sent: 'ارسال موفق', failed: 'ناموفق', skipped: 'ارسال نشد', uncertain: 'نتیجه نامشخص',
+  processing: 'در حال ارسال', pending: 'در انتظار', delivered: 'تحویل شد', not_delivered: 'تحویل نشد',
+  blocked: 'مسدود', unknown: 'نامشخص', not_found: 'یافت نشد', error: 'خطای استعلام',
+  INVALID_TARGET_PHONE: 'شماره نامعتبر', PROVIDER_ERROR: 'خطای سرویس پیامک',
+  PROVIDER_TRANSPORT_ERROR: 'خطای ارتباط با سرویس', DELIVERY_OUTCOME_UNKNOWN: 'نتیجه نامشخص',
+  SMS_TEMPLATE_CONTEXT_MISSING: 'اطلاعات الگوی پیام ناقص است', SMS_RULE_NOT_FOUND: 'قانون ارسال تعریف نشده است',
+  POLICY_DISABLED_OR_EVENT_SUPERSEDED: 'ارسال غیرفعال یا رویداد جایگزین شده است',
+};
+function smsTime(value: string) {
+  return new Date(value).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' });
+}
+function Attempt({ row }: { row: SmsAttempt }) {
+  return <p className="mt-1 text-xs">{row.attempt > 0 && 'ارسال مجدد · '}{smsLabels[row.state] ?? row.state}
+    {row.at && ' · ' + smsTime(row.at)} {row.reason ? ' · ' + (smsLabels[row.reason] ?? row.reason) : ['failed','skipped'].includes(row.state) ? ' · علت ثبت نشده است' : ''}</p>;
+}
+function MeetingReceipts({ meeting }: { meeting: MeetingData }) {
+  const [rows, setRows] = useState<MeetingSmsReceipt[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const lock = useRef(false);
+  async function load(row?: MeetingSmsReceipt) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    try {
+      if (row?.retryable) {
+        if (row.id.startsWith('log-')) {
+          const res = await supabase.functions.invoke('send-sms', { body: {
+            mode: 'retry_meeting_sms', meetingId: meeting.id, logId: row.id.slice(4),
+          } });
+          if (res.error || !res.data?.ok) toast.error('ارسال مجدد تأیید نشد. سابقه را بررسی کنید.');
+        } else {
+          const res = await supabase.rpc('retry_meeting_sms_v1', {
+            p_meeting_id: meeting.id, p_job: row.id, p_attempt: row.attempt,
+          });
+          if (res.error || !res.data) toast.error('این پیام دیگر قابل ارسال مجدد نیست');
+          else await dispatchRecurringMeetingDelivery(meeting.series_id ?? meeting.id);
+        }
+      }
+      const res = await supabase.rpc('meeting_sms_receipts_v1', { p_meeting_id: meeting.id });
+      if (res.error) throw res.error;
+      setRows(res.data ?? []);
+      setFailed(false);
+    } catch { setFailed(true); setRows(null); }
+    finally { lock.current = false; setBusy(false); }
+  }
+  return <details className="rounded-xl border p-3 text-sm dark:border-gray-700"
+    onToggle={e => { if (e.currentTarget.open) void load(); }}>
+    <summary className="cursor-pointer font-semibold">تأییدیه ارسال</summary>
+    <button type="button" className="my-2 text-blue-600" disabled={busy} onClick={() => void load()}>
+      {busy ? 'در حال بررسی…' : 'به‌روزرسانی وضعیت'}</button>
+    {failed && <p role="alert">دریافت سوابق پیامک ناموفق بود</p>}
+    {rows?.length === 0 && <p>سابقه پیامکی ثبت نشده است</p>}
+    {rows?.map(row => <article key={row.id} className="border-t py-3 dark:border-gray-700">
+      <strong>{row.recipient} {row.suffix && <bdi dir="ltr">•••{row.suffix}</bdi>}</strong>
+      <p>{smsLabels[row.kind?.replace(/^(series|informee)_/, '')] ?? row.kind} · {row.subject || meeting.subject}</p>
+      {row.past?.map(a => <Attempt key={a.attempt} row={a} />)}
+      <Attempt row={row} />
+      {row.scheduled && <p>زمان برنامه‌ریزی‌شده {smsTime(row.scheduled)}</p>}
+      {row.delivery && <p>تحویل به مخاطب · {smsLabels[row.delivery] ?? row.delivery}</p>}
+      {row.retryable && <button type="button" className="mt-2 text-blue-600" disabled={busy}
+        onClick={() => void load(row)}>ارسال مجدد برای این شخص</button>}
+    </article>)}
+  </details>;
 }

@@ -1,6 +1,6 @@
 import { startPwaNotificationBridge } from './lib/pwaNotificationBridge';
 import { useLiveData, LIVE_DATA } from './shared/realtime/useLiveData';
-import { lazy, Suspense, useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { RestrictedAccessPage } from './components/RestrictedAccessPage';
 import { SparkLoader } from './components/ui/SparkLoader';
 import { supabase } from './lib/supabase';
@@ -60,7 +60,8 @@ function AuthorizedApp({ authSession }: { authSession: ReturnType<typeof useAuth
   const canOpenConfig = canOpenPortalConfig(isAdmin, userPermissions, isSecurityAdmin);
   useAdminPathGuard(!prefsLoading, canOpenConfig, navigate);
 
-  const [managementDashboardAllowed, setManagementDashboardAllowed] = useState(false);
+  const [dashboardUser, setDashboardUser] = useState<string | null>(null);
+  const managementDashboardAllowed = !!currentUserId && dashboardUser === currentUserId;
   const [managementDashboardAccessLoading, setManagementDashboardAccessLoading] = useState(true);
   useEffect(() => {
     let cancelled = false;
@@ -68,17 +69,21 @@ function AuthorizedApp({ authSession }: { authSession: ReturnType<typeof useAuth
     let idleId: number | null = null;
 
     if (!currentUserId) {
-      setManagementDashboardAllowed(false);
+      setDashboardUser(null);
       setManagementDashboardAccessLoading(false);
       return () => { cancelled = true; };
     }
 
     setManagementDashboardAccessLoading(true);
     const load = async () => {
-      const { data, error } = await supabase.rpc('has_management_dashboard_access_v1');
-      if (cancelled) return;
-      setManagementDashboardAllowed(!error && data === true);
-      setManagementDashboardAccessLoading(false);
+      try {
+        const { data, error } = await supabase.rpc('has_management_dashboard_access_v2');
+        if (!cancelled) setDashboardUser(!error && data === true ? currentUserId : null);
+      } catch {
+        if (!cancelled) setDashboardUser(null);
+      } finally {
+        if (!cancelled) setManagementDashboardAccessLoading(false);
+      }
     };
 
     if (activePage === 'management-dashboard') {
@@ -100,7 +105,7 @@ function AuthorizedApp({ authSession }: { authSession: ReturnType<typeof useAuth
       if (timer !== null) window.clearTimeout(timer);
       if (idleId !== null) (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(idleId);
     };
-  }, [currentUserId, activePage]);
+  }, [currentUserId, activePage, userPermissions]);
 
   const [showSplash, setShowSplash] = useState(false);
   const [splashDone, setSplashDone] = useState(false);

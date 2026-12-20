@@ -359,7 +359,10 @@ async function authorizeGateway(
 
   const { data, error } = await admin.rpc("authorize_phone_otp_gateway_session_v2", { ...rpcArgs, p_device_summary: deviceSummary });
 
-  if (error) throw new Error("GATEWAY_UNAVAILABLE");
+  if (error) {
+    console.error("[PHONE_OTP_VERIFY_V2] authorize RPC", error.code === "PGRST202" ? "missing signature" : "failed");
+    throw new Error("GATEWAY_UNAVAILABLE");
+  }
 
   const row = Array.isArray(data) ? data[0] : data;
   if (!row) throw new Error("GATEWAY_UNAVAILABLE");
@@ -603,8 +606,8 @@ Deno.serve(async (req: Request) => {
     hashedToken = await generateMagicLinkToken(admin, eligibility.email);
   } catch {
     await releaseClaim(admin, challengeIdRaw, claimId);
-    console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable");
-    return jsonResponse({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+    console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable link");
+    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session" }, 503, allowedOrigin);
   }
 
   let session: SessionResult;
@@ -612,14 +615,14 @@ Deno.serve(async (req: Request) => {
     session = await createSessionViaVerifyOtp(hashedToken);
   } catch {
     await releaseClaim(admin, challengeIdRaw, claimId);
-    console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable");
-    return jsonResponse({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+    console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable exchange");
+    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session" }, 503, allowedOrigin);
   }
 
   if (session.userId !== claim.userId) {
     await cleanupCreatedSession(admin, session.accessToken, challengeIdRaw, claimId);
-    console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable");
-    return jsonResponse({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+    console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable identity");
+    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session" }, 503, allowedOrigin);
   }
 
   let jwtClaims: JwtClaims;
@@ -627,22 +630,22 @@ Deno.serve(async (req: Request) => {
     jwtClaims = decodeJwt(session.accessToken);
   } catch {
     await cleanupCreatedSession(admin, session.accessToken, challengeIdRaw, claimId);
-    console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable");
-    return jsonResponse({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+    console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable claims");
+    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session" }, 503, allowedOrigin);
   }
 
   if (jwtClaims.sub !== claim.userId) {
     await cleanupCreatedSession(admin, session.accessToken, challengeIdRaw, claimId);
-    console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable");
-    return jsonResponse({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+    console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable subject");
+    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session" }, 503, allowedOrigin);
   }
 
   try {
     await validateTokenWithAdmin(admin, session.accessToken, claim.userId);
   } catch {
     await cleanupCreatedSession(admin, session.accessToken, challengeIdRaw, claimId);
-    console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable");
-    return jsonResponse({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+    console.log("[PHONE_OTP_VERIFY_V2] session creation unavailable validation");
+    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "session" }, 503, allowedOrigin);
   }
 
   const gatewayParams: GatewayParams = {
@@ -669,13 +672,13 @@ Deno.serve(async (req: Request) => {
       session.accessToken,
     );
   } catch {
-    console.log("[PHONE_OTP_VERIFY_V2] gateway finalization unavailable");
-    return jsonResponse({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+    console.log("[PHONE_OTP_VERIFY_V2] gateway finalization unavailable gateway-rpc");
+    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "gateway" }, 503, allowedOrigin);
   }
 
   if (!gatewayOutcome.authorized) {
-    console.log("[PHONE_OTP_VERIFY_V2] gateway finalization unavailable");
-    return jsonResponse({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+    console.log("[PHONE_OTP_VERIFY_V2] gateway finalization unavailable gateway-denied");
+    return jsonResponse({ error: "LOGIN_UNAVAILABLE", stage: "gateway" }, 503, allowedOrigin);
   }
 
   // Session-security registration is part of the gateway transaction.

@@ -21,7 +21,9 @@ Deno.serve(async (req: Request) => {
   }
 
   const auth = await requireFullAuthAccess(req);
-  if (!auth.ok || !auth.userId) return deniedResponse();
+  if (!auth.ok || !auth.userId || !auth.userClient) return deniedResponse();
+  const access = await auth.userClient.rpc("has_management_dashboard_access_v2");
+  if (access.error || access.data !== true) return deniedResponse();
 
   let body: Record<string, unknown> = {};
   try {

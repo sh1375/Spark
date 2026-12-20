@@ -339,13 +339,16 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
   };
 
   const requestPhoneOtp = async (phone: string) => {
-    const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/request-phone-login-otp-v2`, {
+    const response = await fetch(`/functions/v1/request-phone-login-otp-v2`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
       },
       body: JSON.stringify({ phone }),
+    }).catch(error => {
+      toast.error('ارتباط با سرویس ارسال کد برقرار نشد');
+      throw error;
     });
     const result = await response.json().catch(() => ({}));
 
@@ -355,10 +358,10 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
       toast.error(`محدودیت درخواست. ${retry} ثانیه بعد تلاش کنید.`);
       throw new Error('RATE_LIMITED');
     }
-    if (!response.ok || result.ok !== true || !isValidUuid(result.challenge_id) ||
+    if (!response.ok || result?.ok !== true || !isValidUuid(result.challenge_id) ||
       !isValidOtpTimer(result.retry_after_seconds) || !isValidOtpTimer(result.expires_in_seconds) ||
       result.retry_after_seconds > result.expires_in_seconds) {
-      toast.error('ورود پیامکی در دسترس نیست');
+      toast.error(response.ok ? 'پاسخ درخواست کد ناقص است' : 'سرویس ارسال کد پاسخ معتبر نداد. لطفاً کمی بعد تلاش کنید.');
       throw new Error('UNAVAILABLE');
     }
 
@@ -402,7 +405,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
     phoneOtpVerifyRef.current = true;
     setPhoneOtpLoading(true);
     try {
-      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/verify-phone-login-otp-v2`, {
+      const response = await fetch(`/functions/v1/verify-phone-login-otp-v2`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -415,21 +418,28 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
         }),
       });
       const result = await response.json().catch(() => ({}));
-      if (response.status === 401) { const message = 'کد اشتباه یا منقضی شده است'; setPhoneOtpError(message); toast.error(message); return; }
-      if (response.status === 429) { toast.error('تعداد تلاش‌ها بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.'); return; }
-      if (!response.ok || !isNonEmptyString(result.access_token) || !isNonEmptyString(result.refresh_token)) {
-        toast.error('ورود پیامکی در دسترس نیست');
+      if (!response.ok || !isNonEmptyString(result?.access_token) || !isNonEmptyString(result?.refresh_token)) {
+        const message = phoneVerificationError(response.status, result?.error, result?.stage);
+        setPhoneOtpError(message);
+        toast.error(message);
         return;
       }
       const { data, error } = await supabase.auth.setSession({
         access_token: result.access_token,
         refresh_token: result.refresh_token,
       });
-      if (error || !data.user) { toast.error('ورود پیامکی در دسترس نیست'); return; }
+      if (error || !data.user || !data.session) {
+        const message = 'کد تأیید شد اما نشست در مرورگر برقرار نشد. دوباره وارد شوید.';
+        setPhoneOtpError(message);
+        toast.error(message);
+        return;
+      }
       await recordBrowserLoginConnection();
       onSuccess();
     } catch {
-      toast.error('ورود پیامکی در دسترس نیست');
+      const message = 'ارتباط با سرویس ورود یا ذخیره نشست برقرار نشد. اتصال و تنظیمات مرورگر را بررسی کنید.';
+      setPhoneOtpError(message);
+      toast.error(message);
     } finally {
       setPhoneOtpLoading(false);
       phoneOtpVerifyRef.current = false;
@@ -1005,4 +1015,16 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
       </main>
     </div>
   );
+}
+
+function phoneVerificationError(status: number, code?: string, stage?: string): string {
+  if (status === 401 && code === 'INVALID_OR_EXPIRED_OTP') return 'کد اشتباه یا منقضی شده است';
+  if (status === 429) return 'تعداد تلاش‌ها بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.';
+  if (status === 409) return 'بررسی کد قبلی هنوز تمام نشده است. چند ثانیه صبر کنید.';
+  if (status === 400) return 'درخواست تأیید معتبر نیست. شماره و کد را بررسی کنید.';
+  if (status === 401 || status === 403) return 'درخواست ورود توسط درگاه پذیرفته نشد. با پشتیبانی تماس بگیرید.';
+  if (stage === 'session') return 'ایجاد نشست ورود ناموفق بود. خطای S1 را به پشتیبانی اعلام کنید.';
+  if (stage === 'gateway') return 'ثبت نهایی نشست ناموفق بود. خطای S2 را به پشتیبانی اعلام کنید.';
+  if (status === 503) return 'سرویس اعتبارسنجی کد موقتاً آماده نیست. کمی بعد تلاش کنید.';
+  return 'پاسخ سرویس تأیید ناقص است. با پشتیبانی تماس بگیرید.';
 }

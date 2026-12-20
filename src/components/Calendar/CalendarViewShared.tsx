@@ -257,9 +257,11 @@ export function renderMeetingBlock(
         : '';
 
   const GUTTER = 2;
+  const lane = colWidthMultiple >= 7 ? 16 : 24;
   const insetStyle: React.CSSProperties = {
-    right: `calc(${leftPct}% + ${GUTTER}px)`,
-    left: `calc(${100 - leftPct - widthPct}% + ${GUTTER}px)`,
+    // Scale every overlap column into the remaining width, leaving the left edge on the grid.
+    right: `calc(${leftPct}% - ${lane * leftPct / 100}px + ${GUTTER}px)`,
+    left: `calc(${Math.max(0, 100 - (leftPct + widthPct))}% + ${lane * (leftPct + widthPct) / 100 + GUTTER}px)`,
   };
 
   const onBlockDown = (e: React.MouseEvent) => {
