@@ -388,6 +388,6 @@ export type Database = Omit<BaseDatabase, 'public'> & {
 
 export type SmsAttempt = { state: string; at?: string | null; reason?: string | null; attempt: number };
 export type MeetingSmsReceipt = SmsAttempt & {
-  id: string; recipient: string; suffix?: string; kind: string; subject?: string;
+  id: string; recipient: string; suffix?: string; phone?: string | null; lookup?: string | null; checked?: string | null; kind: string; subject?: string;
   scheduled?: string; delivery?: string; retryable: boolean; past?: SmsAttempt[] | null;
 };

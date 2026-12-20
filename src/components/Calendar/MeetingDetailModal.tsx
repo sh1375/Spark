@@ -1064,6 +1064,9 @@ const getJalaliDate = (): string => {
 }
 
 const smsLabels: Record<string, string> = {
+  roster: 'فهرست جلسه', meeting_created: 'ثبت جلسه برای برگزارکننده', meeting_updated: 'تغییر جلسه',
+  meeting_cancelled: 'لغو جلسه', meeting_canceled: 'لغو جلسه', meeting_reminder: 'یادآوری جلسه',
+  no_record: 'سابقه ارسال ثبت نشده', no_phone: 'شماره در دسترس نیست و ارسال ثبت نشده',
   invite: 'دعوت', change: 'تغییر مشخصات جلسه', cancel: 'لغو', reminder: 'یادآوری',
   sent: 'ارسال موفق', failed: 'ناموفق', skipped: 'ارسال نشد', uncertain: 'نتیجه نامشخص',
   processing: 'در حال ارسال', pending: 'در انتظار', delivered: 'تحویل شد', not_delivered: 'تحویل نشد',
@@ -1085,7 +1088,8 @@ function MeetingReceipts({ meeting }: { meeting: MeetingData }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const lock = useRef(false);
-  async function load(row?: MeetingSmsReceipt) {
+  const [unavailable, setUnavailable] = useState<Set<string>>(new Set());
+  async function load(row?: MeetingSmsReceipt, force = false) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -1106,25 +1110,56 @@ function MeetingReceipts({ meeting }: { meeting: MeetingData }) {
       }
       const res = await supabase.rpc('meeting_sms_receipts_v1', { p_meeting_id: meeting.id });
       if (res.error) throw res.error;
-      setRows(res.data ?? []);
+      const items = res.data ?? [];
+      setRows(items);
       setFailed(false);
+      setUnavailable(new Set());
+      const pending = [...new Set(items.flatMap(item => item.lookup &&
+        (force || !item.checked || Date.now() - Date.parse(item.checked) > 60000) ? [item.lookup] : []))];
+      // Query a delivery receipt only. Never invoke the retry path during refresh.
+      async function refresh() {
+        for (let id = pending.shift(); id; id = pending.shift()) {
+          try {
+            const response = await supabase.functions.invoke('send-sms', {
+              body: { mode: 'meeting_delivery_lookup', meetingId: meeting.id, logId: id },
+            });
+            if (response.error || !response.data?.deliveryStatus) throw new Error('lookup');
+            const { deliveryStatus, deliveryCheckedAt } = response.data;
+            setRows(current => current?.map(item => item.lookup === id
+              ? { ...item, delivery: deliveryStatus, checked: deliveryCheckedAt } : item) ?? null);
+          } catch {
+            const missed = id;
+            setUnavailable(current => new Set([...current, missed]));
+          }
+        }
+      }
+      await Promise.all([refresh(), refresh(), refresh()]);
     } catch { setFailed(true); setRows(null); }
     finally { lock.current = false; setBusy(false); }
   }
   return <details className="rounded-xl border p-3 text-sm dark:border-gray-700"
     onToggle={e => { if (e.currentTarget.open) void load(); }}>
     <summary className="cursor-pointer font-semibold">تأییدیه ارسال</summary>
-    <button type="button" className="my-2 text-blue-600" disabled={busy} onClick={() => void load()}>
+    <button type="button" className="my-2 text-blue-600" disabled={busy} onClick={() => void load(undefined, true)}>
       {busy ? 'در حال بررسی…' : 'به‌روزرسانی وضعیت'}</button>
     {failed && <p role="alert">دریافت سوابق پیامک ناموفق بود</p>}
     {rows?.length === 0 && <p>سابقه پیامکی ثبت نشده است</p>}
     {rows?.map(row => <article key={row.id} className="border-t py-3 dark:border-gray-700">
-      <strong>{row.recipient} {row.suffix && <bdi dir="ltr">•••{row.suffix}</bdi>}</strong>
-      <p>{smsLabels[row.kind?.replace(/^(series|informee)_/, '')] ?? row.kind} · {row.subject || meeting.subject}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <strong>{row.recipient}</strong>
+        <bdi dir="ltr" className="font-mono">{row.phone || (row.suffix ? '•••' + row.suffix : 'شماره در دسترس نیست')}</bdi>
+      </div>
+      <p>{smsLabels[row.kind?.replace(/^(series|informee)_/, '')] ?? 'اطلاع‌رسانی جلسه'} · {row.subject || meeting.subject}</p>
       {row.past?.map(a => <Attempt key={a.attempt} row={a} />)}
       <Attempt row={row} />
       {row.scheduled && <p>زمان برنامه‌ریزی‌شده {smsTime(row.scheduled)}</p>}
-      {row.delivery && <p>تحویل به مخاطب · {smsLabels[row.delivery] ?? row.delivery}</p>}
+      {row.state === 'sent' && <p className="mt-1 text-xs">تحویل به مخاطب · {
+        row.lookup && unavailable.has(row.lookup) ? 'استعلام ناموفق بود، مجدداً بررسی کنید'
+        : !row.lookup && (!row.delivery || row.delivery === 'pending') ? 'امکان استعلام از سرویس وجود ندارد'
+        : row.delivery === 'pending' ? (row.checked ? 'هنوز توسط اپراتور تأیید نشده' : 'در حال استعلام')
+        : smsLabels[row.delivery ?? 'unknown'] ?? 'نامشخص'
+      }</p>}
+      {row.checked && <p className="text-xs text-gray-500">آخرین استعلام · {smsTime(row.checked)}</p>}
       {row.retryable && <button type="button" className="mt-2 text-blue-600" disabled={busy}
         onClick={() => void load(row)}>ارسال مجدد برای این شخص</button>}
     </article>)}

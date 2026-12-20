@@ -84,11 +84,35 @@ grant execute on function public.resolve_failed_meeting_sms_v1(uuid,uuid,text) t
 
 create or replace function public.meeting_sms_receipts_v1(p_meeting_id uuid)
 returns jsonb language sql stable security definer set search_path='' as $$
+ with owned as (
+   select m.* from public.meetings m where m.id=p_meeting_id
+     and m.user_id=auth.uid() and private.is_current_session_fully_authorized()
+ ), people as (
+   select distinct p.user_id::text uid,coalesce(nullif(trim(p.full_name),''),'کاربر جلسه') person,
+          nullif(trim(p.phone),'') phone
+   from owned m
+   cross join lateral jsonb_array_elements_text(
+     coalesce(to_jsonb(m.participant_user_ids),'[]') || coalesce(to_jsonb(m.notify_users),'[]') ||
+     jsonb_build_array(m.user_id,m.meeting_manager)) a(uid)
+   join public.profiles p on p.user_id::text=a.uid
+   union
+   select null,trim(n.person),case when count(distinct nullif(trim(c.phone),''))=1 then max(nullif(trim(c.phone),'')) end
+   from owned m
+   cross join lateral jsonb_array_elements_text(
+     coalesce(to_jsonb(m.external_participants),'[]') || coalesce(to_jsonb(m.external_informees),'[]')) n(person)
+   left join public.contacts_email c on c.user_id=m.user_id and trim(c.name)=trim(n.person)
+   where nullif(trim(n.person),'') is not null group by trim(n.person)
+ ), roster as (
+   select *,right(regexp_replace(phone,'[^0-9]','','g'),10) digits from people
+   union all
+   select distinct null,trim(pt.name),null,null from owned m join public.participants pt on pt.meeting_id=m.id
+   where nullif(trim(pt.name),'') is not null and not exists(select from people r where r.person=trim(pt.name))
+ ), history(items) as (
  select coalesce((select jsonb_agg(jsonb_build_object(
    'id','log-'||l.id::text,'recipient',coalesce(p.full_name,'مخاطب'),
-   'suffix',right(l.target_phone,4),'kind',l.event_type,'subject',m.subject,
+   'uid',l.target_user_id,'phone',coalesce(nullif(l.target_phone,''),p.phone),'suffix',right(l.target_phone,4),'kind',l.event_type,'subject',m.subject,
    'state',l.status,'at',l.created_at,'attempt',case when l.dispatch_key like 'event:manual-%' then 1 else 0 end,
-   'delivery',l.delivery_status,'reason',substring(l.error_text from '^[A-Z_]{2,64}'),
+   'log',l.id,'checked',l.delivery_checked_at,'delivery',l.delivery_status,'reason',substring(l.error_text from '^[A-Z_]{2,64}'),
    'retryable',private.can_retry_direct_sms(l,m)
  ) order by l.created_at desc)
  from public.meetings m join public.sms_dispatch_logs l on l.meeting_id=m.id
@@ -99,7 +123,7 @@ returns jsonb language sql stable security definer set search_path='' as $$
    and starts_with(l.dispatch_key,'event:'||j.event_key||':'))),'[]'::jsonb)
  || coalesce((select jsonb_agg(jsonb_build_object(
    'id','queue-'||q.id::text||'-'||coalesce(t.n,0),'recipient',coalesce(p.full_name,'مخاطب'),
-   'suffix',right(t.phone,4),'kind',q.event_type,'subject',m.subject,'state',q.status,'attempt',0,
+   'uid',q.target_user_id,'phone',coalesce(t.phone,p.phone),'suffix',right(t.phone,4),'kind',q.event_type,'subject',m.subject,'state',q.status,'attempt',0,
    'retryable',false,'scheduled',q.available_at))
  from public.meetings m join public.deferred_sms_queue q on q.meeting_id=m.id
  left join public.profiles p on p.user_id=q.target_user_id
@@ -108,9 +132,9 @@ returns jsonb language sql stable security definer set search_path='' as $$
  and q.category='meeting' and q.status in ('pending','processing')),'[]'::jsonb)
  || coalesce(jsonb_agg(jsonb_build_object(
    'id',j.id::text,'recipient',coalesce(nullif(p.full_name,''),nullif(j.context->>'full_name',''),'مخاطب'),
-   'suffix',right(j.target_phone,4),'kind',j.event_type,'subject',j.meetings->0->>'subject',
+   'uid',j.recipient_id,'phone',coalesce(nullif(log.target_phone,''),j.target_phone,p.phone),'suffix',right(j.target_phone,4),'kind',j.event_type,'subject',j.meetings->0->>'subject',
    'state',j.status,'at',j.processed_at,'attempt',coalesce((j.context->>'delivery_retry')::int,0),
-   'delivery',log.delivery_status,
+   'log',log.id,'checked',log.delivery_checked_at,'delivery',log.delivery_status,
    'reason',case when j.last_error ~ '^[A-Z_]{2,64}$' then j.last_error end,
    'retryable',private.meeting_sms_retryable(j,m),
    'past',(select jsonb_agg(jsonb_build_object('attempt',h.attempt,'state',h.outcome,'at',h.processed_at,'reason',h.reason)
@@ -119,7 +143,7 @@ returns jsonb language sql stable security definer set search_path='' as $$
  from public.meetings m join private.meeting_notification_jobs j on j.series_id=coalesce(m.series_id,m.id)
  left join public.profiles p on p.user_id=j.recipient_id
  left join lateral (
-   select l.delivery_status from public.sms_dispatch_logs l where l.category='meeting'
+   select l.id,l.target_phone,l.delivery_checked_at,l.delivery_status from public.sms_dispatch_logs l where l.category='meeting'
    and l.dispatch_key='event:'||j.event_key||
       case when coalesce((j.context->>'delivery_retry')::int,0)>0 then ':retry:'||(j.context->>'delivery_retry') else '' end||
       case when j.recipient_id is not null then ':sms:user:'||j.recipient_id::text else ':sms:phone:'||j.target_phone end
@@ -127,6 +151,40 @@ returns jsonb language sql stable security definer set search_path='' as $$
  ) log on true
  where m.id=p_meeting_id and m.user_id=auth.uid() and private.is_current_session_fully_authorized()
  and j.channel='sms' and exists(select from jsonb_array_elements(j.meetings) e where e->>'id'=m.id::text)
+ ), events as (
+   select e.item, e.ord, right(regexp_replace(e.item->>'phone','[^0-9]','','g'),10) digits
+   from history cross join lateral jsonb_array_elements(items) with ordinality e(item,ord)
+ ), matched as (
+   select e.*,coalesce(person.person,contact.person) person from events e
+   left join lateral (
+     select min(r.person) person,min(r.uid) uid from roster r
+     where case when e.item->>'uid' is not null then r.uid=(e.item->>'uid')
+                else r.uid is null and length(e.digits)=10 and r.digits=e.digits end
+     having count(*)=1
+   ) person on true
+   left join lateral (
+     select min(trim(c.name)) person from owned m
+     join public.contacts_email c on c.user_id=m.user_id
+     where e.item->>'uid' is null and person.person is null and length(e.digits)=10
+       and right(regexp_replace(c.phone,'[^0-9]','','g'),10)=e.digits
+     having count(distinct trim(c.name))=1
+   ) contact on true
+ )
+ select coalesce((select jsonb_agg((e.item-'uid'-'log')||jsonb_build_object(
+   'recipient',coalesce(nullif(e.person,''),nullif(nullif(e.item->>'recipient','مخاطب'),''),'گیرنده بدون نام ثبت‌شده'),
+   'lookup',case when sp.provider_type='rahyab_rest' and sp.is_active and l.provider_message_id is not null
+                     and l.status='sent' and coalesce(l.delivery_status,'pending') not in ('delivered','not_delivered','blocked')
+                     then l.id end
+ ) order by e.ord)
+ from matched e left join public.sms_dispatch_logs l on l.id::text=(e.item->>'log')
+ left join public.sms_providers sp on sp.id=l.provider_id),'[]'::jsonb)
+ || coalesce((select jsonb_agg(jsonb_build_object(
+   'id','person-'||coalesce(r.uid,r.person),'recipient',r.person,'phone',r.phone,
+   'state',case when r.phone is null then 'no_phone' else 'no_record' end,
+   'attempt',0,'kind','roster','retryable',false) order by r.person)
+ from roster r where not exists(select from matched e where
+   (r.uid is not null and e.item->>'uid'=r.uid) or
+   (r.uid is null and e.item->>'uid' is null and e.person=r.person))),'[]'::jsonb)
 $$;
 
 create or replace function public.retry_meeting_sms_v1(p_meeting_id uuid,p_job text,p_attempt integer)

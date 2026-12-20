@@ -87,9 +87,11 @@ export async function handleSendSms(req: Request): Promise<Response> {
   const caller = authResult;
 
   // ── FULL auth access gate (only for real user callers; service-to-service calls bypass) ──
+  let receiptClient: Awaited<ReturnType<typeof requireFullAuthAccess>>["userClient"] = null;
   if (caller.userId !== "service") {
     const fullAuth = await requireFullAuthAccess(req);
-    if (!fullAuth.ok) return deniedResponse();
+    if (!fullAuth.ok || fullAuth.userId !== caller.userId) return deniedResponse();
+    receiptClient = fullAuth.userClient;
   }
 
   // Internal dispatch/external modes re-enter the same authorized send handler.
@@ -266,6 +268,14 @@ export async function handleSendSms(req: Request): Promise<Response> {
     }
     let deliveryLookupCtx: DeliveryLookupContext | null = null;
 
+    const meetingLookup = mode === "meeting_delivery_lookup";
+    if (meetingLookup) {
+      if (!receiptClient || typeof body.logId !== "string" || typeof body.meetingId !== "string") return deniedResponse();
+      const { data: receipts, error } = await receiptClient.rpc("meeting_sms_receipts_v1", { p_meeting_id: body.meetingId });
+      if (error || !Array.isArray(receipts) || !receipts.some(row => row.lookup === body.logId)) return deniedResponse();
+      mode = "rahyab_rest_delivery_lookup";
+    } else if (mode === "rahyab_rest_delivery_lookup" && !caller.isAdmin) return deniedResponse();
+
     if (mode === "rahyab_rest_delivery_lookup") {
       const logId: string = body.logId || "";
       if (!logId) return json({ ok: false, error: "logId الزامی است" }, 400);
@@ -296,6 +306,9 @@ export async function handleSendSms(req: Request): Promise<Response> {
     }
 
     const p = providers[0];
+    if (deliveryLookupCtx && p.provider_type !== "rahyab_rest") {
+      return json({ ok: false, errorCode: "DELIVERY_LOOKUP_UNSUPPORTED" }, 400);
+    }
 
     // ── Route to Rahyab REST if provider_type === 'rahyab_rest' ─────────
     if (p.provider_type === "rahyab_rest") {
@@ -863,11 +876,13 @@ export async function handleSendSms(req: Request): Promise<Response> {
           : (deliveryStatusMap[parsed.status] ?? "error");
 
         // Update sms_dispatch_logs
-        await supabase.from("sms_dispatch_logs").update({
+        const { error: saveError } = await supabase.from("sms_dispatch_logs").update({
           delivery_status: dbDeliveryStatus,
           delivery_code: rawCode,
           delivery_checked_at: now,
         }).eq("id", logId);
+        if (saveError) return json({ ok: false, errorCode: "DELIVERY_SAVE_FAILED" }, 503);
+        if (meetingLookup) return json({ deliveryStatus: dbDeliveryStatus, deliveryCheckedAt: now });
 
         const dbg: DebugEntry[] = [{
           ...buildEntry("/url/delivery.ashx", url, "GET", { username: "***", ReturnIDs: providerMessageId }, r),

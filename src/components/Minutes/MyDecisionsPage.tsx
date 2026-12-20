@@ -174,11 +174,11 @@ export function MyDecisionsPage({ onNavigate }: MyDecisionsPageProps) {
       <div className="mb-4 flex gap-2">
         {[false, true].map(related => <button key={String(related)} type="button" aria-pressed={related === showRelated}
           className="rounded-xl border px-4 py-2 text-sm aria-pressed:bg-blue-600 aria-pressed:text-white"
-          onClick={() => setShowRelated(related)}>{related ? 'مصوبات مرتبط (فقط مشاهده)' : 'مصوبات من'}</button>)}
+          onClick={() => { setShowRelated(related); if (related) void fetchShared(); }}>{related ? 'مصوبات مرتبط (فقط مشاهده)' : 'مصوبات من'}</button>)}
       </div>
       {showRelated ? <section className="space-y-3">
         {sharedError ? <button onClick={() => void fetchShared()}>دریافت اطلاعات ناموفق بود، تلاش مجدد</button>
-          : !shared ? 'در حال دریافت…' : !shared.length ? 'مصوبه مرتبط منتشرشده‌ای وجود ندارد' : shared.map(item => (
+          : !shared ? 'در حال دریافت…' : !shared.length ? 'مصوبه‌ای برای واحدهای شما پیدا نشد. مصوبه فقط بعد از انتشار صورت‌جلسه برای اعضای واحد انتخاب‌شده نمایش داده می‌شود.' : shared.map(item => (
           <article key={item.id} className="space-y-2 rounded-xl border p-4">
             <strong>{item.title}</strong>
             <p className="whitespace-pre-wrap">{item.description}</p>

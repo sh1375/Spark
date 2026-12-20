@@ -63,11 +63,27 @@ language sql stable security definer set search_path='' as $$
  where m.status='published' and private.is_current_session_fully_authorized()
  and exists (
    select from private.decision_reader_units l
-   join public.org_positions p on p.unit_id=l.unit_id
-   join public.org_position_members u on u.position_id=p.id
-   where l.decision_id=d.id and u.user_id=auth.uid()
+   join public.profiles viewer on viewer.user_id=auth.uid() and viewer.is_active and viewer.account_status='ACTIVE'
+   where l.decision_id=d.id and (
+     exists (
+       select from public.org_positions p join public.org_position_members u on u.position_id=p.id
+       where p.unit_id=l.unit_id and u.user_id=viewer.user_id
      and ((to_jsonb(u)->>'start_date')::date is null or (to_jsonb(u)->>'start_date')::date <= (now() at time zone 'Asia/Tehran')::date)
      and ((to_jsonb(u)->>'end_date')::date is null or (to_jsonb(u)->>'end_date')::date >= (now() at time zone 'Asia/Tehran')::date)
+     )
+     or (
+       -- Respect explicit expired/future assignments even if the primary profile is stale.
+       not exists (
+         select from public.org_position_members a join public.org_positions ap on ap.id=a.position_id
+         where a.user_id=viewer.user_id and (ap.unit_id=l.unit_id or ap.id=viewer.primary_position_id)
+       )
+       and (
+         (viewer.primary_position_id is null and viewer.primary_unit_id=l.unit_id)
+         or exists(select from public.org_positions primary_pos
+                   where primary_pos.id=viewer.primary_position_id and primary_pos.unit_id=l.unit_id)
+       )
+     )
+   )
  )
 $$;
 
