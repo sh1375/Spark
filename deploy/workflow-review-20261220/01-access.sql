@@ -10,9 +10,9 @@ revoke all on function public.has_management_dashboard_access_v1() from public,a
 grant execute on function public.has_management_dashboard_access_v1() to authenticated, service_role;
 -- A new entry point prevents older permissive installations from authorizing the new UI.
 create or replace function public.has_management_dashboard_access_v2()
-returns boolean language sql stable security invoker set search_path='' as $
+returns boolean language sql stable security invoker set search_path='' as $$
  select public.has_management_dashboard_access_v1() is true
-$;
+$$;
 revoke all on function public.has_management_dashboard_access_v2() from public,anon;
 grant execute on function public.has_management_dashboard_access_v2() to authenticated;
 notify pgrst,'reload schema';

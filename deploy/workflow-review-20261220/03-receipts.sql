@@ -51,7 +51,7 @@ revoke all on function private.meeting_sms_retryable(private.meeting_notificatio
 
 -- Only retry a single, confirmed failure with a current recipient and an unchanged meeting.
 create or replace function private.can_retry_direct_sms(l public.sms_dispatch_logs,m public.meetings)
-returns boolean language sql stable set search_path='' as $
+returns boolean language sql stable set search_path='' as $$
  select l.status='failed' and l.category='meeting' and l.triggered_by_user_id=m.user_id
  and l.meeting_id=m.id and l.event_type in ('invite','change','cancel','informee_invite','informee_change','informee_cancel')
  and coalesce(l.dispatch_key,'') not like 'event:calendar-schedule:%'
@@ -68,17 +68,17 @@ returns boolean language sql stable set search_path='' as $
    and (b.target_user_id=l.target_user_id or (l.target_user_id is null and b.target_phone=l.target_phone))
    and (b.created_at>=l.created_at or (b.status in ('sent','pending') and b.message=l.message)))
  and not exists(select from public.deferred_sms_queue q where q.meeting_id=m.id and q.event_key='manual-'||l.id::text)
-$;
+$$;
 revoke all on function private.can_retry_direct_sms(public.sms_dispatch_logs,public.meetings) from public,anon,authenticated;
 
 create or replace function public.resolve_failed_meeting_sms_v1(p_owner uuid,p_meeting_id uuid,p_log text)
-returns jsonb language sql stable security definer set search_path='' as $
+returns jsonb language sql stable security definer set search_path='' as $$
  select jsonb_build_object('targetUserId',l.target_user_id,'mobiles',jsonb_build_array(l.target_phone),
    'meetingId',m.id,'eventKey','manual-'||l.id::text,'eventType',l.event_type,'category','meeting',
    'audience',l.audience,'mode',case when l.target_user_id is null then 'external' else 'dispatch' end)
  from public.meetings m join public.sms_dispatch_logs l on l.meeting_id=m.id
  where m.id=p_meeting_id and m.user_id=p_owner and l.id::text=p_log and private.can_retry_direct_sms(l,m)
-$;
+$$;
 revoke all on function public.resolve_failed_meeting_sms_v1(uuid,uuid,text) from public,anon,authenticated;
 grant execute on function public.resolve_failed_meeting_sms_v1(uuid,uuid,text) to service_role;
 
