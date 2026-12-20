@@ -533,19 +533,23 @@ function People({unit,members,options,selected,onChange,disabled,id,primary}: Me
   unit:string; selected:string[]; onChange:(ids:string[])=>void; id:string; primary?:boolean;
 }) {
   const valid = new Set(members?.[unit] ?? []);
-  const available = options.filter(p => valid.has(p.value) && !selected.includes(p.value));
+  const byId = new Map(options.map(p => [p.value,p]));
+  const available = Array.from(valid).flatMap(id => {
+    const person = byId.get(id);
+    return person && !selected.includes(id) ? [person] : [];
+  });
   return <div className="min-w-0 space-y-1">
     <div className="text-sm font-medium">{primary ? 'همکار مسئول *' : 'همکار مرتبط'}</div>
     <SearchableSelect id={id} value="" options={available} disabled={disabled || !unit || !members}
       onChange={value => { if (value && !selected.includes(value)) onChange([...selected,value]); }}
       placeholder={!unit ? 'ابتدا واحد را انتخاب کنید' : !members ? 'در انتظار فهرست اعضا' : '＋ افزودن همکار'}
-      searchPlaceholder="نام یا سمت" emptyText="عضو دیگری برای این واحد یافت نشد" />
-    {unit && members && !valid.size && <p className="text-xs text-amber-600">این واحد عضو فعال یا مدیر ثبت‌شده ندارد.</p>}
+      searchPlaceholder="جستجوی رئیس، اعضا و زیرمجموعه‌ها" emptyText="عضو دیگری برای این واحد یافت نشد" />
+    {unit && members && !valid.size && <p className="text-xs text-amber-600">برای این اداره و زیرمجموعه‌هایش فرد فعالی پیدا نشد.</p>}
     {primary && <p className="text-xs">نفر اول مسئول اجراست. سایر افراد فقط تسک خود را به‌روز می‌کنند.</p>}
     {selected.map((person,index) => <div key={person} className="flex items-center gap-2 rounded-lg bg-slate-100 px-2 py-1 text-xs dark:bg-slate-700">
       <span className="min-w-0 flex-1 break-words">{options.find(o => o.value===person)?.label || 'کاربر خارج از فهرست'}
         {primary && (index===0 ? ' · مسئول اصلی اجرا' : ' · تسک شخصی')}
-        {members && !valid.has(person) && <span className="text-amber-600"> · عضویت در این واحد تأیید نشد</span>}
+        {members && !valid.has(person) && <span className="text-amber-600"> · عضویت در اداره یا زیرمجموعه‌های آن تأیید نشد</span>}
       </span>
       {primary && index>0 && <button type="button" disabled={disabled} onClick={() => onChange([person,...selected.filter(x=>x!==person)])}>مسئول اصلی شود</button>}
       <button type="button" disabled={disabled} aria-label="حذف همکار" className="px-2 text-lg" onClick={() => onChange(selected.filter(x=>x!==person))}>×</button>
@@ -562,7 +566,7 @@ function RelatedUnits({item,units,onChange,...props}: MemberProps & {
   const [adding,setAdding] = useState(false);
   const rows = adding || !ids.length ? [...ids,''] : ids;
   return <div className="sm:col-span-2 space-y-3 rounded-xl border p-3 dark:border-gray-700">
-    <p className="text-xs leading-6">پس از انتشار، تمام اعضای مستقیم و مدیر هر واحد مرتبط می‌توانند مصوبه را ببینند. انتخاب نام همکار اختیاری است.</p>
+    <p className="text-xs leading-6">پس از انتشار، تمام اعضای مستقیم و مدیر هر واحد مرتبط می‌توانند مصوبه را ببینند. از زیرمجموعه‌ها فقط همکاران انتخاب‌شده دسترسی می‌گیرند.</p>
     {rows.map((unit,i) => <div key={unit || 'new'} className="grid gap-3 sm:grid-cols-2">
       <div className="min-w-0 space-y-1">
         <div className="text-sm font-medium">واحد همکار مرتبط {Number(i+1).toLocaleString('fa-IR')}</div>

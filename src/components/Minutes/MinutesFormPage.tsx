@@ -628,7 +628,7 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
             return null;
           }
           if (data && data.success === false) {
-            const code: string = data.code || data.error_code || 'INTERNAL_ERROR';
+            const code: string = data.error_code || data.code || 'INTERNAL_ERROR';
             if (code === 'MINUTES_ALREADY_EXISTS') {
               const { data: existing } = await supabase
                 .from('minutes')
@@ -645,11 +645,13 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
               }
               return null;
             }
-            console.error('[MinutesDraftRPC] business failure', {
-              errorCode: data.error_code || code,
-              message: data.message,
-            });
-            toast.error(MINUTES_RPC_ERROR_MESSAGES[code] || 'ذخیره پیش‌نویس صورت‌جلسه ناموفق بود.');
+            const failureMessage = (data as {message?:string}).message;
+          console.error('[MinutesDraftRPC] business failure', code, failureMessage);
+          if (/DECISION_(OWNER|MEMBER)_UNIT_MISMATCH/.test(code + ' ' + (failureMessage || ''))) {
+            toast.error('عضویت مسئول یا یکی از همکاران در اداره و زیرمجموعه‌های آن تأیید نشد. واحد و فرد انتخاب‌شده را بررسی کنید.');
+            return null;
+          }
+            toast.error((MINUTES_RPC_ERROR_MESSAGES[code] || 'ذخیره پیش‌نویس صورت‌جلسه ناموفق بود.') + ' (' + code + ')');
             return null;
           }
           if (data && data.success === true && data.minute_id) {
@@ -744,11 +746,13 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
           return null;
         }
         if (data && data.success === false) {
-          const code: string = data.code || data.error_code || 'INTERNAL_ERROR';
-          console.error('[MinutesUpdateRPC] business failure', {
-            errorCode: data.error_code || code,
-            message: data.message,
-          });
+          const code: string = data.error_code || data.code || 'INTERNAL_ERROR';
+          const failureMessage = (data as {message?:string}).message;
+          console.error('[MinutesUpdateRPC] business failure', code, failureMessage);
+          if (/DECISION_(OWNER|MEMBER)_UNIT_MISMATCH/.test(code + ' ' + (failureMessage || ''))) {
+            toast.error('عضویت مسئول یا یکی از همکاران در اداره و زیرمجموعه‌های آن تأیید نشد. واحد و فرد انتخاب‌شده را بررسی کنید.');
+            return null;
+          }
           if (code === 'MINUTES_VERSION_CONFLICT') {
             toast.error('این صورت‌جلسه توسط کاربر دیگری تغییر کرده است. اطلاعات را دوباره بارگذاری کنید.');
           } else if (code === 'MINUTES_NO_PERMISSION') {
@@ -766,7 +770,7 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
           } else if (code === 'MINUTE_NOT_FOUND') {
             toast.error('صورت‌جلسه یافت نشد.');
           } else {
-            toast.error(MINUTES_RPC_ERROR_MESSAGES[code] || 'ذخیره آخرین تغییرات صورت‌جلسه ناموفق بود.');
+            toast.error((MINUTES_RPC_ERROR_MESSAGES[code] || 'ذخیره آخرین تغییرات صورت‌جلسه ناموفق بود.') + ' (' + code + ')');
           }
           return null;
         }
