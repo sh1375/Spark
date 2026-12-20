@@ -77,13 +77,19 @@ async function inspectMismatch(client: ReturnType<typeof createClient>, id: stri
   if (!state.exactly_one_phone_identity) return "multiple";
   if (!state.identity_same_user || !state.identity_sub_matches_user) return "owner";
   if (!state.identity_phone_matches) return "identityPhone";
-  return state.identity_phone_verified ? "resolver" : "unverified";
+  return canRestoreFlag(state) ? "unverified" : "resolver";
+}
+
+function canRestoreFlag(s: IdentityState) {
+  return s.identity_count === 1 && s.exactly_one_phone_identity === true &&
+    s.identity_same_user === true && s.identity_sub_matches_user === true &&
+    s.identity_phone_matches === true && s.identity_phone_verified !== true;
 }
 
 async function repairCandidates(client: ReturnType<typeof createClient>, rows: Array<{user_id:string; status:string; masked_phone:string}>) {
   const candidates = rows.filter(r => r.status === "IDENTITY_REPAIR_REQUIRED");
   for (const row of rows.filter(r => r.status === "AUTH_PROFILE_MISMATCH")) {
-    if (await inspectMismatch(client, row.user_id) === "missing") candidates.push(row);
+    if (["missing", "unverified"].includes(await inspectMismatch(client, row.user_id))) candidates.push(row);
   }
   return candidates;
 }
@@ -167,7 +173,17 @@ async function repairOneIdentity(
       return { user_id: row.user_id, masked_phone: masked, success: true, status: 200, error: null };
     }
 
-    // Identity exists but non-canonical → CONFLICT, NO WRITE
+    if (canRestoreFlag(preState)) {
+      const { data: restored, error } = await supabase.rpc("reconcile_confirmed_phone_v1", {
+        p_actor: callerUserId, p_target: row.user_id, p_phone: normalized,
+      });
+      const success = restored === true && !error && isCanonicalIdentity(await getIdentityState(supabase, row.user_id, normalized));
+      const reason = error?.code === "PGRST202" ? "RECONCILE_NOT_INSTALLED"
+        : error ? "RECONCILE_DATABASE_ERROR" : restored !== true ? "RECONCILE_CONFLICT" : "IDENTITY_VERIFY_FAILED";
+      if (!success) await logRepair(supabase, row.user_id, masked, reason);
+      return { user_id: row.user_id, masked_phone: masked, success, status: success ? 200 : 409, error: success ? null : reason };
+    }
+    // Never overwrite conflicting identity data.
     if (preState.identity_count !== 0) {
       await logRepair(supabase, row.user_id, masked, "IDENTITY_STATE_CONFLICT");
       return { user_id: row.user_id, masked_phone: masked, success: false, status: 0, error: "IDENTITY_STATE_CONFLICT" };
@@ -333,12 +349,15 @@ Deno.serve(async (req: Request) => {
       }
 
       const diagnostics: Record<string,number> = {};
+      const people = [];
       for (const row of rows) {
         if (row.status !== "AUTH_PROFILE_MISMATCH") continue;
         const reason = await inspectMismatch(supabase, row.user_id).catch(() => "unavailable");
+        const { data: profile } = await supabase.from("profiles").select("full_name,phone").eq("user_id",row.user_id).maybeSingle();
+        people.push({ name: profile?.full_name || "بدون نام", phone: maskPhone(normalizeIranPhone(profile?.phone)), reason });
         diagnostics[reason] = (diagnostics[reason] ?? 0) + 1;
       }
-      return json({ ok: true, mode: "dry_run", summary, diagnostics });
+      return json({ ok: true, mode: "dry_run", summary, diagnostics, people });
     }
 
     // ── Execute: sync only SAFE_TO_SYNC users ──────────────────────────────
@@ -467,12 +486,15 @@ Deno.serve(async (req: Request) => {
       }
 
       const canaryRow = canaryCandidates[0] as { user_id: string; masked_phone: string };
+      const { data: names } = await supabase.from("profiles").select("user_id,full_name").in("user_id", canaryCandidates.map(r => r.user_id));
+      const namedResult = (r: InternalRepairResult) => ({ ...toPublic(r), name: names?.find(n => n.user_id === r.user_id)?.full_name });
       const canaryResult = await repairOneIdentity(supabase, authBaseUrl, serviceRoleKey, callerUserId, canaryRow, "repair_phone_auth_identity_canary");
 
       if (!canaryResult.success) {
         return json({
-          ok: false,
+          ok: true,
           mode: "identity_repair",
+          total: 1, failed: 1, succeeded: 0, results: [namedResult(canaryResult)],
           canary_passed: false,
           canary_result: toPublic(canaryResult),
           error: "CANARY_FAILED",
@@ -485,7 +507,7 @@ Deno.serve(async (req: Request) => {
       if (bulkErr) return json({ ok: false, error: "CLASSIFY_FAILED" }, 500);
 
       const bulkRows = bulkClassifications || [];
-      const repairNeeded = await repairCandidates(supabase, bulkRows);
+      const repairNeeded = (await repairCandidates(supabase, bulkRows)).filter(r => r.user_id !== canaryRow.user_id && canaryCandidates.some(c => c.user_id === r.user_id));
 
       const results: InternalRepairResult[] = [canaryResult];
       let skipped = 0;
@@ -550,7 +572,7 @@ Deno.serve(async (req: Request) => {
           continue;
         }
 
-        if (preState.identity_count !== 0) {
+        if (preState.identity_count !== 0 && !canRestoreFlag(preState)) {
           results.push({ user_id: r.user_id, masked_phone: maskPhone(normalized), success: false, status: 0, error: "IDENTITY_STATE_CONFLICT" });
           await logRepair(supabase, r.user_id, maskPhone(normalized), "IDENTITY_STATE_CONFLICT");
           skipped++;
@@ -564,7 +586,7 @@ Deno.serve(async (req: Request) => {
       const succeeded = results.filter(r => r.success).length;
       const failed = results.filter(r => !r.success).length;
 
-      return json({ ok: true, mode: "identity_repair", canary_passed: true, total: results.length, succeeded, failed, skipped, results: results.map(toPublic) });
+      return json({ ok: true, mode: "identity_repair", canary_passed: true, total: results.length, succeeded, failed, skipped, results: results.map(namedResult) });
     }
 
     return json({ ok: false, error: "INVALID_MODE" }, 400);

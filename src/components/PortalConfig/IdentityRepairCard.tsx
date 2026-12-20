@@ -22,13 +22,17 @@ interface DryRunSummary {
 }
 
 interface CanaryResult {
+  name?: string;
   masked_phone: string;
   success: boolean;
   status: number;
   error: string | null;
 }
 
+type IdentityDetail = { name: string; phone: string; reason: string };
+
 interface RepairResponse {
+  people?: IdentityDetail[];
   ok: boolean;
   mode: string;
   summary?: DryRunSummary;
@@ -82,6 +86,9 @@ const ERROR_LABELS: Record<string, string> = {
   NOT_SECURITY_ADMIN: 'این ابزار فقط در اختیار مدیر امنیتی فعال است.',
   ORIGIN_NOT_ALLOWED: 'نشانی مبدأ این صفحه در فهرست مجاز نیست.',
   CLASSIFY_FAILED: 'بررسی وضعیت هویت‌های موبایلی انجام نشد.',
+  RECONCILE_NOT_INSTALLED: 'تابع ترمیم نصب نشده است. فایل 05 پایگاه داده را اجرا کنید.',
+  RECONCILE_DATABASE_ERROR: 'ترمیم در پایگاه داده انجام نشد. گزارش خطای تابع ترمیم را بررسی کنید.',
+  RECONCILE_CONFLICT: 'تأیید قبلی، یکتایی یا مالکیت شماره احراز نشد. پروفایل و Auth را بررسی کنید.',
   CANARY_FAILED: 'آزمایش ایمن ناموفق بود؛ ترمیم گروهی متوقف شد.',
   PROFILE_PHONE_NULL: 'شماره موبایل در پروفایل ثبت نشده است.',
   INVALID_PHONE: 'قالب شماره موبایل معتبر نیست.',
@@ -112,6 +119,7 @@ function errorLabel(code?: string | null): string {
 export function IdentityRepairCard() {
   const [loading, setLoading] = useState(true);
   const [isSecurityAdmin, setIsSecurityAdmin] = useState(false);
+  const [people, setPeople] = useState<IdentityDetail[]>([]);
   const [diagnostics, setDiagnostics] = useState<Record<string,number>>({});
   const [summary, setSummary] = useState<DryRunSummary | null>(null);
   const [busy, setBusy] = useState<string>('');
@@ -166,6 +174,7 @@ export function IdentityRepairCard() {
     const result = await invokeBulkSync('dry_run');
     if (result?.summary) {
       setSummary(result.summary);
+      setPeople(result.people ?? []);
       setDiagnostics(result.diagnostics ?? {});
     }
   }, [invokeBulkSync]);
@@ -238,6 +247,7 @@ export function IdentityRepairCard() {
       if (result) {
         setRepairResult(result);
         if ((result.failed ?? 0) > 0) toast.error(`${result.failed} کاربر ناموفق`);
+        else if (!result.total) toast.error('حساب واجد شرایط ترمیم پیدا نشد');
         else toast.success('ترمیم هویت‌ها تکمیل شد');
         await refreshSummary();
       }
@@ -254,12 +264,12 @@ export function IdentityRepairCard() {
   if (loading || !isSecurityAdmin) return null;
 
   const safeToSync = summary?.SAFE_TO_SYNC ?? 0;
-  const repairNeeded = (summary?.IDENTITY_REPAIR_REQUIRED ?? 0) + (diagnostics.missing ?? 0);
+  const repairNeeded = (summary?.IDENTITY_REPAIR_REQUIRED ?? 0) + (diagnostics.missing ?? 0) + (diagnostics.unverified ?? 0);
   const causes: Record<string,string> = {
     phone: 'شماره حساب ورود و پروفایل متفاوت است', profile: 'وضعیت یا شماره پروفایل معتبر نیست',
     unconfirmed: 'شماره حساب ورود تأیید نشده', missing: 'شماره تأیید شده، هویت موبایلی موجود نیست و قابل ترمیم است',
     multiple: 'چند هویت یا ساختار نامعتبر', owner: 'شناسه مالک با هویت یکسان نیست',
-    identityPhone: 'شماره در هویت موبایلی متفاوت است', unverified: 'تأیید هویت موبایلی ناقص است',
+    identityPhone: 'شماره در هویت موبایلی متفاوت است', unverified: 'شماره در Auth تأیید شده و مالک و شماره یکسان‌اند، اما نشان تأیید در هویت موبایلی ثبت نشده است',
     resolver: 'هویت منطبق است اما تطبیق حساب خطا دارد', unavailable: 'جزئیات از سرویس هویت دریافت نشد',
   };
 
@@ -312,7 +322,11 @@ export function IdentityRepairCard() {
             {!!summary.AUTH_PROFILE_MISMATCH && <div className="space-y-1 rounded-xl border p-3 text-xs leading-6">
               {Object.entries(diagnostics).map(([reason,n]) => <p key={reason}>{causes[reason] ?? causes.unavailable} · {n}</p>)}
               {!Object.keys(diagnostics).length && <p>جزئیات ناهمگونی در نسخه فعلی سرویس موجود نیست.</p>}
-              <p>فقط هویت مفقود با شماره یکسان و تأییدشده قابل ترمیم خودکار است. تعارض مالک یا شماره را در حساب کاربر بررسی کنید.</p>
+              {people.map((person, i) => <div key={i} className="border-t py-2 break-words">
+                <strong>{person.name}</strong> · <bdi dir="ltr">{person.phone}</bdi>
+                <p>{causes[person.reason] ?? causes.unavailable}</p>
+                <p>{['unverified','missing'].includes(person.reason) ? 'قابل بررسی و ترمیم خودکار' : 'نیازمند بررسی دستی حساب'}</p>
+              </div>)}
             </div>}
             {safeToSync > 0 && (
               <div className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-700 dark:border-blue-900/40 dark:bg-blue-900/20 dark:text-blue-300">
@@ -321,7 +335,7 @@ export function IdentityRepairCard() {
             )}
             {safeToSync === 0 && repairNeeded > 0 && (
               <div className="rounded-xl border border-amber-100 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-700 dark:border-amber-900/40 dark:bg-amber-900/20 dark:text-amber-300">
-                شماره Auth این کاربران با پروفایل منطبق است، اما هویت موبایلی canonical آن‌ها ناقص است. ابتدا «اجرای آزمایش ایمن» را اجرا کنید.
+                شماره Auth این کاربران با پروفایل منطبق است، اما هویت موبایلی ناقص است. ترمیم ابتدا روی یک حساب واقعی انجام می‌شود و فقط پس از موفقیت ادامه می‌یابد.
               </div>
             )}
           </>
@@ -403,10 +417,10 @@ export function IdentityRepairCard() {
               <span className="text-red-600 dark:text-red-400">ناموفق: {repairResult.failed ?? 0}</span>
               {(repairResult.skipped ?? 0) > 0 && <span>ردشده: {repairResult.skipped}</span>}
             </div>
-            {repairResult.results?.some(r => !r.success && r.error) && (
+            {!!repairResult.results?.length && (
               <div className="space-y-1 mt-2">
-                {repairResult.results.filter(r => !r.success && r.error).map((r, i) => (
-                  <p key={i} className="text-xs text-red-600 dark:text-red-400">{errorLabel(r.error)}</p>
+                {repairResult.results.map((r, i) => (
+                  <p key={i} className={r.success ? 'text-xs text-green-600' : 'text-xs text-red-600'}>{r.name} <bdi dir="ltr">{r.masked_phone}</bdi> · {r.success ? 'ترمیم تأیید شد' : errorLabel(r.error)}</p>
                 ))}
               </div>
             )}
@@ -425,7 +439,7 @@ export function IdentityRepairCard() {
               <p className="text-sm text-gray-600 dark:text-gray-300">
                 {confirmAction === 'sync'
                   ? `فقط ${safeToSync} حسابی که در وضعیت «آماده همگام‌سازی» هستند بررسی می‌شوند و شماره پروفایل آن‌ها در Auth ثبت و مجدداً تأیید می‌شود. حساب‌های دارای تعارض تغییر نمی‌کنند.`
-                  : 'ابتدا هویت یک کاربر از مسیر رسمی احراز هویت، به‌صورت آزمایشی ترمیم و بررسی می‌شود. فقط در صورت موفقیت کامل، ترمیم بقیه کاربران آغاز خواهد شد.'}
+                  : 'ابتدا هویت یک کاربر واقعی ترمیم و بررسی می‌شود. فقط در صورت موفقیت کامل، ترمیم بقیه کاربران آغاز خواهد شد.'}
               </p>
               <div className="bg-blue-50 dark:bg-blue-900/20 rounded-xl px-3 py-2 text-xs text-blue-700 dark:text-blue-300">
                 پس از تأیید، کد ۶ رقمی احراز هویت دومرحله‌ای از شما خواسته می‌شود.
