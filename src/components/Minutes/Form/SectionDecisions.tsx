@@ -154,7 +154,22 @@ export function SectionDecisions({
   }, [decisions]);
 
   const buildResponsibleUnitOptions = (item: DraftDecision) => {
-    const options = orgUnits.map(unit => ({ value: unit.id, label: unit.name }));
+    const options: {value:string; label:string; sublabel?:string}[] = orgUnits.map(unit => ({
+      value: unit.id, label: unit.name,
+      sublabel: members ? ((members[unit.id]?.length ?? 0).toLocaleString('fa-IR') + ' نفر قابل انتخاب') : undefined,
+    }));
+    // A job title is not a unit. Offer a shortcut to its holder's verified unit.
+    for (const profile of profiles) {
+      const unit = orgUnits.find(u => u.id === profile.primary_unit_id);
+      if (!unit || !profile.position || !members?.[unit.id]?.includes(profile.user_id)) continue;
+      options.push({
+        value: 'post:' + profile.user_id,
+        label: profile.position + ' · ' + profileLabel(profile),
+        sublabel: 'انتخاب مسئول و واحد اصلی «' + unit.name.trim() + '»',
+      });
+    }
+    const empty = (key:string) => !!members && !key.startsWith('post:') && !members[key]?.length;
+    options.sort((a,b) => Number(empty(a.value)) - Number(empty(b.value)));
     if (item.responsibleUnitId && !orgUnits.some(unit => unit.id === item.responsibleUnitId)) {
       options.push({ value: item.responsibleUnitId, label: item.responsibleUnitNameSnapshot || 'واحد حذفشده' });
     }
@@ -229,6 +244,21 @@ export function SectionDecisions({
               value={item.responsibleUnitId || ''}
               options={buildResponsibleUnitOptions(item)}
               onChange={value => {
+                if (value.startsWith('post:')) {
+                  const person = profiles.find(p => p.user_id === value.slice(5));
+                  const target = orgUnits.find(u => u.id === person?.primary_unit_id);
+                  if (!person || !target || !members?.[target.id]?.includes(person.user_id)) return;
+                  const remaining = (item.coOwners ?? []).filter(id => id !== person.user_id);
+                  if (remaining.some(id => !members[target.id].includes(id))) {
+                    window.alert('ابتدا همکارانی را که در واحد جدید نیستند از فهرست حذف کنید.');
+                    return;
+                  }
+                  update(item.id,'responsibleUnitId',target.id);
+                  update(item.id,'responsibleUnitNameSnapshot',target.name);
+                  update(item.id,'primaryOwnerUserId',person.user_id);
+                  update(item.id,'coOwners',remaining);
+                  return;
+                }
                 const unitId = value || null;
                 const unit = orgUnits.find(candidate => candidate.id === unitId);
                 update(item.id, 'responsibleUnitId', unitId);
@@ -236,7 +266,7 @@ export function SectionDecisions({
                 update(item.id, 'responsibleUnitNameSnapshot', unit?.name || '');
               }}
                   placeholder="انتخاب واحد مسئول"
-              searchPlaceholder="جستجوی واحد سازمانی..."
+              searchPlaceholder="جستجوی واحد، سمت یا نام مسئول"
               emptyText="واحدی یافت نشد"
               disabled={!!readOnly}
             />
@@ -567,7 +597,7 @@ function People({unit,members,options,selected,onChange,disabled,id,primary}: Me
       onChange={value => { if (value && !selected.includes(value)) onChange([...selected,value]); }}
       placeholder={!unit ? 'ابتدا واحد را انتخاب کنید' : !members ? 'در انتظار فهرست اعضا' : '＋ افزودن همکار'}
       searchPlaceholder="جستجوی رئیس، اعضا و زیرمجموعه‌ها" emptyText="عضو دیگری برای این واحد یافت نشد" />
-    {unit && members && !valid.size && <p className="text-xs text-amber-600">برای این اداره و زیرمجموعه‌هایش فرد فعالی پیدا نشد.</p>}
+    {unit && members && !valid.size && <p className="text-xs text-amber-600">فرد فعالی پیدا نشد. اگر عنوان سمت را جستجو کرده‌اید، گزینه دارای نام فرد و واحد اصلی را انتخاب کنید.</p>}
     {primary && <p className="text-xs">نفر اول مسئول اجراست. سایر افراد فقط تسک خود را به‌روز می‌کنند.</p>}
     {selected.map((person,index) => <div key={person} className="flex items-center gap-2 rounded-lg bg-slate-100 px-2 py-1 text-xs dark:bg-slate-700">
       <span className="min-w-0 flex-1 break-words">{options.find(o => o.value===person)?.label || 'کاربر خارج از فهرست'}

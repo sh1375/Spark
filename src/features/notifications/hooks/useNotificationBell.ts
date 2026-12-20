@@ -244,6 +244,12 @@ export function useNotificationBell(
         onRealtimeError: (
           error
         ) => {
+          // Lifecycle polling and reconnect still run for clean page departures.
+          const close = (error as {cause?: {code?:number; wasClean?:boolean}} | null)?.cause;
+          if (close?.code === 1001 && close.wasClean === true) {
+            if (document.visibilityState === 'visible') console.warn('NotificationBell: اتصال بسته شد، تلاش برای اتصال مجدد (1001)');
+            return;
+          }
           console.error(
             'NotificationBell realtime error:',
             error

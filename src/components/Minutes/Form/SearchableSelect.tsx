@@ -47,11 +47,13 @@ export function SearchableSelect({
 
   const selected = options.find(o => o.value === value);
 
+  const searchKey = (text:string) => text.toLowerCase().replace(/[يى]/g,'ی').replace(/ك/g,'ک')
+    .replace(/ئ/g,'ی').replace(/کیفت/g,'کیفیت').replace(/[\s\u200c]+/g,'');
   const filtered = query.trim()
     ? options.filter(o => {
-        const q = query.trim().toLowerCase();
-        return o.label.toLowerCase().includes(q) ||
-               (o.sublabel?.toLowerCase().includes(q) ?? false);
+        const q = searchKey(query);
+        return searchKey(o.label).includes(q) ||
+               searchKey(o.sublabel ?? '').includes(q);
       })
     : options;
 
