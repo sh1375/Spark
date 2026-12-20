@@ -104,8 +104,8 @@ export function CoreFieldsSection(props: {
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">یادداشت‌ها</label>
-        <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2}
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">توضیحات جلسه</label>
+        <textarea aria-label="توضیحات جلسه" value={notes} onChange={e => setNotes(e.target.value)} rows={Math.min(8, Math.max(2, notes.split('\n').length))}
           className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white resize-none" />
       </div>
     </>

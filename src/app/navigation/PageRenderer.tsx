@@ -156,8 +156,20 @@ export function renderContent(props: PageRendererProps): ReactNode {
         navigate('tasks');
       };
       const openCalendar = (ids?: string[], bodyText?: string) => {
-        if (ids?.length) setChatMentionParticipants(ids);
-        if (bodyText) setChatMeetingNotes(bodyText);
+        if (!checkPermission('calendar', isAdmin, userPermissions)) {
+          toast.error('دسترسی به تقویم ندارید.');
+          return;
+        }
+        if (!ids?.length && bodyText?.trim()) {
+          // Start a fresh draft, without reusing a pending meeting or mention recipients.
+          setPendingSchedule(null);
+          setChatMentionParticipants([]);
+          setChatMeetingNotes('');
+          setSparkCalendarMeetingPrefill({ mode: 'create', notes: bodyText });
+        } else {
+          setChatMentionParticipants(ids ?? []);
+          setChatMeetingNotes(bodyText ?? '');
+        }
         navigate('calendar');
       };
       return <ChatWorkspace

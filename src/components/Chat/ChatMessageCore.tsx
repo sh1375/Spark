@@ -318,6 +318,10 @@ export function ChatMessage({
       {showMenu && (
         <ChatMessageMenu onClose={() => setShowMenu(false)}>
           {message.body && <div className="px-4 py-2 mb-1 border-b border-gray-100 dark:border-gray-800"><p className="text-xs text-gray-500 dark:text-gray-400 line-clamp-2">{message.body}</p></div>}
+          {!isDeleted && !isConfidential && message.body?.trim() && (
+            <ChatMessageMenuItem icon={<span aria-hidden="true">📅</span>} label="تنظیم جلسه"
+              onClick={() => { setShowMenu(false); onScheduleMeeting([], message.body!); }} />
+          )}
           {onRegisterAsTask && <ChatMessageMenuItem icon={<ClipboardList className="w-4 h-4 text-teal-600 dark:text-teal-400" />} label="ثبت در اقدام" labelClass="text-teal-600 dark:text-teal-400 font-medium" onClick={() => { onRegisterAsTask(message.body || '', message.id); setShowMenu(false); }} />}
           <ChatMessageMenuItem icon={<Bell className="w-4 h-4" />} label="تنظیم یادآوری" onClick={() => { setShowReminderModal(true); setShowMenu(false); }} />
           <ChatMessageMenuItem icon={<Send className="w-4 h-4" />} label="ارسال اعلان پیگیری" onClick={() => { sendFollowUp(); setShowMenu(false); }} />

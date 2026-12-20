@@ -576,6 +576,10 @@ function ChannelMessageItemInner({
               onClick={() => { onGroupTask(msg, mentionedUsers); setShowMenu(false); }} />
           )}
 
+          {!isConfidential && msg.body?.trim() && onScheduleMeeting && (
+            <MI icon={<span aria-hidden="true">📅</span>} label="تنظیم جلسه"
+              onClick={() => { setShowMenu(false); onScheduleMeeting([], msg.body!); }} />
+          )}
           {hasMentions && onScheduleMeeting && (
             <MI icon={<span className="text-teal-500 text-sm">📅</span>}
               label="تنظیم جلسه با منشن‌ها"
