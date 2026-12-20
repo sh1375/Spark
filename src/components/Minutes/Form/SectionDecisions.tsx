@@ -161,6 +161,28 @@ export function SectionDecisions({
     return options;
   };
 
+  const ownerUnitHint = (item: DraftDecision) => {
+    if (!item.primaryOwnerUserId || !members || readOnly) return null;
+    const owner = profiles.find(p => p.user_id === item.primaryOwnerUserId);
+    const unit = orgUnits.find(u => u.id === owner?.primary_unit_id);
+    const currentValid = (members[item.responsibleUnitId || ''] ?? []).includes(item.primaryOwnerUserId);
+    if (!unit || unit.id === item.responsibleUnitId || !members[unit.id]?.includes(item.primaryOwnerUserId)) return null;
+    const conflicts = (item.coOwners ?? []).filter(id => !members[unit.id].includes(id));
+    return <div className="mt-2 space-y-1 text-xs leading-6">
+      <p className={currentValid ? 'text-gray-500' : 'text-amber-600'}>
+        واحد اصلی {owner?.full_name || 'مسئول'} در ساختار سازمانی «{unit.name.trim()}» است.
+      </p>
+      {conflicts.length > 0 ? <p className="text-amber-600">
+        برای تغییر به این واحد ابتدا همکاران خارج از آن را بررسی کنید‌:
+        {' '}{conflicts.map(id => profiles.find(p => p.user_id === id)?.full_name || 'کاربر خارج از فهرست').join('، ')}
+      </p> : <button type="button" className="rounded-lg border px-3 py-2 text-teal-700 dark:text-teal-300"
+        onClick={() => {
+          update(item.id, 'responsibleUnitId', unit.id);
+          update(item.id, 'responsibleUnitNameSnapshot', unit.name);
+        }}>انتخاب واحد اصلی مسئول با حفظ همکاران</button>}
+    </div>;
+  };
+
   const availableAgendaItems = agendaItems.filter(item => item.title.trim());
 
   const renderExecutionFields = (item: DraftDecision, prefix: string) => (
@@ -219,6 +241,7 @@ export function SectionDecisions({
               disabled={!!readOnly}
             />
           )}
+          {ownerUnitHint(item)}
         </div>
       )}
 

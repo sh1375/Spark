@@ -510,6 +510,27 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
     decisions,
     profiles,
   });
+  const explainUnitMismatch = async (reason: string) => {
+    if (!reason.includes('OWNER_UNIT_MISMATCH')) {
+      toast.error('یکی از همکاران عضو واحد انتخاب‌شده یا زیرمجموعه‌های آن نیست.');
+      return;
+    }
+    const { data: directory } = await supabase.rpc('decision_directory_v1');
+    const invalid = decisions.filter(d => d.primaryOwnerUserId && d.responsiblePartyType === 'internal'
+      && !decisions.some(c => c.parentDecisionId && c.parentDecisionId === d.decisionId)
+      && directory && !directory[d.responsibleUnitId ?? '']?.includes(d.primaryOwnerUserId));
+    if (!invalid.length) {
+      toast.error('سرور واحد مسئول اصلی را نپذیرفت. در بخش مصوبات، واحد اصلی مسئول و نسخهٔ تابع ذخیره را بررسی کنید. (DECISION_OWNER_UNIT_MISMATCH)', {duration:9000});
+      return;
+    }
+    const d = invalid[0];
+    const owner = profiles.find(p => p.user_id === d.primaryOwnerUserId);
+    const unit = orgUnits.find(u => u.id === d.responsibleUnitId)?.name || d.responsibleUnitNameSnapshot || 'بدون واحد';
+    toast.error('مصوبه یا بند «' + d.title + '» — مسئول «' + (owner?.full_name || 'نامشخص') +
+      '» با واحد «' + unit + '» مطابقت ندارد. واحد یا مسئول را اصلاح کنید.' +
+      (invalid.length > 1 ? ' تعداد موارد مشابه ' + invalid.length : ''), {duration:10000});
+  };
+
   const makeDecisionsPayload = () => buildDecisionsPayload(decisions);
   const validate = () => isAdminCorrection && !correctionReason.trim()
     ? 'دلیل اصلاح مدیریتی را وارد کنید.'
@@ -616,7 +637,7 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
           });
           if (rpcError) {
             if (rpcError.message?.includes('UNIT_MISMATCH')) {
-              toast.error('یکی از همکاران عضو واحد انتخاب‌شده نیست. واحد مسئول و اسامی همکاران را بررسی کنید.');
+              await explainUnitMismatch(rpcError.message);
               return null;
             }
             console.error('[MinutesDraftRPC] create failed', {
@@ -648,7 +669,7 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
             const failureMessage = (data as {message?:string}).message;
           console.error('[MinutesDraftRPC] business failure', code, failureMessage);
           if (/DECISION_(OWNER|MEMBER)_UNIT_MISMATCH/.test(code + ' ' + (failureMessage || ''))) {
-            toast.error('عضویت مسئول یا یکی از همکاران در اداره و زیرمجموعه‌های آن تأیید نشد. واحد و فرد انتخاب‌شده را بررسی کنید.');
+            await explainUnitMismatch(code + ' ' + (failureMessage || ''));
             return null;
           }
             toast.error((MINUTES_RPC_ERROR_MESSAGES[code] || 'ذخیره پیش‌نویس صورت‌جلسه ناموفق بود.') + ' (' + code + ')');
@@ -734,7 +755,7 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
           : await supabase.rpc('update_minutes_draft', updateArgs);
         if (rpcError) {
             if (rpcError.message?.includes('UNIT_MISMATCH')) {
-              toast.error('یکی از همکاران عضو واحد انتخاب‌شده نیست. واحد مسئول و اسامی همکاران را بررسی کنید.');
+              await explainUnitMismatch(rpcError.message);
               return null;
             }
           console.error('[MinutesUpdateRPC] update failed', {
@@ -750,7 +771,7 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
           const failureMessage = (data as {message?:string}).message;
           console.error('[MinutesUpdateRPC] business failure', code, failureMessage);
           if (/DECISION_(OWNER|MEMBER)_UNIT_MISMATCH/.test(code + ' ' + (failureMessage || ''))) {
-            toast.error('عضویت مسئول یا یکی از همکاران در اداره و زیرمجموعه‌های آن تأیید نشد. واحد و فرد انتخاب‌شده را بررسی کنید.');
+            await explainUnitMismatch(code + ' ' + (failureMessage || ''));
             return null;
           }
           if (code === 'MINUTES_VERSION_CONFLICT') {
