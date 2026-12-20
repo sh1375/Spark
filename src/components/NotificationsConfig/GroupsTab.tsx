@@ -116,7 +116,7 @@ export function GroupsTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-3">
+      <div data-mobile="group-tools" className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-start gap-2 flex-1 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-xl p-3 text-sm text-amber-700 dark:text-amber-400">
           <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
           اعلان‌های فعال برای گروه کاربری انتخاب‌شده اعمال می‌شود.
@@ -141,7 +141,7 @@ export function GroupsTab() {
               const allOn = allEnabledForCat(cat);
               return (
                 <div key={cat} className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 overflow-hidden">
-                  <div className="flex items-center justify-between px-5 py-3 bg-gray-50 dark:bg-gray-700/50 border-b border-gray-100 dark:border-gray-700">
+                  <div data-mobile="notice-rule" className="flex items-center justify-between px-5 py-3 bg-gray-50 dark:bg-gray-700/50 border-b border-gray-100 dark:border-gray-700">
                     <span className="font-semibold text-gray-700 dark:text-gray-200 text-sm">{cat}</span>
                     <div className="flex items-center gap-2">
                       <span className="text-xs text-gray-400">{allOn ? 'همه فعال' : 'برخی غیرفعال'}</span>
@@ -150,7 +150,7 @@ export function GroupsTab() {
                   </div>
                   <div className="divide-y divide-gray-100 dark:divide-gray-700">
                     {items.map(n => (
-                      <div key={n.key} className="flex items-center justify-between px-5 py-3 hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors">
+                      <div data-mobile="notice-rule" key={n.key} className="flex items-center justify-between px-5 py-3 hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors">
                         <div className="flex items-center gap-3">
                           <Bell className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
                           <span className="text-sm text-gray-700 dark:text-gray-300">{n.label}</span>

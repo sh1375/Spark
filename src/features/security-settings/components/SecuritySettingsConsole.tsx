@@ -229,7 +229,7 @@ export function SecuritySettingsConsole() {
         <div className="space-y-3">
           <div>
             <label className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-2 block">سیاست MFA</label>
-            <div className="flex gap-2">
+            <div data-mobile="scope-tabs" className="flex gap-2">
               {(['disabled', 'optional', 'required'] as MfaPolicy[]).map((p) => (
                 <button
                   key={p}

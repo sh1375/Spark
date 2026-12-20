@@ -6,7 +6,7 @@ export function GroupSelector({ groups, selected, onSelect }: { groups: UserGrou
   const [open, setOpen] = useState(false);
   const current = groups.find(g => g.id === selected);
   return (
-    <div className="relative">
+    <div data-mobile="group-picker" className="relative">
       <button onClick={() => setOpen(v => !v)}
         className="flex items-center gap-3 px-4 py-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-xl text-sm text-gray-700 dark:text-gray-200 hover:border-amber-400 transition-colors min-w-52">
         <GroupIcon className="w-4 h-4 text-amber-500 flex-shrink-0" />

@@ -67,7 +67,7 @@ export function TaskViewTabs({ taskTab, setTaskTab, createdByMeCount, viewMode, 
   viewMode: TaskViewMode; setViewMode: (mode: TaskViewMode) => void;
 }) {
   return <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-    <div className="flex gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1 dark:bg-slate-800" role="group" aria-label="محدوده اقدامات">
+    <div data-mobile="flow-tabs" className="flex gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1 dark:bg-slate-800" role="group" aria-label="محدوده اقدامات">
       {([{ key: 'assigned_to_me', label: 'کارتابل من' }, { key: 'created_by_me', label: `ایجادشده توسط من (${formatCount(createdByMeCount)})` }, { key: 'all', label: 'همه اقدامات' }] as const).map(tab => <button key={tab.key} type="button" aria-pressed={taskTab === tab.key} onClick={() => setTaskTab(tab.key)} className={`spark-press-feedback whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium ${taskTab === tab.key ? 'bg-white text-violet-700 shadow-sm dark:bg-slate-700 dark:text-violet-200' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'}`}>{tab.label}</button>)}
     </div>
     <div className="inline-flex w-fit items-center gap-1 rounded-xl border border-slate-200 p-1 dark:border-slate-700" role="group" aria-label="نحوه نمایش">

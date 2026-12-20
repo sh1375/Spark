@@ -105,7 +105,7 @@ export function JalaliDateFilter({
         )}
       </div>
       {open && (
-        <div className="absolute z-50 top-full mt-1 left-0">
+        <div data-mobile="date-popup" className="absolute z-50 top-full mt-1 left-0">
           <div
             className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-600 p-4 w-72"
             dir="rtl"

@@ -645,7 +645,7 @@ export function GroupsPage({ currentUserId, isAdmin }: { currentUserId: string |
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 bg-gray-100 dark:bg-gray-800 rounded-xl p-1">
+      <div data-mobile="flow-tabs" className="flex gap-1 bg-gray-100 dark:bg-gray-800 rounded-xl p-1">
         {tabs.map(t => {
           const Icon = t.icon;
           return (

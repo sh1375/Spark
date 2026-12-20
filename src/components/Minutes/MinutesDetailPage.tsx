@@ -439,7 +439,7 @@ export function MinutesDetailPage({ onNavigate, minuteId, currentUserId, isAdmin
       {/* Tabs */}
       <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
         {/* Tab bar */}
-        <div className="flex overflow-x-auto border-b border-gray-100 dark:border-gray-700">
+        <div data-mobile="flow-tabs" className="flex overflow-x-auto border-b border-gray-100 dark:border-gray-700">
           {TABS.map(t => {
             const Icon = t.icon;
             return (

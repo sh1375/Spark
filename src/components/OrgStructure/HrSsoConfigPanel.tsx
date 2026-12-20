@@ -66,7 +66,7 @@ function HrSsoConfigPanel({ configs, onSave }: {
       </div>
 
       {/* Type tabs */}
-      <div className="flex border-b border-gray-100 dark:border-gray-700">
+      <div data-mobile="panel-tabs" className="flex border-b border-gray-100 dark:border-gray-700">
         <button
           onClick={() => setActiveTab('hr')}
           className={`flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium transition-colors ${activeTab === 'hr' ? 'text-blue-600 dark:text-blue-400 border-b-2 border-blue-600 dark:border-blue-400' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'}`}

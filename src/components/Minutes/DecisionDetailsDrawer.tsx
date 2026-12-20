@@ -133,7 +133,7 @@ export function DecisionDetailsDrawer({ decision, onClose }: DecisionDetailsDraw
         </div>
 
         {/* Tabs */}
-        <div className="flex shrink-0 overflow-x-auto border-b border-gray-100 px-5 dark:border-gray-700">
+        <div data-mobile="flow-tabs" className="flex shrink-0 overflow-x-auto border-b border-gray-100 px-5 dark:border-gray-700">
           {tabs.map(t => (
             <button
               key={t.id}

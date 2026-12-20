@@ -431,7 +431,7 @@ export function PortalConfigPage({ currentUserId }: Props) {
         const isOpen = expandedGroups.has(group.key);
         return (
           <div key={group.key}>
-            <button onClick={() => toggleGroup(group.key)}
+            <button aria-expanded={isOpen} onClick={() => toggleGroup(group.key)}
               className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 rounded-xl transition-colors uppercase tracking-wider">
               <span className="flex items-center gap-2"><Icon className="w-3.5 h-3.5" />{group.label}</span>
               {isOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronLeft className="w-3 h-3" />}
@@ -439,7 +439,7 @@ export function PortalConfigPage({ currentUserId }: Props) {
             {isOpen && (
               <div className="mr-4 border-r border-gray-100 dark:border-gray-700 pr-2 space-y-0.5 mt-0.5">
                 {group.sub.map(s => (
-                  <button key={s.key} onClick={() => { setActiveSection(s.key); onSelect?.(); }}
+                  <button key={s.key} aria-current={activeSection === s.key ? "page" : undefined} onClick={() => { setActiveSection(s.key); onSelect?.(); }}
                     className={`w-full text-right px-3 py-1.5 text-sm rounded-xl transition-colors ${activeSection === s.key ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 font-medium' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>
                     {s.label}
                   </button>
@@ -453,16 +453,16 @@ export function PortalConfigPage({ currentUserId }: Props) {
   );
 
   return (
-    <div className="flex h-full overflow-hidden bg-gray-50 dark:bg-gray-900" dir="rtl">
+    <div data-mobile="config-shell" className="flex h-full overflow-hidden bg-gray-50 dark:bg-gray-900" dir="rtl">
       {mobileSidebarOpen && (
         <div className="fixed inset-0 z-[200] lg:hidden" onClick={() => setMobileSidebarOpen(false)}>
           <div className="absolute inset-0 bg-black/50" />
-          <div className="absolute top-0 right-0 h-full w-64 bg-white dark:bg-gray-800 flex flex-col shadow-2xl" onClick={e => e.stopPropagation()}>
+          <div data-mobile="config-drawer" className="absolute top-0 right-0 h-full w-64 bg-white dark:bg-gray-800 flex flex-col shadow-2xl" onClick={e => e.stopPropagation()}>
             <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between flex-shrink-0">
               <h2 className="font-bold text-gray-800 dark:text-white flex items-center gap-2 text-sm">
                 <Settings className="w-4 h-4 text-blue-500" /> پیکربندی
               </h2>
-              <button onClick={() => setMobileSidebarOpen(false)} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-400">
+              <button aria-label="بستن منوی پیکربندی" onClick={() => setMobileSidebarOpen(false)} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-400">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -483,9 +483,9 @@ export function PortalConfigPage({ currentUserId }: Props) {
       </div>
 
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-        <div className="flex items-center justify-between px-4 py-3 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex-shrink-0 gap-3">
+        <div data-mobile="config-bar" className="flex items-center justify-between px-4 py-3 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex-shrink-0 gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <button onClick={() => setMobileSidebarOpen(true)}
+            <button aria-label="باز کردن منوی پیکربندی" onClick={() => setMobileSidebarOpen(true)}
               className="lg:hidden p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-500 flex-shrink-0">
               <Menu className="w-5 h-5" />
             </button>
@@ -495,12 +495,12 @@ export function PortalConfigPage({ currentUserId }: Props) {
               <span className="text-gray-700 dark:text-gray-200 font-medium truncate">{breadcrumb}</span>
             </div>
           </div>
-          {activeSection !== 'group_events' && <button onClick={() => { loadConfigs(); }}
+          {activeSection !== 'group_events' && <button aria-label="به‌روزرسانی پیکربندی" onClick={() => { loadConfigs(); }}
             className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-400 transition-colors flex-shrink-0">
             <RefreshCw className="w-4 h-4" />
           </button>}
         </div>
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+        <div data-mobile="config-body" className="flex-1 overflow-y-auto p-4 sm:p-5">
           <LoadErrorBoundary key={activeSection}>
             <Suspense fallback={(
               <div className="flex items-center justify-center py-20">

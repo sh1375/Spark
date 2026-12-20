@@ -435,7 +435,7 @@ export function AiSettingsPanel() {
         <Brain className="text-blue-600" />
         مدیریت هوش مصنوعی اسپارک
       </h3>
-      <div className="flex flex-wrap gap-2">
+      <div data-mobile="panel-tabs" className="flex flex-wrap gap-2">
         {['اتصال و مدل', 'ظرفیت و برنامه زمانی', 'سهمیه کاربران', 'گزارش و خروجی'].map((name, i) => (
           <button
             type="button"

@@ -106,7 +106,7 @@ export function GroupsTab() {
       {selectedGroup && !loading && (
         <>
           <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 overflow-hidden">
-            <div className="grid grid-cols-3 px-5 py-3 bg-gray-50 dark:bg-gray-700/50 border-b border-gray-100 dark:border-gray-700 text-xs font-semibold text-gray-500 dark:text-gray-400">
+            <div data-mobile="rule-heading" className="grid grid-cols-3 px-5 py-3 bg-gray-50 dark:bg-gray-700/50 border-b border-gray-100 dark:border-gray-700 text-xs font-semibold text-gray-500 dark:text-gray-400">
               <span>دسته پیامک</span>
               <span className="text-center">فعال</span>
               <span className="text-center">سرویس‌دهنده</span>
@@ -115,7 +115,7 @@ export function GroupsTab() {
               {SMS_CATEGORIES.map(cat => {
                 const rule = getRuleFor(cat.key);
                 return (
-                  <div key={cat.key} className="grid grid-cols-3 items-center px-5 py-3.5 hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors gap-4">
+                  <div data-mobile="rule-row" key={cat.key} className="grid grid-cols-3 items-center px-5 py-3.5 hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors gap-4">
                     <div className="flex items-center gap-2">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${CATEGORY_COLORS[cat.key] || ''}`}>{cat.label}</span>
                     </div>
@@ -126,7 +126,7 @@ export function GroupsTab() {
                       {rule.enabled ? (
                         <div className="relative">
                           <select
-                            value={rule.provider_id || ''}
+                            aria-label={`سرویس‌دهنده ${cat.label}`} value={rule.provider_id || ''}
                             onChange={e => setRule(cat.key, 'provider_id', e.target.value || null)}
                             className="appearance-none text-xs pr-2 pl-6 py-1.5 border border-gray-200 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-202 focus:outline-none focus:ring-1 focus:ring-green-500 max-w-36 [&>option]:bg-white [&>option]:text-gray-900 dark:[&>option]:bg-gray-700 dark:[&>option]:text-white"
                           >

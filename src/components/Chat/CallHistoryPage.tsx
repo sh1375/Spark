@@ -173,7 +173,7 @@ export function CallHistoryPage({ currentUserId, onStartCall, onClose }: Props) 
         </div>
 
         {/* Tabs */}
-        <div role="group" aria-label="فیلتر تاریخچه تماس" className="flex bg-gray-100 dark:bg-gray-800 rounded-xl p-1 gap-1">
+        <div data-mobile="panel-tabs" role="group" aria-label="فیلتر تاریخچه تماس" className="flex bg-gray-100 dark:bg-gray-800 rounded-xl p-1 gap-1">
           {([{ key: 'all', label: 'همه' }, { key: 'missed', label: 'از دست رفته' }] as const).map(t => (
             <button
               key={t.key}

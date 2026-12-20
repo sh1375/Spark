@@ -285,7 +285,7 @@ export function OrgStructurePage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 bg-gray-100 dark:bg-gray-800 p-1 rounded-2xl overflow-x-auto">
+      <div data-mobile="flow-tabs" className="flex gap-1 bg-gray-100 dark:bg-gray-800 p-1 rounded-2xl overflow-x-auto">
         {[
           { key: 'chart', label: 'نمودار', icon: Link2 },
           { key: 'list', label: 'فهرست سمت‌ها', icon: Briefcase },

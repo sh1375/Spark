@@ -558,7 +558,7 @@ export function ManagementScopeWorkspace({ focus, onOpenMinute, onChanged }: { f
         </div>
 
         <div className="p-4">
-          <div className="mb-3 grid grid-cols-3 gap-2 rounded-xl bg-slate-950/45 p-1">
+          <div data-mobile="scope-tabs" className="mb-3 grid grid-cols-3 gap-2 rounded-xl bg-slate-950/45 p-1">
             <button type="button" onClick={() => switchTab('minutes')} className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs font-semibold transition ${tab === 'minutes' ? 'bg-blue-500/15 text-blue-200 shadow-sm' : 'text-slate-500 hover:text-slate-300'}`}><FileText className="h-4 w-4" />صورت‌جلسات <span className="rounded-md bg-slate-950/50 px-1.5 py-0.5 text-[9px]">{nf.format(minuteTotal)}</span></button>
             <button type="button" onClick={() => switchTab('decisions')} className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs font-semibold transition ${tab === 'decisions' ? 'bg-violet-500/15 text-violet-200 shadow-sm' : 'text-slate-500 hover:text-slate-300'}`}><Target className="h-4 w-4" />مصوبات <span className="rounded-md bg-slate-950/50 px-1.5 py-0.5 text-[9px]">{nf.format(decisionTotal)}</span></button>
             <button type="button" onClick={() => switchTab('tasks')} className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs font-semibold transition ${tab === 'tasks' ? 'bg-cyan-500/15 text-cyan-200 shadow-sm' : 'text-slate-500 hover:text-slate-300'}`}><ListTodo className="h-4 w-4" />اقدامات <span className="rounded-md bg-slate-950/50 px-1.5 py-0.5 text-[9px]">{nf.format(taskTotal)}</span></button>

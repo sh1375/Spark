@@ -36,7 +36,7 @@ export function SystemMonitoringPage() {
 
   return (
     <div className="space-y-5" dir="rtl">
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+      <div data-mobile="monitor-tabs" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         {TABS.map(tab => {
           const Icon = tab.icon;
           const active = section === tab.key;

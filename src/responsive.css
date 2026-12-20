@@ -107,7 +107,7 @@ details > summary {
    * utility sizes on phones while keeping comfortable 44px touch targets. */
   .app-responsive-content .p-5,
   .app-responsive-content .p-6 {
-    padding: 0.875rem !important;
+    padding: 0.75rem !important;
   }
 
   .app-responsive-content .p-8 {
@@ -116,12 +116,12 @@ details > summary {
 
   .app-responsive-content .px-6,
   .app-responsive-content .px-8 {
-    padding-inline: 0.875rem !important;
+    padding-inline: 0.75rem !important;
   }
 
   .app-responsive-content .py-6,
   .app-responsive-content .py-8 {
-    padding-block: 0.875rem !important;
+    padding-block: 0.75rem !important;
   }
 
   /* Legacy empty/loading states often reserved desktop-sized whitespace. */
@@ -134,7 +134,7 @@ details > summary {
   }
 
   .app-responsive-content .gap-6 {
-    gap: 0.875rem !important;
+    gap: 0.75rem !important;
   }
 
   .app-responsive-content .gap-5 {
@@ -142,7 +142,7 @@ details > summary {
   }
 
   .app-responsive-content .space-y-6 > :not([hidden]) ~ :not([hidden]) {
-    margin-top: 0.875rem !important;
+    margin-top: 0.75rem !important;
   }
 
   .app-responsive-content .space-y-5 > :not([hidden]) ~ :not([hidden]) {
@@ -154,7 +154,7 @@ details > summary {
   }
 
   .app-responsive-content .mb-6 {
-    margin-bottom: 0.875rem !important;
+    margin-bottom: 0.75rem !important;
   }
 
   /* Phone typography should prioritize information density. */
@@ -328,4 +328,152 @@ details > summary {
   [data-spark-switch].relative > .absolute.rounded-full {
     transition: none;
   }
+}
+
+/* Phone layouts: keep touch targets independent of visual density. */
+@media (max-width: 639px) {
+  [data-mobile="config-shell"] {
+    position: relative;
+    min-width: 0;
+  }
+  [data-mobile="config-drawer"] {
+    width: min(86vw, 19rem);
+    padding-bottom: env(safe-area-inset-bottom);
+    overflow-wrap: anywhere;
+  }
+  [data-mobile="config-bar"] {
+    padding: 2px 6px;
+    flex-shrink: 0;
+  }
+  [data-mobile="config-bar"] button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    min-height: 44px;
+  }
+  [data-mobile="config-bar"] .flex { gap: 4px; }
+  [data-mobile="config-bar"] .truncate {
+    white-space: normal;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  [data-mobile="config-body"] {
+    padding: 10px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  [data-mobile="config-body"] :is(.p-4, .p-5, .p-6) { padding: 10px !important; }
+  [data-mobile="config-body"] :is(.px-5, .px-6) { padding-inline: 10px !important; }
+  [data-mobile="config-body"] .gap-4 { gap: 10px; }
+  [data-mobile="config-body"] .space-y-4 > :not(:last-child) { margin-block-end: 10px; }
+  [data-mobile="config-body"] .text-sm { font-size: 13px; }
+  [data-mobile="config-body"] :is(h1,h2,h3) {
+    font-size: 16px;
+    line-height: 1.6;
+  }
+  [data-mobile="config-body"] :is(input, select, textarea) {
+    max-width: 100%;
+    min-width: 0;
+  }
+  [data-mobile="config-body"] select { text-overflow: ellipsis; }
+  [data-mobile="config-body"] button > svg { flex-shrink: 0; }
+
+  /* Short navigation stays fully visible; long strips scroll locally. */
+  [data-mobile="sms-tabs"], [data-mobile="panel-tabs"], [data-mobile="scope-tabs"] {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    max-width: 100%;
+  }
+  [data-mobile="panel-tabs"] {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 122px), 1fr));
+  }
+  .app-responsive-content :is([data-mobile="sms-tabs"], [data-mobile="panel-tabs"], [data-mobile="scope-tabs"]) > button {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 4px;
+    font-size: 12px;
+    line-height: 1.55;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  [data-mobile="sms-tabs"] > button > svg { display: none; }
+  .app-responsive-content :is([data-mobile="flow-tabs"], .mobile-scroll-actions) {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    flex-wrap: nowrap;
+  }
+  .app-responsive-content :is([data-mobile="flow-tabs"], .mobile-scroll-actions) > button {
+    flex-shrink: 0;
+    min-width: max-content;
+    white-space: nowrap;
+  }
+  .app-responsive-content [data-mobile="flow-tabs"] > button {
+    flex: 1 0 auto;
+    padding: 6px 10px;
+    font-size: 13px;
+    gap: 4px;
+  }
+
+  [data-mobile="monitor-tabs"], [data-mobile="sms-stats"], [data-mobile="report-fields"],
+  [data-mobile="notice-fields"], [data-mobile="sms-row"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  [data-mobile="notice-stats"] { gap: 6px; }
+  .app-responsive-content :is([data-mobile="monitor-tabs"], [data-mobile="sms-stats"], [data-mobile="notice-stats"]) > * {
+    padding: 8px !important;
+    gap: 6px;
+  }
+  [data-mobile="monitor-tabs"] > button, [data-mobile="notice-stats"] > div {
+    flex-direction: column;
+    text-align: center;
+  }
+  [data-mobile="monitor-tabs"] .truncate { white-space: normal; overflow-wrap: anywhere; }
+  .app-responsive-content :is([data-mobile="sms-stats"], [data-mobile="notice-stats"]) .text-2xl {
+    font-size: 18px !important;
+    line-height: 1.4;
+  }
+  [data-mobile="sms-stats"] svg { width: 17px; height: 17px; }
+  [data-mobile="report-tools"], [data-mobile="report-details"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  [data-mobile="report-fields"] > :last-child, [data-mobile="notice-fields"] > :nth-child(n+3),
+  [data-mobile="sms-row"] > :first-child, [data-mobile="rule-row"] > :last-child {
+    grid-column: 1 / -1;
+  }
+  :is([data-mobile="report-fields"], [data-mobile="notice-fields"]) > *,
+  [data-mobile="report-fields"] select, [data-mobile="notice-fields"] select,
+  [data-mobile="group-picker"], [data-mobile="rule-row"] > :last-child > div,
+  [data-mobile="rule-row"] select, [data-mobile="date-popup"] > div {
+    width: 100%;
+    max-width: 100%;
+  }
+  [data-mobile="date-popup"] { width: min(100%, 18rem); }
+  [data-mobile="report-actions"] { justify-content: flex-end; gap: 6px; }
+  [data-mobile="report-actions"] button { padding: 6px 10px; font-size: 12px; }
+  [data-mobile="sms-row"] { padding: 10px; overflow-wrap: anywhere; }
+  [data-mobile="sms-row"] :is(.truncate, .whitespace-nowrap) { white-space: normal; }
+  [data-mobile="rule-heading"] { display: none; }
+  [data-mobile="rule-row"] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    padding-block: 8px;
+  }
+  [data-mobile="rule-row"] > :last-child:not(:has(select)) { display: none; }
+  [data-mobile="group-tools"], [data-mobile="notice-rule"] { gap: 8px; }
+  [data-mobile="notice-rule"] > :last-child { flex-shrink: 0; }
+}
+@media (max-width: 370px) {
+  [data-mobile="sms-tabs"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  [data-mobile="config-bar"] .flex > svg { display: none; }
 }

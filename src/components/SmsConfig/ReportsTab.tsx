@@ -165,7 +165,7 @@ export function ReportsTab() {
 
   return (
     <div className="space-y-4" dir="rtl">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div data-mobile="sms-stats" className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
           { label: 'کل درخواست‌ها',  value: stats.total,   cls: 'bg-gray-50 dark:bg-gray-700/50 text-gray-700 dark:text-gray-200', icon: <BarChart2 className="w-5 h-5 text-gray-400" /> },
           { label: 'ارسال شده',       value: stats.sent,    cls: 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300', icon: <CheckCircle className="w-5 h-5 text-green-500" /> },
@@ -182,10 +182,10 @@ export function ReportsTab() {
         ))}
       </div>
 
-      <div className="flex flex-wrap gap-3 items-center justify-between">
-        <div className="flex gap-2 flex-wrap">
+      <div data-mobile="report-tools" className="flex flex-wrap gap-3 items-center justify-between">
+        <div data-mobile="report-fields" className="flex gap-2 flex-wrap">
           <div className="relative">
-            <select value={filterStatus} onChange={e => { setFilterStatus(e.target.value); setPage(0); }}
+            <select aria-label="وضعیت ارسال" value={filterStatus} onChange={e => { setFilterStatus(e.target.value); setPage(0); }}
               className="appearance-none text-sm pr-3 pl-7 py-2 border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500">
               <option value="all">همه وضعیت‌ها</option>
               <option value="sent">ارسال شده</option>
@@ -196,7 +196,7 @@ export function ReportsTab() {
             <ChevronDown className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
           </div>
           <div className="relative">
-            <select value={filterCategory} onChange={e => { setFilterCategory(e.target.value); setPage(0); }}
+            <select aria-label="دسته پیامک" value={filterCategory} onChange={e => { setFilterCategory(e.target.value); setPage(0); }}
               className="appearance-none text-sm pr-3 pl-7 py-2 border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500">
               <option value="all">همه دسته‌ها</option>
               {SMS_CATEGORIES.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
@@ -207,7 +207,7 @@ export function ReportsTab() {
             <JalaliDateFilter value={filterDate} onChange={(v) => { setFilterDate(v); setPage(0); }} />
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div data-mobile="report-actions" className="flex items-center gap-2">
           <span className="hidden sm:inline text-[11px] text-gray-400">نگهداری خودکار: ۷۲ ساعت</span>
           <button
             type="button"
@@ -256,7 +256,7 @@ export function ReportsTab() {
                     onClick={() => setExpanded(isOpen ? null : log.id)}
                     className="w-full text-right hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors"
                   >
-                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto_auto] gap-2 sm:gap-3 px-4 py-3 items-center">
+                    <div data-mobile="sms-row" className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto_auto] gap-2 sm:gap-3 px-4 py-3 items-center">
                       <div className="flex flex-col gap-0.5 min-w-0">
                         <p className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">
                           {log.message ? log.message.slice(0, 80) + (log.message.length > 80 ? '...' : '') : '—'}
@@ -310,7 +310,7 @@ export function ReportsTab() {
                           </div>
                         );
                       })()}
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                      <div data-mobile="report-details" className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                         <div className="bg-white dark:bg-gray-800 rounded-xl p-3 border border-gray-100 dark:border-gray-700">
                           <p className="text-gray-400 mb-0.5">نوع عملیات</p>
                           <p className="font-medium text-gray-700 dark:text-gray-200">

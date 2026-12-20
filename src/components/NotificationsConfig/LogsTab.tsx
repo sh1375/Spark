@@ -126,7 +126,7 @@ export function LogsTab() {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-3">
+      <div data-mobile="notice-stats" className="grid grid-cols-3 gap-3">
         {[
           { label: 'کل اعلان‌ها', value: totalCount, icon: Bell, color: 'text-amber-500 bg-amber-50 dark:bg-amber-900/20' },
           { label: 'خوانده‌شده', value: readCount, icon: CheckCircle, color: 'text-green-500 bg-green-50 dark:bg-green-900/20' },
@@ -144,7 +144,7 @@ export function LogsTab() {
         ))}
       </div>
 
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-4 flex flex-wrap gap-3 items-end">
+      <div data-mobile="notice-fields" className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-4 flex flex-wrap gap-3 items-end">
         <div className="flex-1 min-w-36">
           <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">دسته‌بندی</label>
           <div className="relative">
@@ -183,7 +183,7 @@ export function LogsTab() {
           <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">تاریخ</label>
           <JalaliDateFilter value={filterDate} onChange={setFilterDate} />
         </div>
-        <div className="flex items-center gap-2">
+        <div data-mobile="report-actions" className="flex items-center gap-2">
           <span className="hidden lg:inline text-[11px] text-gray-400">نگهداری خودکار: ۷ روز</span>
           <button
             type="button"
