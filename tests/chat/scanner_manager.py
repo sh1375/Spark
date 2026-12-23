@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy/document-scanner"))
-import bundle, manager, database
+import bundle, manager, database, acquire
 
 
 class Release(unittest.TestCase):
@@ -37,7 +37,7 @@ class Release(unittest.TestCase):
         for name in bundle.ASSETS:
             (self.source / name).write_text("txt" if name == "enabled" else "fixture")
         m = dict(
-            schema="spark-scanner-v1",
+            schema="spark-scanner-v2",
             version=version,
             image=self.image,
             sha256={n: bundle.digest(self.source / n) for n in bundle.ASSETS},
@@ -64,6 +64,34 @@ class Release(unittest.TestCase):
         (self.source / "manifest.sig").write_text("invalid")
         with self.assertRaises(subprocess.CalledProcessError):
             bundle.validate(self.source, self.public)
+
+    def test_cdn_denial_does_not_export(self):
+        cache = self.root / "cache"
+        output = self.root / "export"
+        cache.mkdir(mode=0o700)
+        state = cache / "freshclam.dat"
+        state.write_bytes(b"fixture")
+        with patch.object(
+            acquire.subprocess, "check_output", return_value="ClamAV 1.4.7"
+        ), patch.object(
+            acquire.subprocess,
+            "run",
+            side_effect=subprocess.CalledProcessError(1, "freshclam"),
+        ) as attempt, patch.object(
+            acquire.os, "geteuid", return_value=cache.stat().st_uid or 65532
+        ), patch.object(
+            acquire.pwd, "getpwuid"
+        ) as account:
+            account.return_value.pw_name = "release"
+            if cache.stat().st_uid == 0:
+                with self.assertRaises(ValueError):
+                    acquire.acquire(cache, output)
+            else:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    acquire.acquire(cache, output)
+                attempt.assert_called_once()
+        self.assertFalse(output.exists())
+        self.assertEqual(state.read_bytes(), b"fixture")
 
     def test_clock(self):
         database.fresh({"timestamp": int(time.time())})

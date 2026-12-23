@@ -45,7 +45,7 @@ def validate(folder, key, floor=0):
     )
     m = json.loads((folder / "manifest.json").read_text())
     if (
-        m["schema"] != "spark-scanner-v1"
+        m["schema"] != "spark-scanner-v2"
         or type(m["version"]) is not int
         or not floor < m["version"] < 10**16
     ):
@@ -60,6 +60,7 @@ def validate(folder, key, floor=0):
 
 
 def build(version, image, db, policy, key, out):
+    before = {n: digest(db / n) for n in FILES}
     out.mkdir(mode=0o700)
     image_id = subprocess.check_output(
         ["docker", "image", "inspect", "--format", "{{.Id}}", image], text=True
@@ -70,6 +71,11 @@ def build(version, image, db, policy, key, out):
             "run",
             "--rm",
             "--network=none",
+            "--security-opt=no-new-privileges:true",
+            "--user=65532:65532",
+            "--tmpfs=/tmp:size=128m,noexec,nosuid,nodev",
+            "--pids-limit=64",
+            "--memory=3g",
             "--read-only",
             "--cap-drop=ALL",
             "-v",
@@ -78,8 +84,8 @@ def build(version, image, db, policy, key, out):
             "python3",
             image_id,
             "-B",
-            "-c",
-            "from database import verify; print(verify())",
+            "worker.py",
+            "--test",
         ],
         check=True,
     )
@@ -89,8 +95,12 @@ def build(version, image, db, policy, key, out):
     for name in FILES:
         shutil.copyfile(db / name, out / name)
     shutil.copyfile(policy, out / "enabled")
+    if any(digest(out / n) != before[n] for n in FILES):
+        raise ValueError("Database changed during acceptance")
+    if not set((out / "enabled").read_text().split()) <= FORMATS:
+        raise ValueError("Unsupported extension")
     manifest = dict(
-        schema="spark-scanner-v1",
+        schema="spark-scanner-v2",
         version=int(version),
         image=image_id,
         sha256={n: digest(out / n) for n in ASSETS},

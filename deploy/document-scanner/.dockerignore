@@ -4,3 +4,6 @@
 !database.py
 !server.py
 !probe.py
+!sandbox.py
+!worker.py
+!clamav-1.4.7.deb

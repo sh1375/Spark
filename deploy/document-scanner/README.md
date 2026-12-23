@@ -23,32 +23,67 @@ To disable all documents stop the scanner project or promote a signed release wi
 
 Run tests/chat/document_parser.py with deploy/document-scanner on PYTHONPATH and test-only python-docx, python-pptx 1.0.2, xlwt, xlsxwriter, odfpy and py7zr installed alongside requirements. Run tests/chat/document_browser.py with Python Playwright, CHROME_BIN and Vite on loopback port 5144. The browser test mocks the Edge and Storage transports. It cannot certify the live proxy, TLS or RLS.
 
-## Signed service release
+## Release trust and offline distribution (v2)
 
-Build on an approved connected release host in this directory. The runtime does not download anything. Pin the reviewed Debian trixie-slim digest, use a matching immutable APT snapshot or mirror if the pinned packages have rotated, and use an approved Python package mirror. Never silently substitute versions. Keep the signing private key outside the build context and the bundle. Enroll the corresponding RSA or EC public key independently at /etc/spark/scanner-release.pub on each target, root-owned and protected against modification. Protect the incoming directory and Manager source as root. The release host needs Docker, Python and OpenSSL.
+The scanner uses two independent checks. The upstream CVD signature is checked by sigtool. The organization signs a manifest containing the immutable image ID and hashes of every transported artifact. Neither key substitutes for the other. Reject schema v1 on install and rollback. When migrating a v1 site use a higher numbered full update. Keep a second tested v2 release for rollback.
+
+### One-time key ceremony
+
+On a controlled non-production signing workstation with encrypted storage, as the release custodian, create a passphrase-protected key outside all source, container and transfer directories. Enter the passphrase interactively. Back it up encrypted under dual control. Never copy the private key or passphrase to Spark, CI logs or removable release media.
 
 ```bash
-set -eu
-: "${TRIXIE_SHA256:?approved Debian trixie-slim digest without prefix}"
-docker build --build-arg BASE="debian:trixie-slim@sha256:$TRIXIE_SHA256" -t spark-scan-build:1 .
-python3 bundle.py 1 spark-scan-build:1 /release/cvd /release/enabled /secure/signing.pem /release/scanner-1
+umask 077
+mkdir -p "$HOME/.spark-signing"
+cd "$HOME/.spark-signing"
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -aes-256-cbc -out release.pem
+openssl pkey -in release.pem -pubout -out scanner-release.pub
+openssl pkey -pubin -in scanner-release.pub -outform DER | openssl dgst -sha256
 ```
 
-Obtain original vendor-signed main.cvd, daily.cvd and bytecode.cvd through the approved ClamAV distribution channel. CLD copies and renamed files are not accepted. The CVD directory must contain exactly these three files. The policy is a whitespace-separated lowercase suffix list, e.g. txt pdf zip for Test. The output directory includes the complete platform-specific Docker image (including native packages, Python environment and installed version inventories), three CVDs, policy, SHA-256 manifest and signature. Transfer the whole directory using approved media. Use the same signed directory for Online and Airgap. No private signing key travels with it.
-
-Target prerequisites are the Spark host with Docker Engine, Compose v2 with --wait, systemd, OpenSSL, Python 3.10+, accurate clock and compatible unprivileged user namespaces for Bubblewrap under the site's container confinement. Do not disable seccomp or run privileged. If the sandbox fails, leave documents disabled. Reserve at least 3 GiB per active scanner with capacity for two during an upgrade. Retain the previous local Docker image and release directory. Do not run image pruning on rollback images.
+Record the DER SHA-256 fingerprint in the approved key register. A different administrator obtains the public file via the trusted provisioning channel, separately confirms the fingerprint with the custodian and enrolls it once on the target. Do not accept the fingerprint or a new trust anchor from a bundle. Stop on any mismatch.
 
 ```bash
-spark --scanner install /media/approved/scanner-1
+set -euo pipefail
+actual=$(openssl pkey -pubin -in scanner-release.pub -outform DER | openssl dgst -sha256 -r | cut -d' ' -f1)
+test "$actual" = "${APPROVED_FINGERPRINT:?independent registry value required}"
+install -d -o root -g root -m 0700 /etc/spark
+test ! -e /etc/spark/scanner-release.pub
+install -o root -g root -m 0644 scanner-release.pub /etc/spark/scanner-release.pub
+```
+
+On compromise freeze imports, revoke the key in the register and repeat independent enrollment with change approval. Reissue recovery bundles under the new key before relying on rollback.
+
+### Authorized connected release host
+
+Use ClamAV 1.4.7 LTS. Obtain the official Debian package for the target architecture from the [vendor release](https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.4.7). Verify its detached signature with the independently trusted vendor keyring before admitting it to the build context as clamav-1.4.7.deb. Pin the approved SHA-256 from the release inventory. Install the same verified FreshClam and sigtool on the acquisition host. Do not fetch databases from the Spark host.
+
+From this directory use an authorized non-root account. Keep its private cache between runs. FreshClam requests full databases. If a 403 or cooldown occurs stop, keep state, check vendor access policy and resolve with the authorized distributor. Do not rotate IPs, override user agents, rename CLDs or bypass TLS. An approved mirror operator can instead provide the three original signed CVDs. Use an accurate clock. Only main.cvd, bytecode.cvd and daily.cvd are admitted. A daily build in the future or at least seven days old is rejected.
+
+```bash
+set -euo pipefail
+python3 acquire.py "$HOME/.spark-cvd-cache" /release/cvd-101
+docker build --build-arg BASE="debian:trixie-slim@sha256:${TRIXIE_SHA256:?}" --build-arg CLAMAV_SHA256="${CLAMAV_SHA256:?}" -t spark-scan-build:101 .
+```
+
+Transfer the reviewed image, verified CVD directory and approved policy to the non-production signing environment. The policy is a whitespace-separated lowercase suffix list. Verify image ID against the build record. Load the reviewed image locally before signing. Bundle creation requires the real offline sandbox to pass, including clean text, EICAR and CVD verification. The key stays with the custodian.
+
+```bash
+python3 bundle.py 101 spark-scan-build:101 /release/cvd-101 /release/enabled "$HOME/.spark-signing/release.pem" /release/scanner-101
+```
+
+Transfer the entire resulting directory using approved media. No downloads occur on import. Use a disposable disconnected Test VM with Docker Compose v2, systemd, OpenSSL and Python 3.10+ first. The default Docker seccomp and AppArmor profiles stay active. No nested namespaces, host sysctl changes or extra capabilities are required. The TLS gateway alone joins the internal Edge network. The worker runs with network_mode none and read-only mounts for IPC and databases, without the TLS key. Each parser and antivirus subprocess receives a further seccomp filter blocking sockets and process inspection. The worker repeats acceptance before connecting to the gateway. A failed gate leaves documents unavailable.
+
+```bash
+spark --scanner install /media/approved/scanner-101
 spark --scanner health
-spark --scanner update /media/approved/scanner-2
-spark --scanner database /media/approved/scanner-3
+spark --scanner update /media/approved/scanner-102
+spark --scanner database /media/approved/scanner-103
 spark --scanner rollback
 ```
 
 The Manager's Document Scanner panel reads /var/lib/spark-scanner/incoming by default. For database updates rebuild the signed bundle on the release host with the same image ID and enabled file, fresh CVDs and a higher integer version. A full update rotates the TLS certificate. Refresh signatures before seven days based on the daily CVD build timestamp. Normal updates cannot decrease database versions or replay a prior bundle. Explicit rollback rechecks the previous release, freshness and health. A stale rollback requires a newly signed release with fresh CVDs.
 
-The service runs with no published ports on an internal network shared only with Edge. Manager waits for an actual sandboxed scan over TLS, checks the service DNS name, then switches main/scanner.json by atomic rename. State is persisted separately. If a host interruption occurs between writes the timer restores the last persisted binding. After Edge replacement the reconciliation timer reconnects the new container within about a minute. If not ready only new document scans fail closed. No scanner dependency is added to the main Supabase stack. Validate authorized upload and download in the target Edge runtime before enabling any production format. Check that the selected Docker, seccomp and AppArmor configuration permits Bubblewrap. Never enable a bypass on failure.
+The service runs with no published ports on an internal network shared only with Edge. Manager waits for an actual sandboxed scan over TLS, checks the service DNS name, then switches main/scanner.json by atomic rename. State is persisted separately. If a host interruption occurs between writes the timer restores the last persisted binding. After Edge replacement the reconciliation timer reconnects the new container within about a minute. If not ready only new document scans fail closed. No scanner dependency is added to the main Supabase stack. Validate authorized upload and download in the target Edge runtime before enabling any production format. Verify the worker remains disconnected and can apply its additional seccomp filter. Never enable a bypass on failure.
 
 ## Disconnected acceptance
 

@@ -184,6 +184,8 @@ def install(source, state, db_only):
         run("docker", "image", "load", "-i", tmp / "image.tar")
         run("docker", "tag", m["image"], "spark-scanner-local:v" + str(m["version"]))
         (tmp / "image.tar").unlink()
+        (tmp / "ipc").mkdir(mode=0o700)
+        os.chown(tmp / "ipc", 65532, 65532)
         db = tmp / "db"
         db.mkdir()
         db.chmod(0o755)
@@ -212,7 +214,7 @@ def check_installed(folder):
         folder / "manifest.json",
     )
     m = json.loads((folder / "manifest.json").read_text())
-    if str(m["version"]) != folder.name:
+    if m["schema"] != "spark-scanner-v2" or str(m["version"]) != folder.name:
         raise ValueError("Release mismatch")
     for name in (*FILES, "enabled"):
         path = folder / ("tls" if name == "enabled" else "db") / name
@@ -232,7 +234,7 @@ def activate(folder, state, edge, mount, rollback=False):
                 folder,
                 "exec",
                 "-T",
-                "scanner",
+                "worker",
                 "python3",
                 "-B",
                 "-c",
