@@ -73,7 +73,7 @@ export function GroupTaskModal({ msg, mentionedUsers, channelId, currentUserId, 
           )}
           <div>
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">عنوان اقدام</label>
-            <input value={title} onChange={e => setTitle(e.target.value)} autoFocus
+            <input name="GroupTaskModal-title" aria-label="عنوان اقدام گروهی" value={title} onChange={e => setTitle(e.target.value)} autoFocus
               placeholder="عنوان اقدام گروهی..."
               className="w-full px-3 py-2 text-sm border border-gray-200 dark:border-gray-600 rounded-xl dark:bg-gray-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
           </div>

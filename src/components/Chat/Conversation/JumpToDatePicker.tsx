@@ -39,21 +39,21 @@ export function JumpToDatePicker({
           </button>
         </div>
         <div className="flex gap-2 mb-4">
-          <select
+          <select name="JumpToDatePicker-jy" aria-label="سال"
             value={jy}
             onChange={e => setJy(Number(e.target.value))}
             className="flex-1 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-400"
           >
             {years.map(y => <option key={y} value={y}>{y}</option>)}
           </select>
-          <select
+          <select name="JumpToDatePicker-jm" aria-label="ماه"
             value={jm}
             onChange={e => setJm(Number(e.target.value))}
             className="flex-1 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-400"
           >
             {MONTHS.map((name, i) => <option key={i+1} value={i+1}>{name}</option>)}
           </select>
-          <select
+          <select name="JumpToDatePicker-jd" aria-label="روز"
             value={jd}
             onChange={e => setJd(Number(e.target.value))}
             className="w-16 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-400"

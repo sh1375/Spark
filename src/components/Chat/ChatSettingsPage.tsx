@@ -273,7 +273,7 @@ function ColorInput({ label, value, onChange }: { label: string; value: string; 
   return (
     <div className="flex items-center gap-2">
       <label className="text-xs text-gray-500 dark:text-gray-400 flex-shrink-0">{label}:</label>
-      <input
+      <input name="ChatSettingsPage-value" aria-label="رنگ گفتگو"
         type="color"
         value={value}
         onChange={e => onChange(e.target.value)}

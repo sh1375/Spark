@@ -131,7 +131,7 @@ function FlowchartView({ task, members, currentUserId, onUpdateAssignment, onAdd
                 {/* Activity input — only for assignee (me) */}
                 {isMe && (
                   <div className="mt-1.5 mr-2 flex gap-1.5">
-                    <input
+                    <input name="WorkTopicsPanel-noteInputs" aria-label="ثبت اقدام"
                       value={noteInputs[a.assignee_id] || ''}
                       onChange={e => setNoteInputs(n => ({ ...n, [a.assignee_id]: e.target.value }))}
                       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitActivity(a.assignee_id); } }}
@@ -283,14 +283,14 @@ function CreateTaskForm({ channelId, currentUserId, members, onCreated, onCancel
         </button>
       </div>
       <div className="p-3.5 space-y-3">
-        <input
+        <input name="WorkTopicsPanel-title" aria-label="عنوان اقدام"
           autoFocus
           value={title}
           onChange={e => setTitle(e.target.value)}
           placeholder="عنوان اقدام..."
           className="w-full text-sm px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-lg dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/40"
         />
-        <textarea
+        <textarea name="WorkTopicsPanel-body" aria-label="توضیحات اقدام"
           value={body}
           onChange={e => setBody(e.target.value)}
           rows={2}

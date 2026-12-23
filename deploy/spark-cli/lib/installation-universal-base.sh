@@ -294,6 +294,16 @@ server {
         proxy_read_timeout 3600s;
     }
 
+    location = /functions/v1/chat-attachment-upload {
+        client_max_body_size 50m;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $spark_forwarded_host;
+        proxy_set_header X-Forwarded-Proto $spark_forwarded_proto;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
     location ^~ /functions/v1/ {
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
@@ -332,6 +342,7 @@ server {
     }
 
     location ^~ /storage/v1/ {
+        client_max_body_size 50m;
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

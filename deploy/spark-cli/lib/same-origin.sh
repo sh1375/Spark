@@ -10,7 +10,7 @@ spark_same_origin_patch_nginx_file() {
   [[ -f "$file" ]] || { fail "Nginx production config not found: $file"; return 1; }
   [[ -n "${APP_DOMAIN:-}" ]] || { fail "APP_DOMAIN is required for same-origin routing."; return 1; }
 
-  APP_DOMAIN_ENV="$APP_DOMAIN" NGINX_FILE="$file" python3 - <<'PY'
+  UPLOAD_ONLY="${2:-0}" APP_DOMAIN_ENV="$APP_DOMAIN" NGINX_FILE="$file" python3 - <<'PY'
 import os
 import re
 from pathlib import Path
@@ -19,7 +19,23 @@ path = Path(os.environ["NGINX_FILE"])
 app = os.environ["APP_DOMAIN_ENV"].strip()
 text = path.read_text(encoding="utf-8")
 marker = "# SPARK_SAME_ORIGIN_API_ROUTES"
-if marker in text:
+# Upgrade pre-existing HTTP and TLS routes even if the SPA marker already exists.
+def upgrade_storage(match):
+    head, body = match.groups()
+    if re.search(r'(?m)^\s*client_max_body_size\s+', body):
+        return head + re.sub(r'(?m)^(\s*)client_max_body_size\s+[^;]+;', r'\1client_max_body_size 50m;', body)
+    return head + '\n        client_max_body_size 50m;' + body
+
+text = re.sub(r'(?m)^(\s*location\s+(?:\^~\s+)?/storage/v1/\s*\{)([^{}]*)', upgrade_storage, text)
+def add_upload(match):
+    route = match.group(0)
+    # Copy the actual upstream and proxy headers in each server block.
+    if 'location = /functions/v1/chat-attachment-upload' in text[text.rfind('server {',0,match.start()):match.start()]:
+        return route
+    return route.replace('^~ /functions/v1/ {','= /functions/v1/chat-attachment-upload {\n        client_max_body_size 50m;') + '\n\n' + route
+text = re.sub(r'(?ms)^    location \^~ /functions/v1/ \{.*?^    }', add_upload, text)
+if marker in text or os.environ['UPLOAD_ONLY']=='1':
+    path.write_text(text, encoding='utf-8')
     raise SystemExit(0)
 
 server_re = re.compile(r"\bserver\s*\{")
@@ -71,6 +87,16 @@ routes = r'''
         proxy_read_timeout 3600s;
     }
 
+    location = /functions/v1/chat-attachment-upload {
+        client_max_body_size 50m;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
     location ^~ /functions/v1/ {
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
@@ -109,6 +135,7 @@ routes = r'''
     }
 
     location ^~ /storage/v1/ {
+        client_max_body_size 50m;
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -132,14 +159,32 @@ path.write_text(text, encoding="utf-8")
 PY
 }
 
+# Upgrade existing HTTP/HTTPS routes without introducing new API prefixes
+# on deployments whose topology is already defined by the site owner.
+spark_upgrade_upload_routes() {
+  local file="${1:-/etc/nginx/sites-available/spark}" candidate backup
+  [[ -f "$file" ]] || return 0
+  candidate="$(mktemp)" || return 1
+  if ! cp "$file" "$candidate" || ! APP_DOMAIN="${APP_DOMAIN:-_}" spark_same_origin_patch_nginx_file "$candidate" 1; then
+    rm -f "$candidate"
+    return 1
+  fi
+  if cmp -s "$file" "$candidate"; then rm -f "$candidate"; return 0; fi
+  backup="${file}.pre-upload-$(date +%Y%m%d%H%M%S)"
+  cp -a "$file" "$backup" || { rm -f "$candidate"; return 1; }
+  if ! cat "$candidate" >"$file" || ! nginx -t || ! systemctl reload nginx; then
+    cat "$backup" >"$file"
+    nginx -t && systemctl reload nginx || true
+    rm -f "$candidate"
+    return 1
+  fi
+  rm -f "$candidate"
+}
+
 spark_same_origin_ensure_nginx() {
   local file=/etc/nginx/sites-available/spark backup=""
   [[ -f "$file" ]] || return 0
 
-  if grep -Fq '# SPARK_SAME_ORIGIN_API_ROUTES' "$file"; then
-    bash "$(dirname -- "${BASH_SOURCE[0]}")/../apply-event-client-headers.sh" --apply "$file" || return 1
-    return 0
-  fi
 
   backup="${file}.pre-same-origin-$(date +%Y%m%d%H%M%S)"
   cp -a "$file" "$backup" || return 1

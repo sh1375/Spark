@@ -144,6 +144,22 @@ server {
     location /assets/ { try_files \$uri =404; expires 30d; }
     location = /sw.js { try_files \$uri =404; expires -1; etag on; }
     location = /pwa-bootstrap.js { try_files \$uri =404; expires -1; }
+    location = /functions/v1/chat-attachment-upload {
+        client_max_body_size 50m;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host \$host;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    }
+    location ^~ /storage/v1/ {
+        client_max_body_size 50m;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-Proto https;
+    }
     location / { try_files \$uri \$uri/ /index.html; expires -1; }
 }
 
@@ -166,6 +182,16 @@ server {
         proxy_set_header X-Forwarded-Host \$host;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_read_timeout 3600s;
+    }
+
+    location = /functions/v1/chat-attachment-upload {
+        client_max_body_size 50m;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host \$host;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
     }
 
     location ^~ /functions/v1/ {
@@ -204,6 +230,7 @@ server {
         proxy_set_header X-Forwarded-Proto https;
     }
     location ^~ /storage/v1/ {
+        client_max_body_size 50m;
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;

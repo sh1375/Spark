@@ -77,7 +77,7 @@ export function JalaliCalendarPicker({ value, onChange }: { value: Date | null; 
       </div>
 
       <div className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-700 flex items-center justify-center gap-2" dir="ltr">
-        <select
+        <select name="JalaliDateInput-hour" aria-label="ساعت"
           value={hour}
           onChange={e => changeTime(Number(e.target.value), minute)}
           className="px-2 py-1.5 text-sm border border-gray-200 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/40"
@@ -85,7 +85,7 @@ export function JalaliCalendarPicker({ value, onChange }: { value: Date | null; 
           {hours.map(h => <option key={h} value={h}>{String(h).padStart(2, '0')}</option>)}
         </select>
         <span className="text-gray-400 font-bold">:</span>
-        <select
+        <select name="JalaliDateInput-minute" aria-label="دقیقه"
           value={minute}
           onChange={e => changeTime(hour, Number(e.target.value))}
           className="px-2 py-1.5 text-sm border border-gray-200 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/40"
@@ -113,7 +113,7 @@ export function JalaliDateInput({ value, onChange }: { value: Date | null; onCha
   return (
     <div className="relative" ref={ref}>
       <div className="relative">
-        <input
+        <input name="JalaliDateInput-value" aria-label="انتخاب تاریخ و ساعت"
           readOnly
           value={value ? toJalali(value.toISOString()) : ''}
           onClick={() => setOpen(v => !v)}

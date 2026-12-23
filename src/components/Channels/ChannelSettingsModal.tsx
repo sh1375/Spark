@@ -176,7 +176,7 @@ function GeneralSection({ channel, isAdmin, onUpdated }: {
             </button>
           )}
         </div>
-        <input ref={fileRef} type="file" accept="image/*" className="hidden"
+        <input name="ChannelSettingsModal-attachment" aria-label="تصویر کانال یا گروه" ref={fileRef} type="file" accept="image/*" className="hidden"
           onChange={e => { const f = e.target.files?.[0]; if (f) handleAvatarUpload(f); }} />
         <p className="text-xs text-gray-400">
           {channel.type === 'channel' ? 'کانال' : 'گروه'} • {channel.member_count} عضو
@@ -188,14 +188,14 @@ function GeneralSection({ channel, isAdmin, onUpdated }: {
         <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5">
           نام {channel.type === 'channel' ? 'کانال' : 'گروه'}
         </label>
-        <input value={name} onChange={e => setName(e.target.value)} disabled={!isAdmin}
+        <input name="ChannelSettingsModal-name" aria-label="نام" value={name} onChange={e => setName(e.target.value)} disabled={!isAdmin}
           className={inp} placeholder="نام..." />
       </div>
 
       {/* Description */}
       <div>
         <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5">توضیحات</label>
-        <textarea value={description} onChange={e => setDescription(e.target.value)} disabled={!isAdmin}
+        <textarea name="ChannelSettingsModal-description" aria-label="توضیحات" value={description} onChange={e => setDescription(e.target.value)} disabled={!isAdmin}
           rows={3} className={inp + ' resize-none'} placeholder="توضیح کوتاه..." />
       </div>
 
@@ -247,7 +247,7 @@ function GeneralSection({ channel, isAdmin, onUpdated }: {
       <div className="p-3.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700">
         <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-2">لینک دعوت</p>
         <div className="flex gap-2">
-          <input readOnly value={`${window.location.origin}?invite=${channel.id}`}
+          <input name="ChannelSettingsModal-invite" aria-label="پیوند دعوت" readOnly value={`${window.location.origin}?invite=${channel.id}`}
             className="flex-1 text-xs px-3 py-2 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg dark:text-white" dir="ltr" />
           <button onClick={copyInviteLink}
             className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors flex-shrink-0 ${inviteCopied ? 'bg-green-500 text-white' : 'bg-teal-500 hover:bg-teal-600 text-white'}`}>
@@ -312,7 +312,7 @@ function MembersSection({ channel, members, allProfiles, currentUserId, isAdmin,
       {showAdd && isAdmin && (
         <div className="border border-teal-200 dark:border-teal-700 rounded-xl overflow-hidden">
           <div className="p-3 border-b border-teal-100 dark:border-teal-800 bg-teal-50/50 dark:bg-teal-900/10">
-            <input value={addSearch} onChange={e => setAddSearch(e.target.value)} autoFocus
+            <input name="ChannelSettingsModal-addSearch" aria-label="جستجوی کاربر برای افزودن" value={addSearch} onChange={e => setAddSearch(e.target.value)} autoFocus
               placeholder="جستجوی کاربر برای افزودن..."
               className="w-full text-sm px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-lg dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500/40" />
           </div>
@@ -338,7 +338,7 @@ function MembersSection({ channel, members, allProfiles, currentUserId, isAdmin,
       )}
 
       {/* Search existing members */}
-      <input value={search} onChange={e => setSearch(e.target.value)}
+      <input name="ChannelSettingsModal-search" aria-label="جستجوی اعضا" value={search} onChange={e => setSearch(e.target.value)}
         placeholder="جستجو در اعضا..."
         className="w-full text-sm px-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-xl dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500/40" />
 
@@ -460,7 +460,7 @@ function DangerSection({ channel, isAdmin, isCreator, currentUserId, members, al
           </div>
           <div className="p-4 space-y-3">
             <p className="text-xs text-gray-500 dark:text-gray-400">مالکیت {channel.type === 'channel' ? 'کانال' : 'گروه'} را به فرد دیگری منتقل کنید. این عمل برگشت‌پذیر نیست.</p>
-            <select value={transferTo} onChange={e => setTransferTo(e.target.value)}
+            <select name="ChannelSettingsModal-transferTo" aria-label="مالک جدید" value={transferTo} onChange={e => setTransferTo(e.target.value)}
               className="w-full text-sm px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-xl dark:bg-gray-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-amber-500/40">
               <option value="">انتخاب کاربر...</option>
               {otherMembers.map(m => {

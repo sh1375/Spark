@@ -204,7 +204,7 @@ export function ChannelActionsPanel({ currentUserId, channelId, channelName, all
       <div className="px-3 pt-3 pb-2">
         <div className="relative flex items-center">
           <Search className="absolute right-3 w-4 h-4 text-gray-400 pointer-events-none" />
-          <input
+          <input name="ChannelActionsPanel-query" aria-label="جستجو در پیام‌ها"
             value={query}
             onChange={e => setQuery(e.target.value)}
             placeholder="جستجو در پیام‌ها..."

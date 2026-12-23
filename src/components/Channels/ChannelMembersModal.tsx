@@ -76,7 +76,7 @@ export function ChannelMembersModal({ members, currentUserId, myRole, onClose, o
 
         {showPicker && (
           <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-700 flex-shrink-0 bg-teal-50 dark:bg-teal-900/10">
-            <input
+            <input name="ChannelMembersModal-search" aria-label="جستجوی کاربر"
               autoFocus
               value={search}
               onChange={e => setSearch(e.target.value)}

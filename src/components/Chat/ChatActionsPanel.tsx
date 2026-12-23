@@ -238,7 +238,7 @@ export function ChatActionsPanel({ currentUserId, onClose, onNavigateToMessage }
       <div className="px-3 pt-3 pb-2">
         <div className="relative flex items-center">
           <Search className="absolute right-3 w-4 h-4 text-gray-400 pointer-events-none" />
-          <input
+          <input name="ChatActionsPanel-query" aria-label="جستجو در همه پیام‌ها"
             value={query}
             onChange={e => setQuery(e.target.value)}
             placeholder="جستجو در همه پیام‌ها..."

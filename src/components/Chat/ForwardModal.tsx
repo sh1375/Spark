@@ -243,7 +243,7 @@ export function ForwardModal({ body, fileUrl, fileName, fileType, currentUserId,
         <div className="px-4 py-2">
           <div className="relative">
             <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
-            <input
+            <input name="ForwardModal-search" aria-label="جستجوی گیرنده"
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="جستجو..."

@@ -64,7 +64,7 @@ export function NewConversationModal({ currentUserId, onSelect, onClose }: Props
         <div className="px-4 pt-4 pb-2 flex-shrink-0">
           <div className="relative">
             <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input
+            <input name="NewConversationModal-search" aria-label="جستجوی مخاطب"
               autoFocus
               value={search}
               onChange={e => setSearch(e.target.value)}

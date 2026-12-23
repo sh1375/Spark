@@ -44,7 +44,7 @@ export function CreateChannelModal({ type, onClose, onCreate }: Props) {
         <div className="p-5 space-y-4">
           <div>
             <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">نام {isChannel ? 'کانال' : 'گروه'}</label>
-            <input
+            <input name="CreateChannelModal-name" aria-label="نام کانال یا گروه"
               autoFocus
               value={name}
               onChange={e => setName(e.target.value)}
@@ -56,7 +56,7 @@ export function CreateChannelModal({ type, onClose, onCreate }: Props) {
 
           <div>
             <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">توضیحات (اختیاری)</label>
-            <textarea
+            <textarea name="CreateChannelModal-description" aria-label="توضیحات"
               value={description}
               onChange={e => setDescription(e.target.value)}
               rows={2}

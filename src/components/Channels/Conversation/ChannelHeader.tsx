@@ -111,7 +111,7 @@ export function ChannelSearchBar({ searchQuery, setSearchQuery }: {
     <div className="flex-shrink-0 border-b border-slate-100 bg-white/95 px-2.5 py-2 dark:border-slate-800 dark:bg-slate-950 sm:px-3">
       <div className="relative min-w-0">
         <Search className="pointer-events-none absolute right-3 top-1/2 z-10 h-3.5 w-3.5 -translate-y-1/2 text-violet-400" />
-        <input
+        <input name="ChannelHeader-searchQuery" aria-label="جستجو در پیام‌های کانال"
           autoFocus
           value={searchQuery}
           onChange={e => setSearchQuery(e.target.value)}

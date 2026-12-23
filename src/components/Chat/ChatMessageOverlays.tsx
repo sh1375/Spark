@@ -166,7 +166,7 @@ export function ReminderModal({ messageId, messageBody, currentUserId, onClose, 
                   {preset.label}
                 </button>
               ))}
-              <input
+              <input name="ChatMessageOverlays-customMinutes" aria-label="زمان دلخواه به دقیقه"
                 type="number"
                 placeholder="دقیقه دلخواه"
                 value={customMinutes}
@@ -177,7 +177,7 @@ export function ReminderModal({ messageId, messageBody, currentUserId, onClose, 
           </div>
           <div>
             <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">توضیحات</p>
-            <textarea
+            <textarea name="ChatMessageOverlays-note" aria-label="توضیحات یادآوری"
               value={note}
               onChange={event => setNote(event.target.value)}
               rows={2}

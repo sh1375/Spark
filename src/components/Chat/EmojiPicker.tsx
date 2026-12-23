@@ -163,7 +163,7 @@ export function EmojiPicker({ onSelect, onClose }: Props) {
         </div>
         <div className="relative mx-4 mb-2 shrink-0">
           <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-          <input
+          <input name="EmojiPicker-search"
             value={search}
             onChange={event => setSearch(event.target.value)}
             aria-label="جستجوی ایموجی یا دسته"

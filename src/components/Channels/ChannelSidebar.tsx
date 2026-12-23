@@ -132,7 +132,7 @@ export function ChannelSidebar({
 
         <div className="relative mt-2">
           <Search className="absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-          <input
+          <input name="ChannelSidebar-search" aria-label="جستجوی کانال و گروه"
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder={isChannel ? 'جستجوی کانال...' : 'جستجوی گروه...'}

@@ -203,6 +203,7 @@ update_spark() (
   chown -R www-data:www-data "$frontend_next"
   ok "Frontend staging validated"
 
+  run_logged "Validate scoped Nginx upload routes" spark_upgrade_upload_routes || return 1
   if ! backup="$(create_update_runtime_backup "$old_sha" "$target_sha")"; then
     fail "Backup runtime before Update failed; none deploy not done."
     return 1

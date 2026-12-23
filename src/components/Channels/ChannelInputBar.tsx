@@ -1,3 +1,5 @@
+import { accept } from '../../../supabase/functions/_shared/chatPolicy';
+import { persistAttachment } from '../../lib/chatUpload';
 import { ComposerToolButton as ToolBtn, composerToolbarClass, composerSendClass } from '../Chat/ChatControls';
 import { useState, useRef, useEffect } from 'react';
 import { Send, Smile, Paperclip, Mic, AtSign, Code, Loader as Loader2, X, Reply, CircleAlert as AlertCircle, TriangleAlert as AlertTriangle, Lock, MessageCircle, Bold, Italic, Quote, List, Link, Image, Undo, Redo, CircleStop as StopCircle, MicOff, Strikethrough } from 'lucide-react';
@@ -189,7 +191,7 @@ export function ChannelInputBar({
         const { error } = await supabase.from('channel_messages')
           .update({ body: body.trim(), message_type: messageType, is_edited: true })
           .eq('id', editTarget.id);
-        if (error) { toast.error('خطا در ویرایش: ' + error.message); return; }
+        if (error) { toast.error('خطا در ویرایش'); return; }
         onCancelEdit(); resetText(); onSent();
       } else if (audioBlob) {
         await sendVoiceMessage();
@@ -204,7 +206,7 @@ export function ChannelInputBar({
           read_by: [currentUserId],
           mentioned_user_ids: mentionedIds.length > 0 ? mentionedIds : null,
         });
-        if (error) { toast.error('خطا در ارسال: ' + error.message); return; }
+        if (error) { toast.error('خطا در ارسال'); return; }
         const preview = body.trim().length > 60 ? body.trim().slice(0, 60) + '...' : body.trim();
         await notifyMembers(preview);
         // Mention notifications for members who were @mentioned
@@ -237,20 +239,20 @@ export function ChannelInputBar({
   const sendVoiceMessage = async () => {
     if (!audioBlob || !currentUserId) return;
     const ext = mimeToExt(audioBlob.type);
-    const path = `channels/${channelId}/voice_${Date.now()}.${ext}`;
-    const { error: upErr } = await supabase.storage.from('chat-attachments').upload(path, audioBlob, { contentType: audioBlob.type || 'audio/webm' });
-    if (upErr) { toast.error('خطا در آپلود صدا: ' + upErr.message); return; }
-    const { error } = await supabase.from('channel_messages').insert({
-      channel_id: channelId,
-      sender_id: currentUserId,
-      body: body.trim() || null,
-      message_type: messageType,
-      voice_url: path,
-      voice_duration: recordingSeconds,
-      reply_to_id: replyTarget?.id || null,
-      read_by: [currentUserId],
-    });
-    if (error) { toast.error('خطا در ارسال صدا: ' + error.message); return; }
+    const failure = await persistAttachment(
+      (route, payload) => supabase.functions.invoke(route, { body: payload }),
+      audioBlob, 'voice.'+ext, channelId,
+      path => supabase.from('channel_messages').insert({
+        channel_id: channelId,
+        sender_id: currentUserId,
+        body: body.trim() || null,
+        message_type: messageType,
+        voice_url: path,
+        voice_duration: recordingSeconds,
+        reply_to_id: replyTarget?.id || null,
+        read_by: [currentUserId],
+      }));
+    if (failure) { toast.error(failure); return; }
     await notifyMembers('🎤 پیام صوتی');
     setAudioBlob(null);
     if (audioUrl) URL.revokeObjectURL(audioUrl);
@@ -365,23 +367,22 @@ export function ChannelInputBar({
     if (!file || !currentUserId) return;
     setSending(true);
     try {
-      const safeName = file.name.replace(/[^a-z0-9._-]/gi, '_');
-      const path = `channels/${channelId}/${Date.now()}_${safeName}`;
-      const { error: upErr } = await supabase.storage.from('chat-attachments').upload(path, file, { contentType: file.type });
-      if (upErr) { toast.error('خطا در آپلود فایل: ' + upErr.message); return; }
-      const { error } = await supabase.from('channel_messages').insert({
-        channel_id: channelId,
-        sender_id: currentUserId,
-        body: body.trim() || null,
-        message_type: messageType,
-        file_url: path,
-        file_name: file.name,
-        file_type: file.type,
-        file_size: file.size,
-        reply_to_id: replyTarget?.id || null,
-        read_by: [currentUserId],
-      });
-      if (error) { toast.error('خطا در ارسال فایل: ' + error.message); return; }
+      const failure = await persistAttachment(
+        (route, payload) => supabase.functions.invoke(route, { body: payload }),
+        file, file.name, channelId,
+        path => supabase.from('channel_messages').insert({
+          channel_id: channelId,
+          sender_id: currentUserId,
+          body: body.trim() || null,
+          message_type: messageType,
+          file_url: path,
+          file_name: file.name,
+          file_type: file.type,
+          file_size: file.size,
+          reply_to_id: replyTarget?.id || null,
+          read_by: [currentUserId],
+        }));
+      if (failure) { toast.error(failure); return; }
       const label = file.type.startsWith('image') ? 'تصویر' : file.type.startsWith('video') ? 'ویدیو' : file.type.startsWith('audio') ? 'صدا' : 'فایل';
       await notifyMembers(`${label}: ${file.name}`);
       resetText(); onCancelReply(); onSent();
@@ -475,7 +476,7 @@ export function ChannelInputBar({
         <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-2xl shadow-sm">
           {/* Textarea */}
           <div className="relative px-3 pt-2.5">
-            <textarea
+            <textarea name="channel-message" aria-label="متن پیام کانال"
               ref={textareaRef}
               value={body}
               onChange={e => { handleBodyChange(e.target.value); adjustHeight(); }}
@@ -523,7 +524,7 @@ export function ChannelInputBar({
             <ToolBtn title="ارسال فایل یا عکس" onClick={() => fileInputRef.current?.click()}>
               <Paperclip className="w-[18px] h-[18px]" />
             </ToolBtn>
-            <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileChange} />
+            <input name="channel-attachment" aria-label="پیوست کانال" ref={fileInputRef} type="file" accept={accept} className="hidden" onChange={handleFileChange} />
 
             {/* Advanced editor toggle */}
             <ToolBtn title="ادیتور پیشرفته" active={showAdvancedEditor} onClick={() => setShowAdvancedEditor(v => !v)}>

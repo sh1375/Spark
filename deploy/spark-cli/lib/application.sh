@@ -223,6 +223,7 @@ update_spark() (
     git -C "$SPARK_ROOT" reset --hard "$target_sha" || return 1
   source_advanced=1
 
+  run_logged "Validate scoped Nginx upload routes" spark_upgrade_upload_routes || return 1
   if ! mv "$functions_live" "$functions_prev"; then
     fail "Unable to retain the previous Functions tree."
     return 1

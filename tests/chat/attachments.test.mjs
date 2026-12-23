@@ -1,0 +1,275 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { deflateSync, crc32 } from 'node:zlib';
+import { readFileSync } from 'node:fs';
+import { transform } from 'esbuild';
+import vm from 'node:vm';
+import {
+  approved,
+  metadata,
+  contentMatches,
+  messages,
+  MAX_ATTACHMENT,
+} from '../../supabase/functions/_shared/chatPolicy.ts';
+import { persistAttachment, uploadFailure } from '../../src/lib/chatUpload.ts';
+import { withCors } from '../../supabase/functions/_shared/cors.ts';
+
+function chunk(name, data) {
+  const b = Buffer.alloc(12 + data.length);
+  b.writeUInt32BE(data.length);
+  b.write(name, 4);
+  data.copy(b, 8);
+  b.writeUInt32BE(crc32(b.subarray(4, -4)), b.length - 4);
+  return b;
+}
+function png(size) {
+  const header = Buffer.from('89504e470d0a1a0a', 'hex');
+  const ihdr = chunk('IHDR', Buffer.from('00000001000000010802000000', 'hex'));
+  const data = chunk('IDAT', deflateSync(Buffer.from([0, 10, 20, 30])));
+  const end = chunk('IEND', Buffer.alloc(0));
+  const pad = size
+    ? chunk('paDd', Buffer.alloc(size - 8 - ihdr.length - data.length - end.length - 12))
+    : Buffer.alloc(0);
+  return Buffer.concat([header, ihdr, pad, data, end]);
+}
+const file = new Blob([png()], { type: 'image/png' });
+test('extension, declared MIME and structure must agree', () => {
+  assert.equal(metadata('bad.exe.png', 'image/png', 50), 'TYPE');
+  assert.equal(metadata('bad.js', 'image/png', 50), 'TYPE');
+  assert.equal(metadata('bad.png', 'image/gif', 50), 'TYPE');
+  assert.equal(metadata('bad.png', 'image/png', MAX_ATTACHMENT + 1), 'SIZE');
+  assert.equal(metadata('bad.png', 'image/png', 0), 'SIZE');
+  assert.ok(!contentMatches(Buffer.from('MZ synthetic'), 'image/png'));
+  const corrupt = png();
+  corrupt[45] ^= 1;
+  assert.ok(!contentMatches(corrupt, 'image/png'));
+  assert.ok(!contentMatches(png().subarray(0, -1), 'image/png'));
+});
+test('optional voice and document types require explicit approval', () => {
+  const wav = Buffer.from(
+    '524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000',
+    'hex',
+  );
+  for (const [name, type, data] of [
+    ['voice.wav', 'audio/wav', wav],
+    ['note.txt', 'text/plain', Buffer.from('گزارش')],
+  ]) {
+    assert.equal(metadata(name, type, data.length), 'TYPE');
+    assert.equal(metadata(name, type, data.length, [type]), null);
+    assert.ok(contentMatches(data, type));
+    assert.ok(!contentMatches(Buffer.from([77, 90, 0]), type));
+  }
+});
+for (const scope of [null, 'room']) {
+  test('commit, denial and disconnect ' + String(scope), async () => {
+    for (const mode of ['ok', 'denied', 'offline', 'cleanup-error']) {
+      const objects = new Set();
+      const invoke = async (route, body) => {
+        if (route.includes('cancel')) {
+          if (mode === 'cleanup-error') throw Error('private');
+          objects.delete(body.path);
+          return { data: {}, error: null };
+        }
+        objects.add('ours');
+        return { data: { path: 'ours' }, error: null };
+      };
+      const result = await persistAttachment(invoke, file, 'test.png', scope, async () => {
+        if (mode === 'offline') throw new TypeError('private');
+        return { error: mode === 'ok' ? null : { code: '42501', message: 'private' } };
+      });
+      assert.equal(
+        result,
+        { ok: null, denied: messages.ACCESS, offline: messages.NETWORK, 'cleanup-error': messages.CLEANUP }[
+          mode
+        ],
+      );
+      assert.equal(objects.size, Number(mode === 'ok' || mode === 'cleanup-error'));
+    }
+  });
+}
+test('errors never echo upstream diagnostics', async () => {
+  for (const [status, code] of [
+    [413, 'SIZE'],
+    [403, 'ACCESS'],
+    [415, 'TYPE'],
+    [500, 'STORAGE'],
+  ]) {
+    assert.equal(await uploadFailure({ context: new Response('private', { status }) }), code);
+  }
+  assert.equal(
+    await persistAttachment(
+      async () => {
+        throw new TypeError('private');
+      },
+      file,
+      'a.png',
+      null,
+      () => assert.fail(),
+    ),
+    messages.NETWORK,
+  );
+});
+const source = readFileSync('supabase/functions/chat-attachment-upload/index.ts', 'utf8').replace(
+  /^import .*$/gm,
+  '',
+);
+const { code } = await transform(source, { loader: 'ts' });
+function edge(authorized = true) {
+  let handler,
+    writes = 0;
+  const receipts = {
+    select() {
+      return this;
+    },
+    neq() {
+      return this;
+    },
+    lt() {
+      return this;
+    },
+    order() {
+      return this;
+    },
+    limit() {
+      return { data: [] };
+    },
+    insert() {
+      return { error: null };
+    },
+  };
+  const userClient = {
+    storage: {
+      from() {
+        return {
+          upload: async (path, body) => {
+            writes++;
+            return { error: null };
+          },
+        };
+      },
+    },
+  };
+  vm.runInNewContext(code, {
+    URL,
+    Response,
+    Uint8Array,
+    crypto,
+    metadata,
+    contentMatches,
+    withCors,
+    Deno: { serve: (fn) => (handler = fn), env: { get: () => '' } },
+    createClient: () => ({ from: () => receipts }),
+    requireFullAuthAccess: async () => ({ ok: authorized, userId: 'fixture', userClient }),
+  });
+  return {
+    send: (body, size = body.length, ext = 'png', mime = 'image/png') =>
+      handler(
+        new Request('https://edge.invalid/upload?ext=' + ext + '&size=' + size, {
+          method: 'POST',
+          headers: { 'content-type': mime },
+          body,
+        }),
+      ),
+    writes: () => writes,
+  };
+}
+test('Edge denies unsigned, false MIME and size mismatch before storage', async () => {
+  assert.equal((await edge(false).send(png())).status, 403);
+  const api = edge();
+  assert.equal((await api.send(Buffer.from('MZ executable'))).status, 415);
+  assert.equal((await api.send(png(), 2)).status, 413);
+  assert.equal((await api.send(png(), MAX_ATTACHMENT + 1)).status, 413);
+  assert.equal(api.writes(), 0);
+});
+for (const size of [undefined, 1663789, MAX_ATTACHMENT]) {
+  test('Edge accepts PNG ' + (size ?? 'small'), async () => {
+    const api = edge();
+    assert.equal((await api.send(png(size))).status, 200);
+    assert.equal(api.writes(), 1);
+  });
+}
+test('synthetic approved audio and text reach the validated handler only for this test', async () => {
+  for (const [ext, mime, body] of [
+    [
+      'wav',
+      'audio/wav',
+      Buffer.from(
+        '524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000',
+        'hex',
+      ),
+    ],
+    ['txt', 'text/plain', Buffer.from('یادداشت')],
+  ]) {
+    const send = edge().send;
+    assert.equal((await send(body, body.length, ext, mime)).status, 415);
+    approved.push(mime);
+    try {
+      assert.equal((await send(body, body.length, ext, mime)).status, 200);
+    } finally {
+      approved.pop();
+    }
+  }
+});
+test('cancel is scoped to the verified actor and cannot remove a committed file', async () => {
+  let handler;
+  const removed = [];
+  const allowed = new Map([
+    ['pending', 'pending'],
+    ['posted', 'attached'],
+    ['foreign', 'pending'],
+  ]);
+  const receipts = () => {
+    const filters = {};
+    return {
+      update() {
+        return this;
+      },
+      select() {
+        return this;
+      },
+      delete() {
+        return this;
+      },
+      eq(key, value) {
+        filters[key] = value;
+        return this;
+      },
+      in(key, states) {
+        filters[key] = states;
+        return this;
+      },
+      maybeSingle() {
+        const owner = filters.path === 'foreign' ? 'someone-else' : 'me';
+        const ok = filters.actor === owner && filters.state.includes(allowed.get(filters.path));
+        return { data: ok ? { path: filters.path } : null };
+      },
+    };
+  };
+  vm.runInNewContext(code, {
+    URL,
+    Response,
+    Uint8Array,
+    TextDecoder,
+    withCors,
+    Deno: { serve: (fn) => (handler = fn), env: { get: () => '' } },
+    requireFullAuthAccess: async () => ({ ok: true, userId: 'me', userClient: {} }),
+    createClient: () => ({
+      from: receipts,
+      storage: {
+        from: () => ({
+          remove: async (paths) => {
+            removed.push(...paths);
+            return { error: null };
+          },
+        }),
+      },
+    }),
+  });
+  for (const path of allowed.keys()) {
+    const response = await handler(
+      new Request('https://edge.invalid/upload?cancel=1', { method: 'POST', body: JSON.stringify({ path }) }),
+    );
+    assert.equal(response.status, 200);
+  }
+  assert.deepEqual(removed, ['pending']);
+});
