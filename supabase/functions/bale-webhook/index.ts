@@ -11,14 +11,22 @@ function matchesProof(expected: string, supplied: string | null): boolean {
 }
 
 async function baleWebhookProof(secret: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("spark:bale:webhook:v1:" + secret));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("spark:bale:gateway:v2:" + secret));
   return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
 }
 
 Deno.serve(async (req: Request) => {
   try {
     if (req.method === "OPTIONS") return new Response(null, { status: 200 });
+    const endpoint = new URL(req.url);
     if (req.method !== "POST") return ok();
+    if (endpoint.search ||
+        !["/bale-webhook", "/functions/v1/bale-webhook"].includes(endpoint.pathname)) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+    if (Deno.env.get("BALE_VERIFIED_GATEWAY") !== "true") {
+      return new Response("Unavailable", { status: 503 });
+    }
 
     let update: Record<string, any>;
     try {
@@ -60,8 +68,8 @@ Deno.serve(async (req: Request) => {
     if (!config?.is_active) return new Response("Inactive", { status: 403 });
     const secret = (config.webhook_secret ?? "").trim();
     if (!secret) return new Response("Unavailable", { status: 503 });
-    const proofs = new URL(req.url).searchParams.getAll("proof");
-    if (proofs.length !== 1 || !matchesProof(await baleWebhookProof(secret), proofs[0])) {
+    const supplied = req.headers.get("X-Spark-Bale-Proof");
+    if (!matchesProof(await baleWebhookProof(secret), supplied)) {
       return new Response("Unauthorized", { status: 401 });
     }
     if (!botToken) botToken = (config.bot_token ?? "").trim();

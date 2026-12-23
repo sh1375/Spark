@@ -1,3 +1,4 @@
+import { withCors } from "../../supabase/functions/_shared/cors.ts";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -12,7 +13,7 @@ function load(file, bindings = {}, exportName = '') {
     source.replace(/^import\s+(?:(?!;)[\s\S])*?;\s*/gm, '').replace(/^export /gm, '')
   );
   const env = { get() { return ''; } };
-  const exposed = vm.runInNewContext(code + (exportName ? '\n' + exportName : ''), {
+  const exposed = vm.runInNewContext(code + (exportName ? '\n' + exportName : ''), { withCors,
     Request, Response, URL, Intl, Deno: { env, serve(fn) { handler = fn; } }, ...bindings,
   }, { timeout: 1000 });
   return exportName ? exposed : handler;

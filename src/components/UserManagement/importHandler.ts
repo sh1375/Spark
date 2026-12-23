@@ -1,3 +1,4 @@
+import { validPassword } from "../../../supabase/functions/_shared/passwordPolicy.ts";
 import * as XLSX from '../../lib/xlsxCompat';
 import { supabase } from '../../lib/supabase';
 import toast from 'react-hot-toast';
@@ -88,8 +89,14 @@ async function handleImportFile(
       const rowNum = i + 2;
 
       const email = String(row[emailColKey] ?? '').trim().toLowerCase();
-      const passwordRaw = cell(row, 'رمز عبور', 'password', 'Password');
-      const password = passwordRaw || 'Ss123456';
+      const key = normMap.get(normKey('رمز عبور')) ?? normMap.get('password');
+      const raw = key === undefined ? '' : row[key];
+      const password = raw === '' || raw == null ? undefined : raw;
+      if (password !== undefined && !validPassword(password)) {
+        result.failed++;
+        result.errors.push({ row: rowNum, email, reason: 'رمز باید متن با حداقل ۸ کاراکتر باشد' });
+        continue;
+      }
 
       if (!email) {
         result.failed++;
@@ -110,7 +117,7 @@ async function handleImportFile(
 
       const payload = {
         email,
-        password,
+        ...(password === undefined ? { activate_by_phone: true } : { password }),
         profile: {
           full_name:    str(cell(row, 'نام و نام خانوادگی', 'full_name', 'name')),
           username:     str(cell(row, 'نام کاربری', 'username')),
@@ -146,22 +153,22 @@ async function handleImportFile(
         const json = await res.json();
         if (!res.ok || json.error) {
           result.failed++;
-          result.errors.push({ row: rowNum, email, reason: json.error || `HTTP ${res.status}` });
+          result.errors.push({ row: rowNum, email, reason: `HTTP ${res.status}` });
         } else {
           result.created++;
         }
-      } catch (err: any) {
-        console.error('[IMPORT] Row', rowNum, 'network error:', err.message);
+      } catch {
+        console.error('[IMPORT] Row', rowNum, 'network error:');
         result.failed++;
-        result.errors.push({ row: rowNum, email, reason: err.message || 'خطای شبکه' });
+        result.errors.push({ row: rowNum, email, reason: 'خطای شبکه' });
       }
     }
 
     console.log('[IMPORT] Import finished — total:', result.total, '| created:', result.created, '| failed:', result.failed);
     onDone(result);
-  } catch (err: any) {
-    console.error('[IMPORT] Failed to process file:', err.message);
-    toast.error('خطا در پردازش فایل: ' + err.message);
+  } catch {
+    console.error('[IMPORT] Failed to process file:');
+    toast.error('خطا در پردازش فایل: ');
   } finally {
     onFinally();
   }

@@ -1,3 +1,4 @@
+import { smsFetch } from "../_shared/smsTransport.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { Webhook } from "https://esm.sh/standardwebhooks@1.0.0";
@@ -229,7 +230,7 @@ Deno.serve(async (req: Request) => {
     const providerTimer = setTimeout(() => providerController.abort(), timeoutMs);
 
     try {
-      const sendResp = await fetch(
+      const sendResp = await smsFetch(
         `${Deno.env.get("SUPABASE_URL")!}/functions/v1/send-sms`,
         {
           method: "POST",

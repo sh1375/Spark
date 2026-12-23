@@ -1,3 +1,4 @@
+import { smsFetch, secureEndpoint } from "../_shared/smsTransport.ts";
 import { runMeetingNotificationBatch } from '../_shared/recurringDelivery.ts';
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { requireFullAuthAccess, deniedResponse } from "../_shared/requireFullAuthAccess.ts";
@@ -6,7 +7,6 @@ import { handleDispatchMode, handleExternalMode } from "./requestModes.ts";
 import { evaluateSmsDeliveryPolicy, loadSmsDeliveryPolicy, queueDeferredSms } from "../_shared/smsDeliveryPolicy.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey, X-Meeting-Worker-Token",
 };
@@ -306,6 +306,9 @@ export async function handleSendSms(req: Request): Promise<Response> {
     }
 
     const p = providers[0];
+    if ((p.api_url || p.provider_type === "rahyab") && !secureEndpoint(p.api_url)) {
+      return json({ ok: false, error: "SMS_HTTPS_REQUIRED" }, 400);
+    }
     if (deliveryLookupCtx && p.provider_type !== "rahyab_rest") {
       return json({ ok: false, errorCode: "DELIVERY_LOOKUP_UNSUPPORTED" }, 400);
     }
@@ -321,7 +324,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
       function resolveRahyabCredentials(): RahyabCredentials {
         const token = p.token?.trim() || "";
         if (token) return { username: token, password: "aBcD1", usesToken: true };
-        return { username: p.username?.trim() || "", password: p.password?.trim() || "", usesToken: false };
+        return { username: p.username?.trim() || "", password: p.password || "", usesToken: false };
       }
       const creds = resolveRahyabCredentials();
       if (!creds.username) return json({ ok: false, error: "نام کاربری یا توکن پیکربندی نشده است" }, 400);
@@ -360,7 +363,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
           } else if (method === "POST") {
             fetchOpts.body = new URLSearchParams(params).toString();
           }
-          const res = await fetch(fetchUrl, fetchOpts);
+          const res = await smsFetch(fetchUrl, fetchOpts);
           clearTimeout(timer);
           const text = await res.text();
           return { ok: res.ok, status: res.status, body: text, durationMs: Date.now() - t0, t0 };
@@ -927,7 +930,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
         username:   p.username || "",
         password:   p.password || "",
         short_code: p.line_number || "",
-        soap_url:   p.api_url || "http://RahyabBulk.ir/WebService/sms.asmx",
+        soap_url:   p.api_url || "",
       };
 
       let rahyabBody: Record<string, unknown>;
@@ -940,7 +943,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
       }
 
       // Internal service-to-service call; service key is the correct credential here.
-      const resp = await fetch(`${supabaseUrl}/functions/v1/rahyab-sms`, {
+      const resp = await smsFetch(`${supabaseUrl}/functions/v1/rahyab-sms`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -986,7 +989,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
 
       let creditRaw: Response;
       try {
-        creditRaw = await fetch(reqUrl, {
+        creditRaw = await smsFetch(reqUrl, {
           headers: { "Accept": "application/json", "X-API-KEY": apiKey },
         });
       } catch (e: any) {
@@ -1095,7 +1098,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
     const restTimer = setTimeout(() => restController.abort(), restProviderTimeoutMs);
     let smsRaw: Response;
     try {
-      smsRaw = await fetch(sendReqUrl, {
+      smsRaw = await smsFetch(sendReqUrl, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

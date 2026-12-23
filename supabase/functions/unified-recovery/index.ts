@@ -1,8 +1,10 @@
+import { withCors } from "../_shared/cors.ts";
+import { smsFetch } from "../_shared/smsTransport.ts";
+import { validPassword } from "../_shared/passwordPolicy.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
@@ -179,7 +181,7 @@ async function deliverRecoveryOtp(
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
     try {
-      const response = await fetch(`${providerUrl || "https://api.sms.ir"}/v1/send/likeToLike`, {
+      const response = await smsFetch(`${providerUrl || "https://api.sms.ir"}/v1/send/likeToLike`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -216,7 +218,7 @@ async function deliverRecoveryOtp(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10_000);
   try {
-    const response = await fetch(`${Deno.env.get("SUPABASE_URL")!}/functions/v1/send-sms`, {
+    const response = await smsFetch(`${Deno.env.get("SUPABASE_URL")!}/functions/v1/send-sms`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -248,7 +250,7 @@ async function deliverRecoveryOtp(
   }
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
   if (req.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
 
@@ -436,12 +438,7 @@ Deno.serve(async (req: Request) => {
       if (!body.challenge_id || !body.reset_token || !body.new_password) {
         return json({ ok: false, error: "INVALID_PARAMS" }, 400);
       }
-      if (
-        body.new_password.length < 8 ||
-        body.new_password.length > 128 ||
-        !/[a-zA-Z]/.test(body.new_password) ||
-        !/\d/.test(body.new_password)
-      ) {
+      if (!validPassword(body.new_password)) {
         return json({ ok: false, error: "INVALID_PASSWORD" }, 400);
       }
 
@@ -487,7 +484,7 @@ Deno.serve(async (req: Request) => {
 
       const { error: passwordError } = await admin.auth.admin.updateUserById(
         claim.user_id,
-        { password: body.new_password },
+        { password: body.new_password, app_metadata: { spark_pending_activation: false } },
       );
       if (passwordError) {
         await admin.rpc("finalize_unified_recovery_completion", {
@@ -526,4 +523,4 @@ Deno.serve(async (req: Request) => {
   } catch {
     return json({ ok: false, error: "RECOVERY_OPERATION_FAILED" }, 500);
   }
-});
+}));

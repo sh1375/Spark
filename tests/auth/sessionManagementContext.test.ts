@@ -1,3 +1,4 @@
+import { withCors } from "../../supabase/functions/_shared/cors.ts";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -13,7 +14,7 @@ async function invoke(accessLevel: string, body: unknown) {
   rpc:async(name:string,args:unknown)=>{calls.push({name,args});return {data:{ok:true},error:null};}};
  const user={rpc:async(name:string,args:unknown)=>{calls.push({name,args});return name==='get_my_auth_access_state_v3'?{data:{access_level:accessLevel},error:null}:{data:true,error:null};}};
  const source=readFileSync('supabase/functions/session-management/index.ts','utf8').replace(/^import .*;\n/gm,'');
- const context={Request,Response,JSON,atob,console,connectionHeaders,
+ const context={withCors,Request,Response,JSON,atob,console,connectionHeaders,
   createClient:(_url:string,_key:string,options:{global?:{headers:Record<string,string>}})=>{clients++;if(clients===1)return admin;forwarded=options.global!.headers;return user;},
   Deno:{env:{get:()=> 'test-env'},serve:(fn:typeof handler)=>{handler=fn;}}};
  vm.runInNewContext(stripTypeScriptTypes(source),context);

@@ -1,3 +1,4 @@
+import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { requireFullAuthAccess, deniedResponse } from "../_shared/requireFullAuthAccess.ts";
@@ -5,7 +6,6 @@ import { normalizeIranPhone } from "../_shared/phone.ts";
 
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
@@ -45,7 +45,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
   }
@@ -420,4 +420,4 @@ Deno.serve(async (req: Request) => {
     return new Response(JSON.stringify({ ok: false, error: "INTERNAL_ERROR" }),
       { status: 500, headers: { "Content-Type": "application/json", ...corsHeaders } });
   }
-});
+}));

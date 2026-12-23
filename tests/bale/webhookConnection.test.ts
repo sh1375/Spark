@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { transform } from 'esbuild';
 import { webcrypto, createHash } from 'node:crypto';
 const secret = 'fixture-webhook-secret';
-const proof = createHash('sha256').update('spark:bale:webhook:v1:' + secret).digest('hex');
+const proof = createHash('sha256').update('spark:bale:gateway:v2:' + secret).digest('hex');
 
 const source = readFileSync('supabase/functions/bale-webhook/index.ts', 'utf8').replace(/^import.*$/gm, '');
 const compiled = (await transform(source, { loader: 'ts' })).code;
@@ -29,7 +29,7 @@ async function invoke(options: {
       return { data: options.consume === undefined ? { ok: true } : options.consume,
         error: options.rpcError ?? null }; },
   };
-  const env: Record<string, string> = { SUPABASE_URL: 'https://copy.test',
+  const env: Record<string, string> = { BALE_VERIFIED_GATEWAY:'true',SUPABASE_URL: 'https://copy.test',
     SUPABASE_SERVICE_ROLE_KEY: options.serviceKey ?? 'private-service-key',
     BALE_BOT_TOKEN: options.envToken ?? '' };
   vm.runInNewContext(compiled, {
@@ -43,7 +43,7 @@ async function invoke(options: {
       return new Response('{"ok":true}', { status: 200 }); },
   });
   const method = options.method ?? 'POST';
-  const response = await handler(new Request('https://spark.test/functions/v1/bale-webhook?proof='+proof, {
+  const response = await handler(new Request('https://spark.test/functions/v1/bale-webhook', { headers: {'x-spark-bale-proof':proof},
     method, ...(method === 'POST' ? { body: options.malformed ? '{' : JSON.stringify({
       message: { chat: { id: 1234, type: "private" }, text: options.text ?? '/start ' + 'a'.repeat(64), bot_token: 'untrusted-token' },
       bot_token: 'untrusted-token',

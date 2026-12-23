@@ -1,3 +1,4 @@
+import { validPassword } from "../../../../supabase/functions/_shared/passwordPolicy.ts";
 import { useState } from 'react';
 import { Key, X, Check } from 'lucide-react';
 
@@ -33,15 +34,15 @@ export function PasswordModal({
       );
       return;
     }
-    if (pwForm.next.length < 6) {
-      setError('رمز عبور باید حداقل ۶ کاراکتر باشد');
+    if (!validPassword(pwForm.next)) {
+      setError('رمز عبور باید حداقل ۸ کاراکتر باشد');
       return;
     }
     setPwLoading(true);
     try {
       try {
         await updateCurrentUserPassword(
-          pwForm.next
+          pwForm.next, pwForm.current
         );
       } catch (err) {
         const message =
@@ -129,7 +130,7 @@ export function PasswordModal({
                     }))
                   }
                   className="w-full text-sm px-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/40 focus:border-teal-500"
-                  placeholder="حداقل ۶ کاراکتر"
+                  placeholder="حداقل ۸ کاراکتر"
                 />
               </div>
               <div>

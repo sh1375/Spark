@@ -1,3 +1,4 @@
+import { withCors } from "../_shared/cors.ts";
 import { endpoint, validate } from "./policy.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
@@ -8,7 +9,6 @@ import {
 } from "../_shared/requireFullAuthAccess.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
@@ -176,7 +176,7 @@ Respond ONLY with a valid JSON object. No markdown, no text outside JSON.
     - After all required fields collected, use the meeting type with ALL fields filled; missing optional fields (location, representative, phone, مطلعین) are OK — leave them empty
     - Example: user says "یک جلسه بزار با شرکت X با شرکت‌کننده Y" → missing date+time → clarification: "تاریخ و ساعت جلسه چه زمانی باشد؟" → user answers → then return meeting_request with all fields`;
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
   }
@@ -345,4 +345,4 @@ Deno.serve(async (req: Request) => {
   } catch {
     return reply({ error: "SERVICE_UNAVAILABLE" }, 503);
   }
-});
+}));

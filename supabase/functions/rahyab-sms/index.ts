@@ -1,3 +1,5 @@
+import { withCors } from "../_shared/cors.ts";
+import { smsFetch, secureEndpoint } from "../_shared/smsTransport.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import {
@@ -6,7 +8,6 @@ import {
 } from "../_shared/requireFullAuthAccess.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
@@ -89,7 +90,7 @@ async function callSoap(
   const requestTimestamp = new Date().toISOString();
 
   try {
-    const res = await fetch(url, {
+    const res = await smsFetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "text/xml; charset=utf-8",
@@ -222,7 +223,7 @@ async function authorize(req: Request): Promise<"service" | "admin" | null> {
 
 // ── Main handler ──────────────────────────────────────────────────────────────
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
 
   try {
@@ -239,13 +240,14 @@ Deno.serve(async (req: Request) => {
     if (action === "load_settings") {
       if (callerType !== "admin") return json({ ok: false, error: "Forbidden" }, 403);
       const { data } = await supabase.from("rahyab_settings").select("*").limit(1).maybeSingle();
-      return json({ ok: true, settings: data });
+      return json({ ok: true, settings: data, warning: data && !secureEndpoint(data.soap_url) ? "SMS_HTTPS_REQUIRED" : null });
     }
 
     // ── save_settings (admin only) ───────────────────────────────────────────
     if (action === "save_settings") {
       if (callerType !== "admin") return json({ ok: false, error: "Forbidden" }, 403);
       const s = body.settings ?? {};
+      if (!secureEndpoint(s.soap_url)) return json({ ok: false, error: "SMS_HTTPS_REQUIRED" }, 400);
       const existing = await supabase.from("rahyab_settings").select("id").limit(1).maybeSingle();
       if (existing.data?.id) {
         await supabase.from("rahyab_settings").update({
@@ -253,7 +255,7 @@ Deno.serve(async (req: Request) => {
           password: s.password ?? "",
           short_code: s.short_code ?? "",
           token: s.token ?? "",
-          soap_url: s.soap_url || "http://RahyabBulk.ir/WebService/sms.asmx",
+          soap_url: s.soap_url || "",
           is_active: s.is_active ?? false,
           updated_at: new Date().toISOString(),
         }).eq("id", existing.data.id);
@@ -263,7 +265,7 @@ Deno.serve(async (req: Request) => {
           password: s.password ?? "",
           short_code: s.short_code ?? "",
           token: s.token ?? "",
-          soap_url: s.soap_url || "http://RahyabBulk.ir/WebService/sms.asmx",
+          soap_url: s.soap_url || "",
           is_active: s.is_active ?? false,
         }]);
       }
@@ -290,7 +292,7 @@ Deno.serve(async (req: Request) => {
     let uNumber: string;
 
     if (override) {
-      soapUrl   = override.soap_url   || "http://RahyabBulk.ir/WebService/sms.asmx";
+      soapUrl   = override.soap_url   || "";
       uUsername = override.token      || override.username || "";
       uPassword = override.password   || "12345";
       uNumber   = override.short_code || "";
@@ -303,12 +305,13 @@ Deno.serve(async (req: Request) => {
 
       if (!settings) return json({ ok: false, error: "تنظیمات رهیاب رایان پیکربندی نشده است" }, 400);
 
-      soapUrl   = settings.soap_url || "http://RahyabBulk.ir/WebService/sms.asmx";
+      soapUrl   = settings.soap_url || "";
       uUsername = settings.token    || settings.username || "";
       uPassword = settings.password || "";
       uNumber   = settings.short_code || "";
     }
 
+    if (!secureEndpoint(soapUrl)) return json({ ok: false, error: "SMS_HTTPS_REQUIRED" }, 400);
     if (!uUsername) return json({ ok: false, error: "نام کاربری یا توکن پیکربندی نشده است" }, 400);
 
     // ── get_info / test ───────────────────────────────────────────────────────
@@ -598,4 +601,4 @@ Deno.serve(async (req: Request) => {
   } catch (err: any) {
     return json({ ok: false, error: err?.message ?? "خطای داخلی سرور" }, 500);
   }
-});
+}));

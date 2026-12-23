@@ -1,3 +1,4 @@
+import { secureEndpoint } from "../../../supabase/functions/_shared/smsTransport.ts";
 import { useState } from 'react';
 import { Globe, Save, Loader as Loader2, Eye, EyeOff, Info, ChevronDown } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
@@ -18,7 +19,7 @@ export function ProviderForm({ provider, onSave, onCancel }: {
   };
   const blankRahyab: Partial<SmsProvider> = {
     title: '', provider_name: 'rahyab', provider_type: 'rahyab', is_public_gateway: false,
-    api_url: 'http://RahyabBulk.ir/WebService/sms.asmx', api_key: '', line_number: '',
+    api_url: '', api_key: '', line_number: '',
     sender_number: '', is_active: false, username: '', password: '', token: '', is_default: false,
   };
   const blankRahyabRest: Partial<SmsProvider> = {
@@ -42,6 +43,10 @@ export function ProviderForm({ provider, onSave, onCancel }: {
   };
 
   const handleSave = async () => {
+    if (!secureEndpoint(form.api_url || '')) {
+      toast.error('آدرس HTTPS معتبر برای سرویس پیامک الزامی است');
+      return;
+    }
     if (!form.title?.trim()) { toast.error('عنوان الزامی است'); return; }
     if ((isRahyab || isRahyabRest) && !form.username?.trim() && !form.token?.trim()) {
       toast.error('نام کاربری یا توکن الزامی است'); return;
@@ -184,7 +189,7 @@ export function ProviderForm({ provider, onSave, onCancel }: {
             <div className="md:col-span-2">
               <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">آدرس وب‌سرویس SOAP</label>
               <input className={inp} value={form.api_url || ''} onChange={e => set('api_url', e.target.value)} dir="ltr" />
-              <p className="text-xs text-gray-400 mt-1 font-mono">پیش‌فرض: http://RahyabBulk.ir/WebService/sms.asmx</p>
+              <p className="text-xs">نشانی HTTPS تأییدشدهٔ سرویس را وارد کنید.</p>
             </div>
           </div>
         </div>
@@ -228,7 +233,7 @@ export function ProviderForm({ provider, onSave, onCancel }: {
             <div className="md:col-span-2">
               <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">آدرس پایه API</label>
               <input className={inp} value={form.api_url || ''} onChange={e => set('api_url', e.target.value)} dir="ltr" />
-              <p className="text-xs text-gray-400 mt-1 font-mono">پیش‌فرض: https://rahyabbulk.ir:8443/</p>
+              <p className="text-xs">نشانی HTTPS تأییدشدهٔ سرویس را وارد کنید.</p>
             </div>
           </div>
         </div>

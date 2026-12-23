@@ -1,3 +1,4 @@
+import { validPassword } from "../../supabase/functions/_shared/passwordPolicy.ts";
 import { recordBrowserLoginConnection } from '../features/auth/services/browserLoginConnection';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
@@ -522,8 +523,8 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
   };
 
   const handleRecoveryComplete = async () => {
-    if (recoveryPassword.length < 8 || !/(?=.*[a-zA-Z])(?=.*\d)/.test(recoveryPassword)) {
-      toast.error('رمز عبور باید حداقل ۸ کاراکتر و شامل حروف و عدد باشد');
+    if (!validPassword(recoveryPassword)) {
+      toast.error('رمز عبور باید حداقل ۸ کاراکتر باشد');
       return;
     }
     if (recoveryPassword !== recoveryConfirmPassword) {
@@ -567,7 +568,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
     if (!/^[a-zA-Z][a-zA-Z0-9._]{2,}$/.test(registrationForm.username.trim())) { toast.error('نام کاربری معتبر وارد کنید'); return; }
     if (!/^[^@]+@[^@]+\.[^@]+$/.test(registrationForm.email.trim())) { toast.error('ایمیل معتبر وارد کنید'); return; }
     if (!normalizeIranPhone(registrationForm.phone)) { toast.error('شماره موبایل معتبر وارد کنید'); return; }
-    if (registrationForm.password.length < 8 || !/(?=.*[a-zA-Z])(?=.*\d)/.test(registrationForm.password)) { toast.error('رمز عبور باید حداقل ۸ کاراکتر و شامل حروف و عدد باشد'); return; }
+    if (!validPassword(registrationForm.password)) { toast.error('رمز عبور باید حداقل ۸ کاراکتر باشد'); return; }
     if (registrationForm.password !== registrationForm.confirmPassword) { toast.error('رمز عبور و تکرار آن مطابقت ندارند'); return; }
     if (authConfig?.registration_ready !== true) { toast.error('ثبت‌نام در حال حاضر فعال نیست.'); return; }
 

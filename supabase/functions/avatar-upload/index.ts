@@ -1,3 +1,4 @@
+import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2.111.0";
 import {
@@ -18,7 +19,6 @@ const wasmBytes = await Deno.readFile(
 await initializeImageMagick(wasmBytes);
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
@@ -243,7 +243,7 @@ async function cleanupSupersededPendingJobs(
   }
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   const requestId = crypto.randomUUID();
 
   if (req.method === "OPTIONS") {
@@ -481,4 +481,4 @@ Deno.serve(async (req: Request) => {
     status: "completed",
     avatar_url: avatarUrl,
   }, 200);
-});
+}));

@@ -1,3 +1,5 @@
+import { withCors } from "../_shared/cors.ts";
+import { validPassword, bootstrapPassword } from "../_shared/passwordPolicy.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { requireFullAuthAccess, deniedResponse } from "../_shared/requireFullAuthAccess.ts";
@@ -5,7 +7,6 @@ import { recordAccessDenial } from "../_shared/accessDenialAudit.ts";
 import { normalizeIranPhone } from "../_shared/phone.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
@@ -29,7 +30,7 @@ function adminClient() {
   );
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
   }
@@ -58,11 +59,16 @@ Deno.serve(async (req: Request) => {
     }
 
     if (req.method === "POST" && action === "create") {
-      const { email, password, profile } = await req.json();
+      const { email, password: supplied, profile, activate_by_phone } = await req.json();
+      const pending = activate_by_phone === true && supplied === undefined;
+      if (pending && Deno.env.get("IMPORT_PHONE_ACTIVATION_READY") !== "true") {
+        return json({ error: "IMPORT_ACTIVATION_UNAVAILABLE" }, 503);
+      }
+      const password = pending ? bootstrapPassword() : supplied;
       if (typeof email !== "string" || typeof password !== "string" || !email.trim() || !password) {
         return json({ error: "ایمیل و رمز عبور الزامی است" }, 400);
       }
-      if (password.length < 6) return json({ error: "رمز عبور باید حداقل ۶ کاراکتر باشد" }, 400);
+      if (!validPassword(password)) return json({ error: "رمز عبور باید حداقل ۸ کاراکتر باشد" }, 400);
 
       const trimmedEmail = email.trim().toLowerCase();
       const username = typeof profile?.username === "string" ? profile.username.trim() : "";
@@ -125,6 +131,7 @@ Deno.serve(async (req: Request) => {
           national_id: profile?.national_id || "",
         },
         app_metadata: {
+          ...(pending ? { spark_pending_activation: true } : {}),
           registration_flow: "admin_created_v1",
           provisioned_by: callerUserId,
           provision_is_admin: false,
@@ -202,13 +209,8 @@ Deno.serve(async (req: Request) => {
       if (!user_id || typeof password !== "string") {
         return json({ error: "اطلاعات ناقص است" }, 400);
       }
-      if (
-        password.length < 8 ||
-        password.length > 128 ||
-        !/[a-zA-Z]/.test(password) ||
-        !/\d/.test(password)
-      ) {
-        return json({ error: "رمز عبور باید حداقل ۸ کاراکتر و شامل حروف و عدد باشد" }, 400);
+      if (!validPassword(password)) {
+        return json({ error: "رمز عبور باید حداقل ۸ کاراکتر باشد" }, 400);
       }
 
       const { error } = await supabase.auth.admin.updateUserById(user_id, { password });
@@ -234,4 +236,4 @@ Deno.serve(async (req: Request) => {
     console.error("[admin-users] unhandled error");
     return json({ error: "خطا در پردازش درخواست" }, 500);
   }
-});
+}));

@@ -1,3 +1,4 @@
+import { withCors } from "../_shared/cors.ts";
 import { deliverBaleNotification } from '../_shared/baleDelivery.ts';
 import { createClient } from "npm:@supabase/supabase-js@2.111.0";
 import {
@@ -6,7 +7,6 @@ import {
 } from "../_shared/requireFullAuthAccess.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
@@ -18,7 +18,7 @@ function json(body: unknown, status = 200) {
   });
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
 
   const authResult = await requireFullAuthAccess(req);
@@ -78,4 +78,4 @@ Deno.serve(async (req: Request) => {
   const result = await deliverBaleNotification(admin, userId, text);
   return json({ ok: result.status === 'sent' || result.status === 'skipped',
     skipped: result.status === 'skipped', ...result }, result.status === 'uncertain' ? 502 : 200);
-});
+}));

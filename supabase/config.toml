@@ -64,3 +64,7 @@ verify_jwt = false
 
 [functions.spark-health]
 verify_jwt = false
+
+[auth]
+minimum_password_length = 8
+password_requirements = ""

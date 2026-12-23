@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.112.3';
 import { requireFullAuthAccess } from '../_shared/requireFullAuthAccess.ts';
 import { runMeetingNotificationBatch } from '../_shared/recurringDelivery.ts';
 
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS',
+const cors = { 'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Info, Apikey, X-Meeting-Worker-Token' };
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: cors });
 // Gateway verification is off; each request must pass either the dedicated Vault

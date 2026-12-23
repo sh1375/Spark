@@ -1,3 +1,4 @@
+import { validPassword } from "../../../supabase/functions/_shared/passwordPolicy.ts";
 import { useState } from 'react';
 import { UserCheck, X, Check, Search, User, Plus } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
@@ -27,15 +28,15 @@ function AssignUserModal({
   const color = position.color || lvl.color;
 
   const handleCreateUser = async () => {
-    if (!newUser.email.trim() || !newUser.password.trim()) {
-      toast.error('ایمیل و رمز عبور الزامی است');
+    if (!newUser.email.trim() || !validPassword(newUser.password)) {
+      toast.error('ایمیل و رمز حداقل ۸ کاراکتری الزامی است');
       return;
     }
     setCreatingUser(true);
     try {
       const { data, error } = await supabase.auth.signUp({
         email: newUser.email.trim(),
-        password: newUser.password.trim(),
+        password: newUser.password,
         options: { data: { full_name: newUser.full_name } },
       });
       if (error) { toast.error(error.message); return; }

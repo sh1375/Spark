@@ -1,3 +1,4 @@
+import { withCors } from "../../supabase/functions/_shared/cors.ts";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -13,7 +14,7 @@ async function invoke(storageError, options={}){
   const q={async select(){return {data:options.alreadyDeleted?[]:[{id:"fixture-id"}],error:options.dbError?{message:"fixture DB error"}:null};},eq(key,value){assert.equal(key,"upload_status");assert.equal(value,"cleanup_claimed");return q;},delete(){deletes++;return q;},in(){return q;}};
   return q;
  },storage:{from(bucket){assert.equal(bucket,'minutes-attachments');return {async remove(paths){assert.equal(paths.length,1);removed++;if(options.throwStorage)throw Error('fixture transport');return {data:options.absent?[]:[{name:'fixture-path'}],error:storageError?{message:'synthetic storage failure'}:null};}};}}};
- vm.runInNewContext(code,{Request,Response,Date,createClient(){return client;},Deno:{serve(fn){handler=fn;},env:{get(){return 'fixture';}}},
+ vm.runInNewContext(code,{ withCors, Request,Response,Date,createClient(){return client;},Deno:{serve(fn){handler=fn;},env:{get(){return 'fixture';}}},
    requireFullAuthAccess:async()=>({ok:true,userId:'fixture-admin'}),deniedResponse:()=>new Response('{}',{status:403})},{timeout:1000});
  const res=await handler(new Request('https://example.invalid/cleanup',{method:'POST',body:'{}'}));
  return {status:res.status,body:await res.json(),deletes,removed};
