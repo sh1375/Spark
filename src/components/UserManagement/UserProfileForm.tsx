@@ -1,3 +1,4 @@
+import { validPassword } from "../../../supabase/functions/_shared/passwordPolicy.ts";
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Save, Eye, EyeOff, Shield, KeyRound, User, Mail, Phone, AtSign, CreditCard, Calendar, Users, MapPin, Building, Briefcase, Hash, Loader as Loader2 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
@@ -135,8 +136,8 @@ function UserProfileForm({
         toast.error('شماره موبایل معتبر نیست');
         return;
       }
-      if (password.length < 6) {
-        toast.error('رمز عبور حداقل ۶ کاراکتر');
+      if (!validPassword(password)) {
+        toast.error('رمز عبور حداقل ۸ کاراکتر');
         return;
       }
     }
@@ -207,7 +208,7 @@ function UserProfileForm({
           {isNew && (
             <Field label="رمز عبور *" icon={KeyRound}>
               <div className="relative">
-                <input className={inp + ' pl-10'} type={showPass ? 'text' : 'password'} value={password} required minLength={6} autoComplete="new-password" onChange={e => setPassword(e.target.value)} placeholder="حداقل ۶ کاراکتر" dir="ltr" />
+                <input className={inp + ' pl-10'} type={showPass ? 'text' : 'password'} value={password} required minLength={8} autoComplete="new-password" onChange={e => setPassword(e.target.value)} placeholder="حداقل ۸ کاراکتر" dir="ltr" />
                 <button type="button" onClick={() => setShowPass(v => !v)} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">
                   {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>

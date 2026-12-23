@@ -1,3 +1,4 @@
+import { smsFetch } from "../_shared/smsTransport.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import {
   corsResponse,
@@ -281,7 +282,7 @@ Deno.serve(async (req: Request) => {
           const controller = new AbortController();
           const timeout = setTimeout(() => controller.abort(), 10000);
           try {
-            const sendRes = await fetch(`${providerUrl || "https://api.sms.ir"}/v1/send/likeToLike`, {
+            const sendRes = await smsFetch(`${providerUrl || "https://api.sms.ir"}/v1/send/likeToLike`, {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
@@ -314,7 +315,7 @@ Deno.serve(async (req: Request) => {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 10000);
         try {
-          const sendRes = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/send-sms`, {
+          const sendRes = await smsFetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/send-sms`, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",

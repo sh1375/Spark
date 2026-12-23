@@ -1,3 +1,5 @@
+import { invokeSmsHandler } from "../meeting-notification-worker/invokeSmsHandler.ts";
+import { withCors } from "../_shared/cors.ts";
 import { runMeetingNotificationBatch } from '../_shared/recurringDelivery.ts';
 import { handleSendSms } from '../send-sms/handler.ts';
 import { dispatchDelegationSms } from './delegationSms.ts';
@@ -7,7 +9,6 @@ import { timingSafeCompare } from "../_shared/crypto.ts";
 import { evaluateSmsDeliveryPolicy, loadSmsDeliveryPolicy } from "../_shared/smsDeliveryPolicy.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey, X-Cron-Secret",
 };
@@ -61,7 +62,7 @@ type DeferredSmsRow = {
   attempt_count: number;
 };
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
   }
@@ -480,7 +481,7 @@ Deno.serve(async (req: Request) => {
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   }
-});
+}));
 
 async function processDeferredSmsQueue(
   supabase: ReturnType<typeof createClient>,
@@ -522,7 +523,7 @@ async function processDeferredSmsQueue(
         body.bypassDeliveryPolicy = true;
       }
 
-      const { data: result, error: invokeError } = await supabase.functions.invoke("send-sms", { body });
+      const { data: result, error: invokeError } = await invokeSmsHandler(handleSendSms, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, body);
 
       if (invokeError || !result?.ok || result?.status === "failed") {
         const failure = await deferredSmsFailure(result, invokeError);
@@ -610,11 +611,11 @@ async function dispatchSms(
     };
     const { data: result, error } = eventType === 'meeting_invitation_delegate_selected'
       ? await dispatchDelegationSms(handleSendSms, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, body)
-      : await supabase.functions.invoke("send-sms", {
-          body: { ...body, triggeredByUserId: null, eventKey: undefined },
+      : await invokeSmsHandler(handleSendSms, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+          ...body, triggeredByUserId: null, eventKey: undefined,
         });
 
-    if (error) return { status: "failed", sent: false, error: error.message };
+    if (error) return { status: "failed", sent: false, error: `SMS_HTTP_${error.status}` };
 
     if (result?.ok && result?.status === "sent") return { status: "sent", sent: true };
     if (result?.status === "skipped") {

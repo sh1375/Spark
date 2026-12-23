@@ -1,3 +1,5 @@
+import { smsFetch } from "../_shared/smsTransport.ts";
+import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { deniedResponse } from "../_shared/requireFullAuthAccess.ts";
 import {
@@ -25,7 +27,7 @@ import {
 } from "./dailyReportSupport.ts";
 
 // ─── Main handler ────────────────────────────────────────────────────────────
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
   }
@@ -624,7 +626,7 @@ Deno.serve(async (req: Request) => {
         const mobile = normalizePhone(phone);
 
         try {
-          const smsResp = await fetch(`${supabaseUrl}/functions/v1/send-sms`, {
+          const smsResp = await smsFetch(`${supabaseUrl}/functions/v1/send-sms`, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -811,4 +813,4 @@ Deno.serve(async (req: Request) => {
   } catch (err: any) {
     return json({ ok: false, error: err.message }, 500);
   }
-});
+}));

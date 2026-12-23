@@ -47,11 +47,11 @@ function BaleWebhookManager({ webhookUrl, webhookSecret }: { webhookUrl: string;
     try {
       const params: Record<string, unknown> = { url: webhookUrl.trim() };
       const secret = webhookSecret?.trim();
-      if (!secret) { toast.error("????? Secret ?? ?? ??????? ????? ????."); return; }
-      // The server reads the saved secret and constructs the authenticated URL.
+      if (!secret) { toast.error("ابتدا کلید درگاه را ذخیره کنید."); return; }
+      // Only the verified ingress may attach the authentication header.
       const data = await callProxy('bale', 'setWebhook', params);
       if (data.ok || data.result === true) {
-        toast.success('Webhook با موفقیت ثبت شد' + (secret ? ' (با Secret Token)' : ''));
+        toast.success('Webhook با موفقیت ثبت شد');
         await getWebhookInfo();
       } else {
         toast.error('خطا در ثبت Webhook: ' + (data.description || ''));
@@ -349,6 +349,15 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
   };
 
   const save = async () => {
+    if (channel === 'bale' && config.webhook_url.trim()) {
+      try {
+        const url = new URL(config.webhook_url);
+        if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error();
+      } catch {
+        toast.error('نشانی وب‌هوک بله باید HTTPS و بدون پارامتر یا اعتبارنامه باشد');
+        return;
+      }
+    }
     if (!config.bot_token.trim()) { toast.error('توکن بات الزامی است'); return; }
     setSaving(true);
     const payload = {
@@ -617,7 +626,7 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
             <div>
               <FieldLabel
                 label="Webhook Secret Token"
-                hint="رشته تصادفی برای تایید اعتبار درخواست‌های ورودی از سرور بله. توسط شما تولید می‌شود. (۶۴ کاراکتر توصیه می‌شود)"
+                hint="رشته تصادفی برای تایید اعتبار درخواست‌های ورودی از درگاه احرازشده. (۶۴ کاراکتر توصیه می‌شود)"
               />
               <div className="flex gap-2">
                 <div className="flex-1">
@@ -640,7 +649,7 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
               </div>
               {config.webhook_secret && (
                 <p className="text-xs text-amber-600 dark:text-amber-400 mt-1 flex items-center gap-1">
-                  <Shield className="w-3 h-3" /> Secret Token هنگام ثبت Webhook به سرور بله ارسال می‌شود
+                  <Shield className="w-3 h-3" /> کلید فقط برای درگاه احرازشده است و به بله ارسال نمی‌شود.
                 </p>
               )}
             </div>

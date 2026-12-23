@@ -1,15 +1,15 @@
+import { withCors } from "../_shared/cors.ts";
 import { createClient } from 'npm:@supabase/supabase-js@2.112.3';
 import { requireFullAuthAccess } from '../_shared/requireFullAuthAccess.ts';
 import { createDailyCall, joinDailyConference } from './daily.ts';
 
 const headers = {
-  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'authorization, apikey, x-client-info, content-type',
   'Cache-Control': 'no-store',
 };
 const reply = (body: unknown, status = 200) => Response.json(body, { headers, status });
-Deno.serve(async request => {
+Deno.serve(withCors(async request => {
   if (request.method === 'OPTIONS') return new Response(null, { headers });
   if (request.method !== 'POST') return reply({ error: 'method_not_allowed' }, 405);
   const auth = await requireFullAuthAccess(request);
@@ -42,4 +42,4 @@ Deno.serve(async request => {
     if (deliveryError || !invitation) return reply({ error: 'delivery_failed' }, 503);
     return reply({ available: true, invitation, joinUrl: call.callerUrl });
   } catch { return reply({ error: 'provider_unavailable' }, 502); }
-});
+}));

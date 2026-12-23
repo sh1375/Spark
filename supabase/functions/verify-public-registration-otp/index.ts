@@ -1,3 +1,4 @@
+import { validPassword } from "../_shared/passwordPolicy.ts";
 import { recordLoginConnection } from "../_shared/sessionConnection.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import {
@@ -219,8 +220,7 @@ Deno.serve(async (req: Request) => {
     if (!challenge_id) return await json({ error: "کد نامعتبر است، منقضی شده یا امکان تکمیل ثبت‌نام وجود ندارد." }, 400);
     if (!otp || !/^\d{6}$/.test(otp)) return await json({ error: "کد نامعتبر است، منقضی شده یا امکان تکمیل ثبت‌نام وجود ندارد." }, 400);
 
-    if (!password || password.length < 8) return await json({ error: "رمز عبور باید حداقل ۸ کاراکتر باشد" }, 400);
-    if (!/(?=.*[a-zA-Z])(?=.*\d)/.test(password)) return await json({ error: "رمز عبور باید شامل حروف و عدد باشد" }, 400);
+    if (!validPassword(password)) return await json({ error: "رمز عبور باید حداقل ۸ کاراکتر باشد" }, 400);
 
     const trimmedFirst = (first_name || "").trim();
     const trimmedLast = (last_name || "").trim();

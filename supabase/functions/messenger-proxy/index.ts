@@ -1,3 +1,4 @@
+import { withCors } from "../_shared/cors.ts";
 // supabase/functions/messenger-proxy/index.ts
 // پراکسی امن برای تلگرام و بله — توکن هرگز به فرانت ارسال نمی‌شود
 
@@ -27,7 +28,6 @@ const ALLOWED_WEBHOOK_PATHS: Record<Channel, string> = {
 };
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
@@ -132,12 +132,8 @@ function validateWebhookUrl(channel: Channel, params: any) {
   };
 }
 
-async function baleWebhookProof(secret: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("spark:bale:webhook:v1:" + secret));
-  return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
-}
 
-Deno.serve(async (req) => {
+Deno.serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', {
       status: 200,
@@ -270,9 +266,10 @@ Deno.serve(async (req) => {
       if (!secret) return json({ ok: false, description: "WEBHOOK_SECRET_REQUIRED" }, 400);
       // Bale documents only the URL parameter, not Telegram's secret-token header.
       if (channel === "bale") {
-        const target = new URL(params.url);
-        target.searchParams.set("proof", await baleWebhookProof(secret));
-        params = { url: target.toString() };
+        if (Deno.env.get("BALE_VERIFIED_GATEWAY") !== "true") {
+          return json({ ok: false, description: "BALE_GATEWAY_REQUIRED" }, 503);
+        }
+        params = { url: params.url };
       } else {
         params = { ...params, secret_token: secret };
       }
@@ -314,13 +311,6 @@ Deno.serve(async (req) => {
 
       const healthUrl = new URL('/rest/v1/', parsedUrl.origin).toString();
 
-      console.log('testSupabaseConnection debug:', {
-        channel,
-        extUrl,
-        hasExtKey: Boolean(extKey),
-        extKeyLength: extKey?.length ?? 0,
-        healthUrl,
-      });
 
       let upstreamResponse: Response;
 
@@ -380,6 +370,7 @@ Deno.serve(async (req) => {
 
     try {
       upstream = await fetch(upstreamUrl, {
+        redirect: "error",
         method: hasBody ? 'POST' : 'GET',
         headers: hasBody
           ? {
@@ -450,4 +441,4 @@ Deno.serve(async (req) => {
       description: 'خطای داخلی پراکسی',
     }, 500);
   }
-});
+}));

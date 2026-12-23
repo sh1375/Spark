@@ -222,7 +222,7 @@ export function UserManagementPanel({ currentUserId }: Props) {
       '',
       '',
       '',
-      'Password@123',
+      '',
     ];
     const ws = XLSX.utils.aoa_to_sheet([headers, example]);
     const wb = XLSX.utils.book_new();
@@ -311,7 +311,7 @@ export function UserManagementPanel({ currentUserId }: Props) {
       </div>
       <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-800 text-xs text-amber-700 dark:text-amber-300">
         <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-        <span>برای وارد کردن دسته‌ای: ابتدا «قالب» را دانلود کنید، اطلاعات کاربران را پر کنید، سپس «وارد کردن» را بزنید. ستون‌های «ایمیل»، «نام کاربری» و «شماره موبایل» الزامی هستند — اگر رمز عبور خالی باشد، رمز پیش‌فرض <span className="font-mono font-semibold">Ss123456</span> تنظیم می‌شود. نقش مدیریتی بعد از ایجاد کاربر از «مدیریت سطح دسترسی» تعیین می‌شود.</span>
+        <span>برای وارد کردن دسته‌ای: ابتدا «قالب» را دانلود کنید، اطلاعات کاربران را پر کنید، سپس «وارد کردن» را بزنید. ستون‌های «ایمیل»، «نام کاربری» و «شماره موبایل» الزامی هستند — اگر رمز خالی باشد، کاربر باید از «بازیابی رمز» با کد یک‌بارمصرف موبایل رمز شخصی تعیین کند. نقش مدیریتی بعد از ایجاد کاربر از «مدیریت سطح دسترسی» تعیین می‌شود.</span>
       </div>
 
       <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 overflow-hidden">

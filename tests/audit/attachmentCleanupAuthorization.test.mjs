@@ -1,3 +1,4 @@
+import { withCors } from "../../supabase/functions/_shared/cors.ts";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -32,7 +33,7 @@ async function invoke({ authorized, profile, profileError = null }) {
     },
     get storage() { throw new Error('Storage must not be accessed in these cases'); },
   };
-  vm.runInNewContext(code, {
+  vm.runInNewContext(code, { withCors,
     Request, Response,
     Deno: { serve(fn) { handler = fn; }, env: { get() { return 'synthetic'; } } },
     createClient() { calls.push('admin-client'); return admin; },

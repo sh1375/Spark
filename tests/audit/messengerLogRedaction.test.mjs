@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import {transform} from 'esbuild';
 import {webcrypto,createHash} from 'node:crypto';
 const secret='fixture-webhook-secret';
-const proof=createHash('sha256').update('spark:bale:webhook:v1:'+secret).digest('hex');
+const proof=createHash('sha256').update('spark:bale:gateway:v2:'+secret).digest('hex');
 
 const marker = 'synthetic-secret-do-not-log-42';
 async function load(name, client, fakeFetch, logs) {
@@ -14,7 +14,7 @@ async function load(name, client, fakeFetch, logs) {
   let handler;
   vm.runInNewContext(code,{
     Request,Response,URL,TextEncoder,crypto:webcrypto,
-    Deno:{serve(fn){handler=fn;},env:{get(k){return {SUPABASE_URL:'https://db.example.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture-service-role',BALE_BOT_TOKEN:'fixture-bot'}[k];}}},
+    Deno:{serve(fn){handler=fn;},env:{get(k){return {BALE_VERIFIED_GATEWAY:'true',SUPABASE_URL:'https://db.example.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture-service-role',BALE_BOT_TOKEN:'fixture-bot'}[k];}}},
     createClient(){return name==="bale-webhook" ? {...client,from(){const q={select(){return q;},eq(){return q;},async maybeSingle(){return {data:{is_active:true,webhook_secret:secret,bot_token:"fixture-bot"},error:null};}};return q;}} : client;},fetch:fakeFetch,
     console:Object.fromEntries(['log','warn','error'].map(k=>[k,(...args)=>logs.push(args.map(String).join(' '))]))
   },{timeout:1000});
@@ -22,7 +22,7 @@ async function load(name, client, fakeFetch, logs) {
   return handler;
 }
 function request(text) {
- return new Request('https://example.invalid/webhook?proof='+proof,{method:'POST',headers:{'x-telegram-bot-api-secret-token':secret},body:JSON.stringify({message:{chat:{id:123,type:"private"},text}})});
+ return new Request('https://example.invalid/bale-webhook',{method:'POST',headers:{'x-spark-bale-proof':proof,'x-telegram-bot-api-secret-token':secret},body:JSON.stringify({message:{chat:{id:123,type:"private"},text}})});
 }
 test('Telegram audit does not persist link nonce or arbitrary message text; token validation still receives the nonce',async()=>{
  const audit=[], lookups=[], logs=[];

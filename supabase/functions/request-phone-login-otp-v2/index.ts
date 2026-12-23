@@ -1,3 +1,4 @@
+import { smsFetch } from "../_shared/smsTransport.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import {
   adminClient,
@@ -549,7 +550,7 @@ async function sendSms(
   const timer = setTimeout(() => controller.abort(), 10000);
 
   try {
-    const resp = await fetch(`${Deno.env.get("SUPABASE_URL")!}/functions/v1/send-sms`, {
+    const resp = await smsFetch(`${Deno.env.get("SUPABASE_URL")!}/functions/v1/send-sms`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

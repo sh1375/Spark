@@ -1,3 +1,4 @@
+import { secureEndpoint } from "../../../supabase/functions/_shared/smsTransport.ts";
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { MessageSquare, Plus, Trash2, RefreshCw, Loader as Loader2, EllipsisVertical as MoreVertical, CreditCard as Edit2, Globe, Phone, Lock, User, ChevronDown } from 'lucide-react';
@@ -206,6 +207,7 @@ export function ProvidersTab() {
 
             <div className="space-y-2 text-xs text-gray-500 dark:text-gray-400">
               {p.line_number && <div className="flex items-center gap-2"><Phone className="w-3.5 h-3.5 flex-shrink-0" /><span className="font-mono">خط: {p.line_number}</span></div>}
+              {p.api_url && !secureEndpoint(p.api_url) && <p role="alert">ارسال متوقف است. آدرس HTTPS معتبر لازم است.</p>}
               {p.api_url && <div className="flex items-center gap-2 truncate"><Globe className="w-3.5 h-3.5 flex-shrink-0" /><span className="truncate font-mono">{p.api_url}</span></div>}
               {p.api_key && <div className="flex items-center gap-2"><Lock className="w-3.5 h-3.5 flex-shrink-0" /><span className="font-mono">{'*'.repeat(12)}{p.api_key.slice(-4)}</span></div>}
               {p.username && <div className="flex items-center gap-2"><User className="w-3.5 h-3.5 flex-shrink-0" />{p.username}</div>}

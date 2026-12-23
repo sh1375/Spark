@@ -1,8 +1,8 @@
+import { withCors } from "../_shared/cors.ts";
 // Fixed probes only. Never return credentials, response bodies, hostnames or exceptions.
 const headers = {
   'Cache-Control': 'no-store',
   'Content-Type': 'application/json',
-  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'apikey, authorization, content-type',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
 };
@@ -46,9 +46,9 @@ async function check() {
     { status: ok ? 200 : 503, headers },
   );
 }
-Deno.serve(async (req) => {
+Deno.serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers });
   if (req.method !== 'GET') return new Response(null, { status: 405, headers });
   if (!cached || cached.until < Date.now()) cached = { until: Date.now() + 10000, result: check() };
   return (await cached.result).clone();
-});
+}));

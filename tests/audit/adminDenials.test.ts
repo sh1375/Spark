@@ -1,3 +1,4 @@
+import { withCors } from "../../supabase/functions/_shared/cors.ts";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -14,7 +15,7 @@ for (const slug of ['admin-users', 'backup-data', 'restore-backup', 'admin-delet
     }), insert() { mutations++; throw new Error('must not write'); }, delete() { mutations++; throw new Error('must not delete'); } };
     const client = { from: () => query };
     const code = (await transform(readFileSync(`supabase/functions/${slug}/index.ts`, 'utf8').replace(/^import .*;\r?\n/gm, ''), { loader: 'ts', format: 'cjs' })).code;
-    vm.runInNewContext(code, {
+    vm.runInNewContext(code, { withCors,
       module: { exports: {} }, exports: {}, Request, Response, URL, console,
       Deno: { serve: (callback: typeof handler) => { handler = callback; }, env: { get: () => 'test-only' } },
       createClient: () => client, adminClient: () => client,

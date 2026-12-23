@@ -1,3 +1,4 @@
+import { validPassword } from "../../../../supabase/functions/_shared/passwordPolicy.ts";
 import { supabase } from '../../../lib/supabase';
 
 export interface PasswordAuthCredentials {
@@ -27,6 +28,7 @@ export async function getCurrentAuthUserId():
 export async function signUpWithPassword(
   input: SignUpWithPasswordInput
 ): Promise<string | null> {
+  if (!validPassword(input.password)) throw new Error("حداقل ۸ کاراکتر");
   const { data, error } =
     await supabase.auth.signUp({
       email: input.email,
@@ -62,10 +64,16 @@ export async function signInWithPassword(
 }
 
 export async function updateCurrentUserPassword(
-  password: string
+  password: string,
+  currentPassword: string
 ): Promise<void> {
+  if (!currentPassword || !validPassword(password)) throw new Error('رمز نامعتبر است');
+  if (import.meta.env.VITE_AUTH_CURRENT_PASSWORD_ENFORCED !== 'true') {
+    throw new Error('تأیید رمز فعلی در سرور هنوز فعال نشده است');
+  }
   const { error } =
     await supabase.auth.updateUser({
+      current_password: currentPassword,
       password,
     });
 

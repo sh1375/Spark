@@ -1,3 +1,4 @@
+import { validPassword } from "../../../supabase/functions/_shared/passwordPolicy.ts";
 import { useState } from 'react';
 import { KeyRound, Eye, EyeOff, Loader as Loader2, CircleAlert as AlertCircle } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
@@ -15,8 +16,7 @@ function PasswordPanel({ user, onBack }: { user: AdminProfile; onBack: () => voi
   const [saving, setSaving] = useState(false);
 
   const handleSave = async () => {
-    if (pass.length < 8) { toast.error('رمز عبور باید حداقل ۸ کاراکتر باشد'); return; }
-    if (!/(?=.*[a-zA-Z])(?=.*\d)/.test(pass)) { toast.error('رمز عبور باید شامل حروف و عدد باشد'); return; }
+    if (!validPassword(pass)) { toast.error('رمز عبور باید حداقل ۸ کاراکتر باشد'); return; }
     if (pass !== confirm) { toast.error('رمز و تکرار آن یکسان نیست'); return; }
 
     setSaving(true);
@@ -93,7 +93,7 @@ function PasswordPanel({ user, onBack }: { user: AdminProfile; onBack: () => voi
             </button>
           </div>
           <p className="mt-1.5 text-xs text-gray-400 dark:text-gray-500">
-            حداقل ۸ کاراکتر و شامل حروف و عدد
+            حداقل ۸ کاراکتر
           </p>
         </Field>
 

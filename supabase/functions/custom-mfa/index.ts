@@ -1,9 +1,10 @@
+import { smsFetch } from "../_shared/smsTransport.ts";
+import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { sendBaleAuthCode } from "../_shared/send-bale-auth-code.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
@@ -95,7 +96,7 @@ async function authenticate(req: Request): Promise<{ token: string; user: AuthUs
 }
 
 async function sendSmsOtp(phone: string, otp: string): Promise<boolean> {
-  const response = await fetch(`${Deno.env.get("SUPABASE_URL")!}/functions/v1/send-sms`, {
+  const response = await smsFetch(`${Deno.env.get("SUPABASE_URL")!}/functions/v1/send-sms`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -124,7 +125,7 @@ function smsAllowed(readiness: ReadinessState): boolean {
   return Array.isArray(readiness.allowed_factors) && readiness.allowed_factors.length === 1 && readiness.allowed_factors[0] === "sms";
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
   if (req.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
 
@@ -357,4 +358,4 @@ Deno.serve(async (req: Request) => {
     const code = error instanceof Error && error.message === "MFA_NOT_READY" ? "MFA_NOT_READY" : "MFA_OPERATION_FAILED";
     return json({ ok: false, error: code }, code === "MFA_NOT_READY" ? 503 : 500);
   }
-});
+}));

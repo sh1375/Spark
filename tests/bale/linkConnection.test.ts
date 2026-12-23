@@ -1,3 +1,4 @@
+import { withCors } from "../../supabase/functions/_shared/cors.ts";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -9,7 +10,7 @@ async function endpoint({error=null,active=true,authorized=true}: {error?:any;ac
  let handler:any;let rpcCalls=0;
  const query:any={select(){return query;},eq(){return query;},maybeSingle:async()=>({data:{bot_username:'spark_bot',is_active:active},error:null})};
  const client={from:()=>query,rpc:async()=>{rpcCalls++;return {data:error?null:{ok:true,nonce:'a'.repeat(64),expires_at:'2026-11-07T20:00:00Z'},error};}};
- vm.runInNewContext((await transform(edge,{loader:'ts'})).code,{Request,Response,console:{error(){}},
+ vm.runInNewContext((await transform(edge,{loader:'ts'})).code,{withCors,Request,Response,console:{error(){}},
   Deno:{serve:(fn:any)=>handler=fn,env:{get:()=> 'configured'}},createClient:()=>client,
   requireFullAuthAccess:async()=>({ok:authorized,userId:'verified-user'}),deniedResponse:()=>new Response('{}',{status:403})});
  const response=await handler(new Request('https://spark.test/functions/v1/bale-link-generate',{method:'POST'}));
