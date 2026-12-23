@@ -1,3 +1,5 @@
+import { downloadOnly } from '../../lib/chatAttachments';
+import { extension } from '../../../supabase/functions/_shared/chatPolicy';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import moment from 'moment-jalaali';
 import {
@@ -253,14 +255,15 @@ export function ChatMessage({
                 )}
 
                 {fileUrl && !voiceUrl && (
-                  message.file_type === 'image' ? (
+                  !downloadOnly(message.file_url) && message.file_type === 'image' ? (
                     <a href={fileUrl} target="_blank" rel="noreferrer" className="block mt-1">
                       <img src={fileUrl} alt={message.file_name || 'تصویر'} className="max-w-full rounded-lg max-h-48 object-cover" />
                     </a>
                   ) : (
-                    <a href={fileUrl} target="_blank" rel="noreferrer" className="flex items-center gap-2 mt-1 px-2.5 py-2 bg-black/5 dark:bg-white/10 rounded-lg text-xs hover:bg-black/10 transition-colors">
+                    <a href={fileUrl} download aria-label="دانلود پیوست" className="flex items-center gap-2 mt-1 px-2.5 py-2 bg-black/5 dark:bg-white/10 rounded-lg text-xs hover:bg-black/10 transition-colors">
                       <span>📎</span>
                       <span className="truncate max-w-[200px]">{message.file_name || 'فایل'}</span>
+                      <small dir="ltr">{extension(message.file_name || '').toUpperCase()} {message.file_size != null && message.file_size.toLocaleString('fa-IR') + ' بایت'}</small>
                     </a>
                   )
                 )}
@@ -311,7 +314,7 @@ export function ChatMessage({
       {mentionPopupUser && <MentionProfilePopup user={mentionPopupUser} currentUserId={currentUserId} onClose={() => setMentionPopupUser(null)} onOpenDirectChat={onOpenDirectChat} />}
       {showReminderModal && <ReminderModal messageId={message.id} messageBody={message.body} currentUserId={currentUserId} onClose={() => setShowReminderModal(false)} onSaved={() => { setShowReminderModal(false); onReminderSet(); }} />}
       {showTagModal && <TagModal messageId={message.id} currentTags={tags} currentUserId={currentUserId} onClose={() => setShowTagModal(false)} onChanged={() => { setShowTagModal(false); onTagsChanged(); }} />}
-      {showForwardModal && <ForwardModal body={message.body} fileUrl={message.file_url} fileName={message.file_name} fileType={message.file_type} currentUserId={currentUserId} allUsers={allUsers} senderName={message.senderProfile?.full_name || null} onClose={() => setShowForwardModal(false)} />}
+      {showForwardModal && <ForwardModal body={message.body} fileUrl={message.file_url} fileName={message.file_name} fileType={message.file_type} fileSize={message.file_size} currentUserId={currentUserId} allUsers={allUsers} senderName={message.senderProfile?.full_name || null} onClose={() => setShowForwardModal(false)} />}
       {showViewersModal && <ChatViewersModal messageId={message.id} conversationId={message.conversation_id} messageCreatedAt={message.created_at} currentUserId={currentUserId} allUsers={allUsers} readBy={message.read_by || []} onClose={() => setShowViewersModal(false)} />}
 
       {showReactPicker && !isDeleted && <EmojiPicker onSelect={emoji => { onReact(emoji); setShowReactPicker(false); }} onClose={() => setShowReactPicker(false)} />}

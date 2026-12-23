@@ -6,6 +6,7 @@ import { transform } from 'esbuild';
 import vm from 'node:vm';
 import {
   approved,
+  documents,
   metadata,
   contentMatches,
   messages,
@@ -54,7 +55,7 @@ test('optional voice and document types require explicit approval', () => {
     ['voice.wav', 'audio/wav', wav],
     ['note.txt', 'text/plain', Buffer.from('گزارش')],
   ]) {
-    assert.equal(metadata(name, type, data.length), 'TYPE');
+    assert.equal(metadata(name, type, data.length), type === 'text/plain' ? null : 'TYPE');
     assert.equal(metadata(name, type, data.length, [type]), null);
     assert.ok(contentMatches(data, type));
     assert.ok(!contentMatches(Buffer.from([77, 90, 0]), type));
@@ -79,9 +80,12 @@ for (const scope of [null, 'room']) {
       });
       assert.equal(
         result,
-        { ok: null, denied: messages.ACCESS, offline: messages.NETWORK, 'cleanup-error': messages.CLEANUP }[
-          mode
-        ],
+        {
+          ok: null,
+          denied: messages.ACCESS,
+          offline: messages.NETWORK,
+          'cleanup-error': messages.CLEANUP,
+        }[mode],
       );
       assert.equal(objects.size, Number(mode === 'ok' || mode === 'cleanup-error'));
     }
@@ -114,7 +118,7 @@ const source = readFileSync('supabase/functions/chat-attachment-upload/index.ts'
   '',
 );
 const { code } = await transform(source, { loader: 'ts' });
-function edge(authorized = true) {
+function edge(authorized = true, verdict = 'unavailable') {
   let handler,
     writes = 0;
   const receipts = {
@@ -154,6 +158,8 @@ function edge(authorized = true) {
     Response,
     Uint8Array,
     crypto,
+    documents,
+    scanDocument: async () => verdict,
     metadata,
     contentMatches,
     withCors,
@@ -201,6 +207,10 @@ test('synthetic approved audio and text reach the validated handler only for thi
     ['txt', 'text/plain', Buffer.from('یادداشت')],
   ]) {
     const send = edge().send;
+    if (ext === 'txt') {
+      assert.equal((await send(body, body.length, ext, mime)).status, 503);
+      continue;
+    }
     assert.equal((await send(body, body.length, ext, mime)).status, 415);
     approved.push(mime);
     try {
@@ -267,9 +277,42 @@ test('cancel is scoped to the verified actor and cannot remove a committed file'
   });
   for (const path of allowed.keys()) {
     const response = await handler(
-      new Request('https://edge.invalid/upload?cancel=1', { method: 'POST', body: JSON.stringify({ path }) }),
+      new Request('https://edge.invalid/upload?cancel=1', {
+        method: 'POST',
+        body: JSON.stringify({ path }),
+      }),
     );
     assert.equal(response.status, 200);
   }
   assert.deepEqual(removed, ['pending']);
+});
+
+test('document storage requires a clean verdict and authorization', async () => {
+  for (const [auth, verdict, status] of [
+    [false, 'clean', 403],
+    [true, 'reject', 415],
+    [true, 'unavailable', 503],
+    [true, 'clean', 200],
+  ]) {
+    const api = edge(auth, verdict);
+    assert.equal((await api.send(Buffer.from('notes'), 5, 'txt', 'text/plain')).status, status);
+    assert.equal(api.writes(), status === 200 ? 1 : 0);
+  }
+});
+
+test('canonical types, compound suffix and exact private bucket allowlist', async () => {
+  const { canonical, extension } = await import('../../supabase/functions/_shared/chatPolicy.ts');
+  assert.equal(extension('backup.TAR.GZ'), 'tar.gz');
+  assert.equal(canonical('backup.TAR.GZ', 'application/x-gzip'), 'application/gzip');
+  assert.equal(canonical('report.csv', 'application/vnd.ms-excel'), 'text/csv');
+  assert.equal(canonical('test.exe', 'application/octet-stream'), '');
+  assert.equal(canonical('test.pdf', 'image/jpeg'), '');
+  assert.equal(metadata('test.pdf', 'application/octet-stream', 100), 'TYPE');
+  const sql = readFileSync('supabase/migrations/20261223230000_chat_document_types.sql', 'utf8');
+  const mimes = sql
+    .split('allowed_mime_types=array[')[1]
+    .split(']')[0]
+    .match(/[^'\s,]+/g);
+  assert.deepEqual(mimes.sort(), [...new Set(approved)].sort());
+  assert.ok(sql.includes("id='chat-attachments' and public=false"));
 });

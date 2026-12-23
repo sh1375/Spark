@@ -413,7 +413,8 @@ install_step_6() {
 
 test_function_sync() {
   diff -qr --exclude=main "${SPARK_ROOT}/supabase/functions" "${SUPABASE_ROOT}/volumes/functions" || return 1
-  diff -qr "${SUPABASE_SOURCE}/docker/volumes/functions/main" "${SUPABASE_ROOT}/volumes/functions/main" || return 1
+  diff -qr --exclude=browser-origins "${SUPABASE_SOURCE}/docker/volumes/functions/main" "${SUPABASE_ROOT}/volumes/functions/main" || return 1
+  spark_verify_origins "${SUPABASE_ROOT}/volumes/functions" || return 1
 }
 
 install_step_7() {
@@ -425,6 +426,7 @@ install_step_7() {
   run_logged "Sync all Edge Functions" rsync -a --delete "${SPARK_ROOT}/supabase/functions/" "${SUPABASE_ROOT}/volumes/functions/" || return 1
   rm -rf "${SUPABASE_ROOT}/volumes/functions/main"
   run_logged "Restore official Main Router from Supabase official" cp -a "${SUPABASE_SOURCE}/docker/volumes/functions/main" "${SUPABASE_ROOT}/volumes/functions/main" || return 1
+  spark_stage_origins "${SUPABASE_ROOT}/volumes/functions" || return 1
   if run_logged "Compatibility test Edge Functions and Main Router" test_function_sync; then
     mark_step 7
   else

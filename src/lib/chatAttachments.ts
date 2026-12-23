@@ -1,5 +1,12 @@
+import { documents, extension } from '../../supabase/functions/_shared/chatPolicy';
+
 import { useEffect, useState } from 'react';
 import { supabase } from './supabase';
+
+export function downloadOnly(path?: string | null) {
+  const ext = extension(extractChatAttachmentPath(path) || '');
+  return ext === 'tgz' || Object.prototype.hasOwnProperty.call(documents, ext);
+}
 
 const BUCKET = 'chat-attachments';
 const SIGNED_URL_TTL_SECONDS = 300;
@@ -59,7 +66,7 @@ export async function getChatAttachmentUrl(value: string | null | undefined): Pr
 
   const { data, error } = await supabase.storage
     .from(BUCKET)
-    .createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
+    .createSignedUrl(path, SIGNED_URL_TTL_SECONDS, downloadOnly(path) ? { download: true } : {});
   if (error || !data?.signedUrl) {
     missingPathCache.set(path, Date.now() + 60_000);
     return null;

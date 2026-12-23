@@ -139,6 +139,7 @@ sync_spark_edge_main_router() {
   mkdir -p "$target_main"
   cp -a "$source_main/." "$target_main/" || return 1
   install -m 0644 "$SPARK_EDGE_MAIN_ROUTER" "$target_main/index.ts" || return 1
+  spark_stage_origins "${SUPABASE_ROOT}/volumes/functions" || return 1
 }
 
 test_function_sync() {
@@ -146,7 +147,8 @@ test_function_sync() {
   if [[ -f "${SUPABASE_SOURCE}/docker/volumes/functions/deno.jsonc" ]]; then
     cmp -s "${SUPABASE_SOURCE}/docker/volumes/functions/deno.jsonc" "${SUPABASE_ROOT}/volumes/functions/deno.jsonc" || return 1
   fi
-  diff -qr --exclude=index.ts "${SUPABASE_SOURCE}/docker/volumes/functions/main" "${SUPABASE_ROOT}/volumes/functions/main" || return 1
+  diff -qr --exclude=index.ts --exclude=browser-origins "${SUPABASE_SOURCE}/docker/volumes/functions/main" "${SUPABASE_ROOT}/volumes/functions/main" || return 1
+  spark_verify_origins "${SUPABASE_ROOT}/volumes/functions" || return 1
   cmp -s "$SPARK_EDGE_MAIN_ROUTER" "${SUPABASE_ROOT}/volumes/functions/main/index.ts" || return 1
   ! grep -Eq "(^|[[:space:]])import[[:space:]].*jsr:@panva/jose" "${SUPABASE_ROOT}/volumes/functions/main/index.ts" || return 1
 }

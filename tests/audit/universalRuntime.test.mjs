@@ -56,7 +56,10 @@ test('Universal install and upgrade stage only validated operator origins',()=>{
     mkdir "$CONFIG_DIR/main"
     echo PHONE_LOGIN_ALLOWED_ORIGINS=same-origin >"$CONFIG_DIR/.env"
     spark_stage_origins "$CONFIG_DIR"
-    cat "$CONFIG_DIR/main/browser-origins"`;
+    spark_verify_origins "$CONFIG_DIR"
+    cat "$CONFIG_DIR/main/browser-origins"
+    echo '*' >"$CONFIG_DIR/main/browser-origins"
+    if spark_verify_origins "$CONFIG_DIR"; then exit 1; fi`;
   const run=value=>execFileSync('bash',['-c',script],{env:{PATH:process.env.PATH,SPARK_ALLOWED_ORIGINS:value},stdio:'pipe'}).toString().trim();
   assert.equal(run(origins),origins);
   for(const invalid of ['*','null','https://org.invalid/path','https://fake@org.invalid'])assert.throws(()=>run(invalid));

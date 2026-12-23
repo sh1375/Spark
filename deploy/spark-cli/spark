@@ -331,6 +331,7 @@ case "${1:-}" in
   --help|-h)
     cat <<EOF_HELP
 Usage: spark [option]
+  --update-manager  Update Manager only, then restart spark
 
 Run without an option to open the full-screen dynamic control center.
 
@@ -348,6 +349,7 @@ EOF_HELP
     ;;
   --test) spark_backend_action diagnostic-full ;;
   --steps) installation_status_report ;;
+  --update-manager) spark_backend_action manager-update ;;
   --update) spark_backend_action app-update ;;
   --resources) spark_backend_action resources ;;
   --ui-self-test) spark_ui_self_test ;;

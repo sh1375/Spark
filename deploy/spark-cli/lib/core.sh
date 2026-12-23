@@ -543,12 +543,16 @@ fi
 
 # Read only operator configuration. Never infer the public authority from a request.
 spark_edge_origins() {
+  local mounted="${SPARK_ORIGIN_MOUNT:-$SUPABASE_ROOT/volumes/functions}/main/browser-origins"
   local file="${SUPABASE_ROOT}/.env" value="${SPARK_ALLOWED_ORIGINS:-}"
   [[ -n "$value" ]] || value="$(env_get "${CONFIG_DIR}/functions-extra.env" SPARK_ALLOWED_ORIGINS)"
   [[ -n "$value" ]] || value="$(env_get "$file" SPARK_ALLOWED_ORIGINS)"
   [[ -n "$value" ]] || value="$(env_get "$file" PHONE_LOGIN_ALLOWED_ORIGINS)"
   if [[ "$value" == same-origin || -z "$value" ]]; then
     value="$(env_get "$file" PUBLIC_API_BASE_URL)"
+    if [[ -z "$value" && -f "$mounted" ]]; then
+      value="$(cat "$mounted")" || return 1
+    fi
     if [[ -z "$value" && -t 0 ]]; then
       read -r -p 'Trusted public browser origins (scheme://host[:port], comma separated): ' value
     fi
@@ -582,8 +586,17 @@ PY
 spark_stage_origins() {
   local origins
   origins="$(spark_edge_origins)" || return 1
-  printf '%s\n' "$origins" >"$1/main/browser-origins" || return 1
-  chmod 644 "$1/main/browser-origins"
+  local tmp
+  tmp="$(mktemp "$1/main/.origins.XXXXXX")" || return 1
+  printf '%s\n' "$origins" >"$tmp" && chmod 644 "$tmp" &&
+    mv -f "$tmp" "$1/main/browser-origins" || { rm -f "$tmp"; return 1; }
+  cmp -s <(printf '%s\n' "$origins") "$1/main/browser-origins"
+}
+
+spark_verify_origins() {
+  local origins
+  origins="$(spark_edge_origins)" || return 1
+  cmp -s <(printf '%s\n' "$origins") "$1/main/browser-origins"
 }
 
 spark_auth_build_gate() {

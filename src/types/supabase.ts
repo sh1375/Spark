@@ -1264,6 +1264,7 @@ export type Database = {
           forwarded_from_name: string | null;
           file_url: string | null;
           file_name: string | null;
+          file_size: number | null;
           file_type: string | null;
           voice_url: string | null;
           voice_duration: number | null;
@@ -1288,6 +1289,7 @@ export type Database = {
           forwarded_from_name?: string | null;
           file_url?: string | null;
           file_name?: string | null;
+          file_size?: number | null;
           file_type?: string | null;
           voice_url?: string | null;
           voice_duration?: number | null;
@@ -1312,6 +1314,7 @@ export type Database = {
           forwarded_from_name?: string | null;
           file_url?: string | null;
           file_name?: string | null;
+          file_size?: number | null;
           file_type?: string | null;
           voice_url?: string | null;
           voice_duration?: number | null;
@@ -1565,6 +1568,7 @@ export type Database = {
           forwarded_from_name: string | null;
           file_url: string | null;
           file_name: string | null;
+          file_size: number | null;
           file_type: string | null;
           voice_url: string | null;
           voice_duration: number | null;
@@ -1587,6 +1591,7 @@ export type Database = {
           forwarded_from_name?: string | null;
           file_url?: string | null;
           file_name?: string | null;
+          file_size?: number | null;
           file_type?: string | null;
           voice_url?: string | null;
           voice_duration?: number | null;
@@ -1609,6 +1614,7 @@ export type Database = {
           forwarded_from_name?: string | null;
           file_url?: string | null;
           file_name?: string | null;
+          file_size?: number | null;
           file_type?: string | null;
           voice_url?: string | null;
           voice_duration?: number | null;

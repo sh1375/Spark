@@ -1,11 +1,16 @@
 import {
   contentMatches,
+  canonical,
+  extension,
   metadata,
   messages,
   type Failure,
 } from '../../supabase/functions/_shared/chatPolicy';
 
-type Invoke = (route: string, body: Blob | { path: string }) => Promise<{ data: unknown; error: unknown }>;
+type Invoke = (
+  route: string,
+  body: Blob | { path: string },
+) => Promise<{ data: unknown; error: unknown }>;
 type Insert = (path: string) => PromiseLike<{ error: unknown }>;
 
 export async function uploadFailure(error: unknown): Promise<Failure> {
@@ -39,7 +44,7 @@ export async function persistAttachment(
   insert: Insert,
 ): Promise<string | null> {
   const route = 'chat-attachment-upload';
-  const type = file.type.split(';')[0].trim();
+  const type = canonical(name, file.type.split(';')[0].trim());
   const invalid = metadata(name, type, file.size);
   if (invalid) return messages[invalid];
   let path: string;
@@ -47,10 +52,10 @@ export async function persistAttachment(
     if (!contentMatches(new Uint8Array(await file.arrayBuffer()), type)) return messages.CONTENT;
     const params = new URLSearchParams({
       size: String(file.size),
-      ext: name.split('.').pop()!.toLowerCase(),
+      ext: extension(name),
     });
     if (channel) params.set('channel', channel);
-    const { data, error } = await invoke(route + '?' + params, file);
+    const { data, error } = await invoke(route + '?' + params, file.slice(0, file.size, type));
     if (error) return messages[await uploadFailure(error)];
     const candidate = (data as { path?: string })?.path;
     if (!candidate || typeof candidate !== 'string') return messages.STORAGE;

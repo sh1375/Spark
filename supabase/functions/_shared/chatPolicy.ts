@@ -1,24 +1,94 @@
 // Reviewed deployment policy. Enable optional formats only in coordination
 // with private Storage, the content scanner and the organization's owner.
 export const MAX_ATTACHMENT = 50 * 1024 * 1024;
+export const documents: Record<string, string> = {
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  xls: 'application/vnd.ms-excel',
+  ppt: 'application/vnd.ms-powerpoint',
+  csv: 'text/csv',
+  rtf: 'application/rtf',
+  zip: 'application/zip',
+  rar: 'application/vnd.rar',
+  gz: 'application/gzip',
+  tar: 'application/x-tar',
+  bz2: 'application/x-bzip2',
+  xz: 'application/x-xz',
+  txt: 'text/plain',
+  '7z': 'application/x-7z-compressed',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  odt: 'application/vnd.oasis.opendocument.text',
+  ods: 'application/vnd.oasis.opendocument.spreadsheet',
+  odp: 'application/vnd.oasis.opendocument.presentation',
+  'tar.gz': 'application/gzip',
+};
+export const extension = (name: string) =>
+  name.toLowerCase().endsWith('.tar.gz') ? 'tar.gz' : name.toLowerCase().split('.').pop() || '';
+export function canonical(name: string, declared: string) {
+  const ext = extension(name);
+  if (!Object.prototype.hasOwnProperty.call(formats, ext)) return '';
+  const mime = formats[ext];
+  declared = declared.split(';')[0].trim().toLowerCase();
+  const alias: Record<string, string[]> = {
+    csv: ['text/plain', 'application/vnd.ms-excel'],
+    rtf: ['text/rtf'],
+    zip: ['application/x-zip-compressed', 'application/x-zip'],
+    bz2: ['application/x-bzip'],
+    xls: ['application/x-msexcel'],
+    doc: ['application/vnd.ms-word'],
+    ppt: ['application/mspowerpoint'],
+    rar: ['application/x-rar-compressed', 'application/x-rar'],
+    gz: ['application/x-gzip'],
+    'tar.gz': ['application/x-gzip', 'application/x-tar'],
+    jpg: ['image/jpg'],
+    jpeg: ['image/jpg'],
+  };
+  const zip =
+    ['docx', 'pptx', 'xlsx', 'odt', 'ods', 'odp'].includes(ext) && declared === 'application/zip';
+  return !declared ||
+    declared === 'application/octet-stream' ||
+    declared === mime ||
+    alias[ext]?.includes(declared) ||
+    zip
+    ? mime
+    : '';
+}
 const formats: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   png: 'image/png',
   gif: 'image/gif',
   webp: 'image/webp',
-  txt: 'text/plain',
+  ...documents,
   wav: 'audio/wav',
   webm: 'audio/webm',
   mp4: 'video/mp4',
 };
-export const approved = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+export const approved = [
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  ...Object.values(documents),
+];
 export const accept = Object.keys(formats)
   .filter((k) => approved.includes(formats[k]))
   .map((k) => '.' + k)
   .join(',');
-export type Failure = 'SIZE' | 'TYPE' | 'CONTENT' | 'ACCESS' | 'NETWORK' | 'STORAGE' | 'MESSAGE' | 'CLEANUP';
+export type Failure =
+  | 'SCANNER'
+  | 'SIZE'
+  | 'TYPE'
+  | 'CONTENT'
+  | 'ACCESS'
+  | 'NETWORK'
+  | 'STORAGE'
+  | 'MESSAGE'
+  | 'CLEANUP';
 export const messages: Record<Failure, string> = {
+  SCANNER: 'اسکنر محلی آماده نیست. فایل منتشر نشد.',
   SIZE: 'فایل خالی است یا حجم آن بیشتر از ۵۰ مگابایت است.',
   TYPE: 'این نوع فایل مجاز نیست یا پسوند و نوع فایل یکسان نیستند. پسوندهای مجاز: ' + accept,
   CONTENT: 'محتوای فایل خراب است یا با نوع انتخاب‌شده مطابقت ندارد.',
@@ -28,9 +98,14 @@ export const messages: Record<Failure, string> = {
   MESSAGE: 'پیام ثبت نشد. دوباره تلاش کنید.',
   CLEANUP: 'ثبت پیام ناموفق بود. وضعیت پیوست نیاز به بررسی مجدد دارد.',
 };
-export function metadata(name: string, type: string, size: number, allowed = approved): Failure | null {
+export function metadata(
+  name: string,
+  type: string,
+  size: number,
+  allowed = approved,
+): Failure | null {
   if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_ATTACHMENT) return 'SIZE';
-  const ext = name.split('.').pop()?.toLowerCase() || '';
+  const ext = extension(name);
   if (
     !name.includes('.') ||
     /[\x00-\x1f/\\\u202a-\u202e\u2066-\u2069]|\.(exe|com|bat|cmd|js|ps1|scr|html?|svg|msi|dll)\./i.test(
@@ -60,16 +135,48 @@ export function contentMatches(b: Uint8Array, type: string): boolean {
   const view = new DataView(b.buffer, b.byteOffset, n);
   const u32 = (i: number, le = false) => view.getUint32(i, le);
   if (n < 1) return false;
+  if (Object.values(documents).includes(type)) {
+    if (type === 'application/pdf') return eq(0, '%PDF-');
+    if (
+      ['application/msword', 'application/vnd.ms-excel', 'application/vnd.ms-powerpoint'].includes(
+        type,
+      )
+    )
+      return eq(0, '\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1');
+    if (
+      type.includes('openxmlformats') ||
+      type.includes('opendocument') ||
+      type === 'application/zip'
+    )
+      return eq(0, 'PK\x03\x04');
+    if (type === 'text/csv' || type === 'text/plain') return !eq(0, 'MZ') && !b.includes(0);
+    if (type === 'application/rtf') return eq(0, '{\\rtf');
+    if (type === documents.rar) return eq(0, 'Rar!\x1a\x07');
+    if (type === documents['7z']) return eq(0, '7z\xbc\xaf\x27\x1c');
+    if (type === documents.gz) return eq(0, '\x1f\x8b');
+    if (type === documents.tar) return eq(257, 'ustar');
+    if (type === documents.bz2) return eq(0, 'BZh');
+    if (type === documents.xz) return eq(0, '\xfd7zXZ\x00');
+    return false;
+  }
   switch (type) {
     case 'image/png': {
-      if (n < 57 || !eq(0, '\x89PNG\r\n\x1a\n') || u32(8) !== 13 || !eq(12, 'IHDR') || !u32(16) || !u32(20))
+      if (
+        n < 57 ||
+        !eq(0, '\x89PNG\r\n\x1a\n') ||
+        u32(8) !== 13 ||
+        !eq(12, 'IHDR') ||
+        !u32(16) ||
+        !u32(20)
+      )
         return false;
       let data = false;
       for (let i = 8, count = 0; i + 12 <= n && count++ < 65536;) {
         const len = u32(i);
         if (i + 12 + len > n || chunkCrc(b, i + 4, i + 8 + len) !== u32(i + 8 + len)) return false;
         if (eq(i + 4, 'IDAT') && len > 0) data = true;
-        if (eq(i + 4, 'IEND')) return data && len === 0 && i + 12 === n && u32(i + 8) === 0xae426082;
+        if (eq(i + 4, 'IEND'))
+          return data && len === 0 && i + 12 === n && u32(i + 8) === 0xae426082;
         i += 12 + len;
       }
       return false;

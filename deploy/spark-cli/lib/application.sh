@@ -86,7 +86,10 @@ application_stage_functions() {
   fi
   mkdir -p "${destination}/main" || return 1
   install -m 0644 "${source_root}/deploy/spark-cli/edge-main/index.ts" "${destination}/main/index.ts" || return 1
-  spark_stage_origins "$destination"
+  # This mount may differ from SUPABASE_ROOT on upgraded installations.
+  local SPARK_ORIGIN_MOUNT="$runtime_root"
+  spark_stage_origins "$destination" || return 1
+  spark_verify_origins "$destination"
 }
 
 update_spark() (

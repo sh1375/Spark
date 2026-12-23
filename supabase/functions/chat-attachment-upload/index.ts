@@ -1,7 +1,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.112.3';
 import { requireFullAuthAccess } from '../_shared/requireFullAuthAccess.ts';
 import { withCors } from '../_shared/cors.ts';
-import { metadata, contentMatches, type Failure } from '../_shared/chatPolicy.ts';
+import { scanDocument } from '../_shared/localDocumentScan.ts';
+import { documents, metadata, contentMatches, type Failure } from '../_shared/chatPolicy.ts';
 
 const bucket = 'chat-attachments';
 const fail = (code: Failure, status = 400) => Response.json({ code }, { status });
@@ -13,9 +14,13 @@ Deno.serve(
     try {
       const { ok, userId, userClient } = await requireFullAuthAccess(req);
       if (!ok || !userId || !userClient) return fail('ACCESS', 403);
-      const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
+      const admin = createClient(
+        Deno.env.get('SUPABASE_URL')!,
+        Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+        {
+          auth: { persistSession: false, autoRefreshToken: false },
+        },
+      );
       const receipts = () => admin.from('chat_upload_receipts');
       // Paths can only come from the server-owned reservation table. A concurrent
       // committed message wins over cancellation, even on a lost HTTP response.
@@ -61,7 +66,7 @@ Deno.serve(
       const size = Number(query.get('size'));
       const type = (req.headers.get('content-type') ?? '').split(';')[0].trim();
       const invalid = metadata('file.' + ext, type, size);
-      if (invalid || !/^[a-z0-9]{1,5}$/.test(ext))
+      if (invalid || !(ext === 'tar.gz' || /^[a-z0-9]{1,5}$/.test(ext)))
         return fail(invalid ?? 'TYPE', invalid === 'SIZE' ? 413 : 415);
       if (length !== null && Number(length) !== size) return fail('SIZE', 413);
       const reader = req.body?.getReader();
@@ -79,6 +84,11 @@ Deno.serve(
         offset += value.length;
       }
       if (offset !== size || !contentMatches(bytes, type)) return fail('CONTENT', 415);
+      if (Object.hasOwn(documents, ext)) {
+        const verdict = await scanDocument(bytes, ext);
+        if (verdict !== 'clean')
+          return verdict === 'reject' ? fail('CONTENT', 415) : fail('SCANNER', 503);
+      }
       // Retry interrupted uploads in bounded batches. Never list or delete
       // objects by a caller-supplied prefix.
       const { data: expired } = await receipts()
@@ -88,7 +98,12 @@ Deno.serve(
         .order('created_at')
         .limit(3);
       for (const row of expired ?? []) await clean(row.path, row.actor).catch(() => false);
-      const path = (channel ? 'channels/' + channel : userId) + '/spark-' + crypto.randomUUID() + '.' + ext;
+      const path =
+        (channel ? 'channels/' + channel : userId) +
+        '/spark-' +
+        crypto.randomUUID() +
+        '.' +
+        (ext === 'tar.gz' ? 'tgz' : ext);
       if ((await receipts().insert({ path, actor: userId })).error) return fail('STORAGE', 503);
       try {
         const { error } = await userClient.storage

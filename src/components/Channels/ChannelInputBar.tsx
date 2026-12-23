@@ -1,4 +1,4 @@
-import { accept } from '../../../supabase/functions/_shared/chatPolicy';
+import { accept, canonical } from '../../../supabase/functions/_shared/chatPolicy';
 import { persistAttachment } from '../../lib/chatUpload';
 import { ComposerToolButton as ToolBtn, composerToolbarClass, composerSendClass } from '../Chat/ChatControls';
 import { useState, useRef, useEffect } from 'react';
@@ -377,7 +377,7 @@ export function ChannelInputBar({
           message_type: messageType,
           file_url: path,
           file_name: file.name,
-          file_type: file.type,
+          file_type: canonical(file.name, file.type),
           file_size: file.size,
           reply_to_id: replyTarget?.id || null,
           read_by: [currentUserId],

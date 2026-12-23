@@ -1,4 +1,4 @@
-import { accept } from '../../../supabase/functions/_shared/chatPolicy';
+import { accept, canonical } from '../../../supabase/functions/_shared/chatPolicy';
 import { persistAttachment } from '../../lib/chatUpload';
 import { ComposerToolButton as ToolBtn, composerToolbarClass, composerSendClass } from './ChatControls';
 import { useState, useRef, useEffect } from 'react';
@@ -546,9 +546,9 @@ export function ChatInputBar({
     if (!file) return;
     setSending(true);
     try {
-      const fileType = file.type.startsWith('image') ? 'image'
-        : file.type.startsWith('video') ? 'video'
-        : file.type.startsWith('audio') ? 'audio'
+      const fileType = canonical(file.name, file.type).startsWith('image') ? 'image'
+        : canonical(file.name, file.type).startsWith('video') ? 'video'
+        : canonical(file.name, file.type).startsWith('audio') ? 'audio'
         : 'document';
       const failure = await persistAttachment(
         (route, payload) => supabase.functions.invoke(route, { body: payload }),
@@ -566,9 +566,9 @@ export function ChatInputBar({
         }));
       if (failure) { toast.error(failure); return; }
       if (otherUserId) {
-        const fileTypeLabel = file.type.startsWith('image') ? 'تصویر'
-          : file.type.startsWith('video') ? 'ویدیو'
-          : file.type.startsWith('audio') ? 'صدا'
+        const fileTypeLabel = canonical(file.name, file.type).startsWith('image') ? 'تصویر'
+          : canonical(file.name, file.type).startsWith('video') ? 'ویدیو'
+          : canonical(file.name, file.type).startsWith('audio') ? 'صدا'
           : 'فایل';
         insertNotification({
           userId: otherUserId,

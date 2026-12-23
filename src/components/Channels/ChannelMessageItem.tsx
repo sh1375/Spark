@@ -1,3 +1,5 @@
+import { downloadOnly } from '../../lib/chatAttachments';
+import { extension } from '../../../supabase/functions/_shared/chatPolicy';
 import type { ChatTag } from '../Chat/types';
 import React, { useState, useRef, useEffect, useMemo, useCallback, memo } from 'react';
 import moment from 'moment-jalaali';
@@ -480,7 +482,7 @@ function ChannelMessageItemInner({
 
                 {/* File attachment */}
                 {fileUrl && !voiceUrl && isSafeUrl(fileUrl) && (
-                  isSafeImageType(msg.file_type) ? (
+                  !downloadOnly(msg.file_url) && isSafeImageType(msg.file_type) ? (
                     <a href={fileUrl} target="_blank" rel="noopener noreferrer" className="block mt-1.5">
                       <img src={fileUrl} alt={msg.file_name || 'تصویر'} className="max-w-full rounded-lg max-h-48 object-cover" />
                     </a>
@@ -489,9 +491,9 @@ function ChannelMessageItemInner({
                       <FileText className="w-5 h-5 text-gray-400 flex-shrink-0" />
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-medium truncate text-gray-700 dark:text-gray-200">{msg.file_name}</p>
-                        {msg.file_size && <p className="text-[10px] text-gray-400">{formatFileSize(msg.file_size)}</p>}
+                        {msg.file_size && <p className="text-[10px] text-gray-400">{extension(msg.file_name || '').toUpperCase()} · {formatFileSize(msg.file_size)}</p>}
                       </div>
-                      <a href={fileUrl} target="_blank" rel="noopener noreferrer" className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-500">
+                      <a href={fileUrl} download aria-label="دانلود پیوست" className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-500">
                         <Download className="w-4 h-4 text-gray-500" />
                       </a>
                     </div>
@@ -552,7 +554,7 @@ function ChannelMessageItemInner({
         onChanged={() => { setShowTags(false); onTagsChanged?.(); }} />}
       {showReactPicker && <EmojiPicker onSelect={emoji => { onReact(msg.id, emoji); setShowReactPicker(false); }} onClose={() => setShowReactPicker(false)} />}
       {showForward && (
-        <ForwardModal body={msg.body} fileUrl={msg.file_url} fileName={msg.file_name} fileType={msg.file_type}
+        <ForwardModal body={msg.body} fileUrl={msg.file_url} fileName={msg.file_name} fileType={msg.file_type} fileSize={msg.file_size}
           currentUserId={currentUserId} allUsers={allProfiles} senderName={msg.senderProfile?.full_name || null} onClose={() => setShowForward(false)} />
       )}
       {showMenu && !isChannelType && (

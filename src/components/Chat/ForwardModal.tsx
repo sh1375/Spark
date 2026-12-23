@@ -25,6 +25,7 @@ interface Props {
   body: string | null;
   fileUrl: string | null;
   fileName?: string | null;
+  fileSize?: number | null;
   fileType?: string | null;
   currentUserId: string;
   allUsers: UserProfile[];
@@ -32,7 +33,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function ForwardModal({ body, fileUrl, fileName, fileType, currentUserId, allUsers, senderName, onClose }: Props) {
+export function ForwardModal({ body, fileUrl, fileName, fileType, fileSize, currentUserId, allUsers, senderName, onClose }: Props) {
   const [tab, setTab] = useState<'chats' | 'all'>('chats');
 
   // Tab 1: existing conversations
@@ -137,6 +138,7 @@ export function ForwardModal({ body, fileUrl, fileName, fileType, currentUserId,
       forwarded_from_name: senderName,
       file_url: fileUrl || null,
       file_name: fileName || null,
+      file_size: fileSize ?? null,
       file_type: fileType || null,
     });
     setSendingChat(null);
@@ -161,6 +163,7 @@ export function ForwardModal({ body, fileUrl, fileName, fileType, currentUserId,
           forwarded_from_name: senderName,
           file_url: fileUrl || null,
           file_name: fileName || null,
+          file_size: fileSize ?? null,
           file_type: fileType || null,
         });
         if (error) throw error;
@@ -180,6 +183,7 @@ export function ForwardModal({ body, fileUrl, fileName, fileType, currentUserId,
           forwarded_from_name: senderName,
           file_url: fileUrl || null,
           file_name: fileName || null,
+          file_size: fileSize ?? null,
           file_type: fileType || null,
         });
         if (error) throw error;
