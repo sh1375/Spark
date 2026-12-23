@@ -1,0 +1,28 @@
+services:
+  scanner:
+    image: ${SCAN_IMAGE:?verified image required}
+    pull_policy: never
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=128m,noexec,nosuid,nodev"]
+    pids_limit: 64
+    mem_limit: 3g
+    cpus: 2
+    volumes:
+      - ${SCAN_DIR}/db:/var/lib/clamav:ro
+      - ${SCAN_DIR}/tls:/etc/spark-scan:ro
+    networks:
+      isolated:
+        aliases: ["${SCAN_HOST}"]
+    healthcheck:
+      test: ["CMD", "python3", "-B", "probe.py"]
+      interval: 2m
+      timeout: 35s
+      start_period: 90s
+      retries: 2
+networks:
+  isolated:
+    internal: true

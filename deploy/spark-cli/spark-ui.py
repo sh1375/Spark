@@ -59,6 +59,7 @@ FINAL_MAIN_CATEGORIES = [
     "Application",
     "Database",
     "Linux System",
+    "Document Scanner",
     "Manager",
 ]
 
@@ -246,6 +247,13 @@ def _extend_categories() -> None:
         ("Application", application),
         ("Database", database),
         ("Linux System", linux_system),
+        ("Document Scanner", [
+            core.Action("scanner-install", "Install signed scanner", "Read /var/lib/spark-scanner/incoming for Internet or Air-Gap.", "controlled"),
+            core.Action("scanner-update", "Update scanner", "Verify and stage a newer signed release from incoming.", "controlled"),
+            core.Action("scanner-database", "Update ClamAV signatures", "Import a signed release with unchanged engine and format policy.", "controlled"),
+            core.Action("scanner-health", "Health and database versions", "Check TLS, sandbox, engine, CVD age and restore the Edge binding.", "controlled"),
+            core.Action("scanner-rollback", "Rollback scanner", "Switch to the previous healthy release with fresh signatures.", "confirm"),
+        ]),
         ("Manager", manager),
     ]
 

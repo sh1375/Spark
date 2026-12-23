@@ -1,8 +1,13 @@
-// Fixed loopback endpoint in the Edge network namespace. No external URL,
-// redirects, proxy configuration, credentials or filenames from the request.
+// Manager publishes only the internal service name and public CA.
+
 export async function scanDocument(bytes: Uint8Array, ext: string) {
+  let client: Deno.HttpClient | undefined;
   try {
-    const response = await fetch('https://127.0.0.1:9443/' + encodeURIComponent(ext), {
+    const { host, ca } = JSON.parse(await Deno.readTextFile("/home/deno/functions/main/scanner.json"));
+    if (!/^spark-scan-[0-9]{1,16}$/.test(host)) return "unavailable";
+    client = Deno.createHttpClient({ caCerts: [ca] });
+    const response = await fetch('https://' + host + ':9443/' + encodeURIComponent(ext), {
+      client,
       method: 'POST',
       body: bytes,
       redirect: 'error',
@@ -15,5 +20,7 @@ export async function scanDocument(bytes: Uint8Array, ext: string) {
     return (await response.text()) === ext + ':' + hex ? 'clean' : 'unavailable';
   } catch {
     return 'unavailable';
+  } finally {
+    client?.close();
   }
 }

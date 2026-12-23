@@ -1,22 +1,19 @@
-"""Loopback-only bridge. Run unprivileged in the Edge network namespace."""
+"""Internal TLS endpoint. No host ports or external network."""
 
 from pathlib import Path
 import hashlib, http.server, os, re, ssl, subprocess, time
 
+from database import verify, fresh
+
 MAX = 52428800
 
 
-def scan(data, ext):
+def scan(data, ext, *, probe=False):
+    fresh(versions)
     if not re.fullmatch(r"[a-z0-9]{2,5}|tar\.gz", ext):
         return 422
     policy = Path("/etc/spark-scan/enabled")
-    if not policy.is_file() or ext not in policy.read_text().split():
-        return 503
-    if not any(
-        os.path.isfile("/var/lib/clamav/" + name)
-        and 0 <= time.time() - os.stat("/var/lib/clamav/" + name).st_mtime < 7 * 86400
-        for name in ("daily.cvd", "daily.cld")
-    ):
+    if not probe and (not policy.is_file() or ext not in policy.read_text().split()):
         return 503
     base = [
         "/usr/bin/prlimit",
@@ -110,6 +107,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_GET(self):
+        try:
+            ok = (
+                self.path == "/health"
+                and scan(b"spark health", "txt", probe=True) == 200
+            )
+        except Exception:
+            ok = False
+        self.send_response(200 if ok else 503)
+        self.end_headers()
+        if ok:
+            self.wfile.write(b"ready")
+
     def do_POST(self):
         status = 503
         body = b""
@@ -133,9 +143,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+class InternalServer(http.server.HTTPServer):
+    def get_request(self):
+        conn, peer = super().get_request()
+        conn.settimeout(8)
+        try:
+            return ctx.wrap_socket(conn, server_side=True), peer
+        except Exception:
+            conn.close()
+            raise
+
+
 if __name__ == "__main__":
+    versions = verify()
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain("/etc/spark-scan/server.crt", "/etc/spark-scan/server.key")
-    server = http.server.HTTPServer(("127.0.0.1", 9443), Handler)
-    server.socket = ctx.wrap_socket(server.socket, server_side=True)
+    server = InternalServer(("0.0.0.0", 9443), Handler)
     server.serve_forever()

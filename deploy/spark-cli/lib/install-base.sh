@@ -413,7 +413,7 @@ install_step_6() {
 
 test_function_sync() {
   diff -qr --exclude=main "${SPARK_ROOT}/supabase/functions" "${SUPABASE_ROOT}/volumes/functions" || return 1
-  diff -qr --exclude=browser-origins "${SUPABASE_SOURCE}/docker/volumes/functions/main" "${SUPABASE_ROOT}/volumes/functions/main" || return 1
+  diff -qr --exclude=browser-origins --exclude=scanner.json "${SUPABASE_SOURCE}/docker/volumes/functions/main" "${SUPABASE_ROOT}/volumes/functions/main" || return 1
   spark_verify_origins "${SUPABASE_ROOT}/volumes/functions" || return 1
 }
 

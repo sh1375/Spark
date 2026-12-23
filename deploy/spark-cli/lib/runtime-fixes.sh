@@ -147,7 +147,7 @@ test_function_sync() {
   if [[ -f "${SUPABASE_SOURCE}/docker/volumes/functions/deno.jsonc" ]]; then
     cmp -s "${SUPABASE_SOURCE}/docker/volumes/functions/deno.jsonc" "${SUPABASE_ROOT}/volumes/functions/deno.jsonc" || return 1
   fi
-  diff -qr --exclude=index.ts --exclude=browser-origins "${SUPABASE_SOURCE}/docker/volumes/functions/main" "${SUPABASE_ROOT}/volumes/functions/main" || return 1
+  diff -qr --exclude=index.ts --exclude=browser-origins --exclude=scanner.json "${SUPABASE_SOURCE}/docker/volumes/functions/main" "${SUPABASE_ROOT}/volumes/functions/main" || return 1
   spark_verify_origins "${SUPABASE_ROOT}/volumes/functions" || return 1
   cmp -s "$SPARK_EDGE_MAIN_ROUTER" "${SUPABASE_ROOT}/volumes/functions/main/index.ts" || return 1
   ! grep -Eq "(^|[[:space:]])import[[:space:]].*jsr:@panva/jose" "${SUPABASE_ROOT}/volumes/functions/main/index.ts" || return 1

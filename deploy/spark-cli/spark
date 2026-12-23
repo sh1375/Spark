@@ -282,6 +282,17 @@ spark_backend_dispatch_inner() {
       ;;
     backup-list) new_log "backup-list"; run_report "Backups" list_backups ;;
 
+    scanner-install|scanner-update|scanner-health|scanner-database|scanner-rollback|scanner-reconcile)
+      local edge mounted scanner="$SPARK_ROOT/deploy/document-scanner"
+      edge="$(application_functions_container)" || return 1
+      mounted="$(application_functions_mount "$edge")" || return 1
+      if [[ "$action" == scanner-install || "$action" == scanner-update ]]; then
+        install -m 0644 "$scanner"/spark-scanner-reconcile.{service,timer} /etc/systemd/system/
+        systemctl daemon-reload
+        systemctl enable --now spark-scanner-reconcile.timer
+      fi
+      python3 -B "$scanner/manager.py" "${action#scanner-}" "$edge" "$mounted" "${1:-/var/lib/spark-scanner/incoming}"
+      ;;
     manager-update) self_update ;;
     *) fail "Unknown Spark backend action: $action"; return 2 ;;
   esac
@@ -331,6 +342,7 @@ case "${1:-}" in
   --help|-h)
     cat <<EOF_HELP
 Usage: spark [option]
+  --scanner install|update|database|health|rollback [signed-directory]
   --update-manager  Update Manager only, then restart spark
 
 Run without an option to open the full-screen dynamic control center.
@@ -349,6 +361,7 @@ EOF_HELP
     ;;
   --test) spark_backend_action diagnostic-full ;;
   --steps) installation_status_report ;;
+  --scanner) shift; spark_backend_action "scanner-${1:-health}" "${2:-}" ;;
   --update-manager) spark_backend_action manager-update ;;
   --update) spark_backend_action app-update ;;
   --resources) spark_backend_action resources ;;

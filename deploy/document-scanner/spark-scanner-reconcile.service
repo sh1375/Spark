@@ -1,0 +1,8 @@
+[Unit]
+Description=Restore Spark Scanner binding after Edge replacement
+After=docker.service
+ConditionPathExists=/var/lib/spark-scanner/state.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/spark --backend-action scanner-reconcile
