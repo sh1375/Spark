@@ -12,6 +12,7 @@ application_prepare_frontend_env() {
 
   env_set "${root}/.env.production" VITE_SUPABASE_URL "https://${APP_DOMAIN}"
   env_set "${root}/.env.production" VITE_SUPABASE_ANON_KEY "$anon"
+  spark_auth_build_gate "${root}/.env.production" || return 1
   chmod 600 "${root}/.env.production"
 }
 
@@ -84,7 +85,8 @@ application_stage_functions() {
     install -m 0644 "${runtime_root}/deno.jsonc" "${destination}/deno.jsonc" || return 1
   fi
   mkdir -p "${destination}/main" || return 1
-  install -m 0644 "${source_root}/deploy/spark-cli/edge-main/index.ts" "${destination}/main/index.ts"
+  install -m 0644 "${source_root}/deploy/spark-cli/edge-main/index.ts" "${destination}/main/index.ts" || return 1
+  spark_stage_origins "$destination"
 }
 
 update_spark() (

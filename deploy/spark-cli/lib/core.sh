@@ -540,3 +540,57 @@ db_url() {
 if [[ -r "${SCRIPT_DIR}/lib/english-ui.sh" ]]; then
   source "${SCRIPT_DIR}/lib/english-ui.sh"
 fi
+
+# Read only operator configuration. Never infer the public authority from a request.
+spark_edge_origins() {
+  local file="${SUPABASE_ROOT}/.env" value="${SPARK_ALLOWED_ORIGINS:-}"
+  [[ -n "$value" ]] || value="$(env_get "${CONFIG_DIR}/functions-extra.env" SPARK_ALLOWED_ORIGINS)"
+  [[ -n "$value" ]] || value="$(env_get "$file" SPARK_ALLOWED_ORIGINS)"
+  [[ -n "$value" ]] || value="$(env_get "$file" PHONE_LOGIN_ALLOWED_ORIGINS)"
+  if [[ "$value" == same-origin || -z "$value" ]]; then
+    value="$(env_get "$file" PUBLIC_API_BASE_URL)"
+    if [[ -z "$value" && -t 0 ]]; then
+      read -r -p 'Trusted public browser origins (scheme://host[:port], comma separated): ' value
+    fi
+  fi
+  python3 - "$value" <<'PY'
+import re,sys,ipaddress
+from urllib.parse import urlsplit
+out=[]
+for raw in sys.argv[1].split(','):
+    try:
+        u=urlsplit(raw.strip())
+        host=u.hostname or ''
+        if ':' in host:
+            host='['+ipaddress.IPv6Address(host).compressed+']'
+        elif re.fullmatch('[0-9.]+',host):
+            host=str(ipaddress.IPv4Address(host))
+        elif not all(re.fullmatch('[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',x) for x in host.split('.')):
+            raise ValueError()
+        if u.scheme not in ('http','https') or u.username is not None or u.path not in ('','/') or any(c in raw for c in '?#\\\n\r\t') or u.port==0:
+            raise ValueError()
+        port='' if u.port in (None,443 if u.scheme=='https' else 80) else ':'+str(u.port)
+        out.append(u.scheme+'://'+host+port)
+    except ValueError:
+        sys.exit('Set SPARK_ALLOWED_ORIGINS to exact trusted public origins before deployment')
+print(','.join(dict.fromkeys(out)))
+PY
+}
+
+# A restart cannot refresh Docker env_file. Stage the same allowlist with the
+# router so atomic tree switch and rollback also switch the worker environment.
+spark_stage_origins() {
+  local origins
+  origins="$(spark_edge_origins)" || return 1
+  printf '%s\n' "$origins" >"$1/main/browser-origins" || return 1
+  chmod 644 "$1/main/browser-origins"
+}
+
+spark_auth_build_gate() {
+  local ready=false
+  if [[ "$(env_get "${SUPABASE_ROOT}/.env" SPARK_CURRENT_PASSWORD_TESTED)" == true ]] &&
+     [[ "$(env_get "${SUPABASE_ROOT}/.env" GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD)" == true ]]; then
+    ready=true
+  fi
+  env_set "$1" VITE_AUTH_CURRENT_PASSWORD_ENFORCED "$ready"
+}

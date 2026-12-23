@@ -21,7 +21,7 @@ Deno.serve(async (req: Request) => {
     const endpoint = new URL(req.url);
     if (req.method !== "POST") return ok();
     if (endpoint.search ||
-        !["/bale-webhook", "/functions/v1/bale-webhook"].includes(endpoint.pathname)) {
+        !["/bale-webhook", "/functions/v1/bale-webhook"].includes(endpoint.pathname.replace(/\/+$/, ""))) {
       return new Response("Unauthorized", { status: 401 });
     }
     if (Deno.env.get("BALE_VERIFIED_GATEWAY") !== "true") {

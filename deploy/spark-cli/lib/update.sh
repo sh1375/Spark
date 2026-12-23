@@ -24,6 +24,7 @@ prepare_frontend_production_env() {
   [[ -n "${API_DOMAIN:-}" ]] || { fail "API_DOMAIN not set; build Frontend it stopped."; return 1; }
   env_set "${root}/.env.production" VITE_SUPABASE_URL "https://${API_DOMAIN}"
   env_set "${root}/.env.production" VITE_SUPABASE_ANON_KEY "$anon"
+  spark_auth_build_gate "${root}/.env.production" || return 1
   chmod 600 "${root}/.env.production"
 }
 
@@ -87,6 +88,7 @@ stage_update_edge_functions() {
   cp -a "${source_main}/." "${destination}/main/" >>"$CURRENT_LOG" 2>&1 || return 1
   install -m 0644 "$spark_router" "${destination}/main/index.ts" >>"$CURRENT_LOG" 2>&1 || return 1
 
+  spark_stage_origins "$destination" || return 1
   diff -qr --exclude=main --exclude=deno.jsonc \
     "${stage_root}/supabase/functions" "$destination" >>"$CURRENT_LOG" 2>&1 || return 1
   if [[ -f "$source_deno" ]]; then

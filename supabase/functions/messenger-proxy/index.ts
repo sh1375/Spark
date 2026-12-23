@@ -269,7 +269,9 @@ Deno.serve(withCors(async (req) => {
         if (Deno.env.get("BALE_VERIFIED_GATEWAY") !== "true") {
           return json({ ok: false, description: "BALE_GATEWAY_REQUIRED" }, 503);
         }
-        params = { url: params.url };
+        const callback = new URL(params.url);
+        callback.pathname = ALLOWED_WEBHOOK_PATHS.bale;
+        params = { url: callback.toString() };
       } else {
         params = { ...params, secret_token: secret };
       }

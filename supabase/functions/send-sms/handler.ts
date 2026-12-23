@@ -1,3 +1,5 @@
+import { handleRahyab } from "../rahyab-sms/handler.ts";
+import { dispatchLocalSms } from "../_shared/localSms.ts";
 import { smsFetch, secureEndpoint } from "../_shared/smsTransport.ts";
 import { runMeetingNotificationBatch } from '../_shared/recurringDelivery.ts';
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
@@ -355,7 +357,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
         try {
           let fetchUrl = url;
           const fetchOpts: RequestInit = {
-            method, signal: controller.signal,
+            method, signal: AbortSignal.any([controller.signal, req.signal]),
             headers: { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" },
           };
           if (method === "GET" && Object.keys(params).length) {
@@ -922,7 +924,6 @@ export async function handleSendSms(req: Request): Promise<Response> {
 
     // ── Route to Rahyab if provider_type === 'rahyab' ─────────────────
     if (p.provider_type === "rahyab") {
-      const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
       const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
       const providerOverride = {
@@ -943,7 +944,8 @@ export async function handleSendSms(req: Request): Promise<Response> {
       }
 
       // Internal service-to-service call; service key is the correct credential here.
-      const resp = await smsFetch(`${supabaseUrl}/functions/v1/rahyab-sms`, {
+      const resp = await dispatchLocalSms(handleRahyab, {
+        signal: req.signal,
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -1106,7 +1108,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
           "X-API-KEY": apiKey,
         },
         body: sendReqBody,
-        signal: restController.signal,
+        signal: AbortSignal.any([restController.signal, req.signal]),
       });
       clearTimeout(restTimer);
     } catch (e: any) {

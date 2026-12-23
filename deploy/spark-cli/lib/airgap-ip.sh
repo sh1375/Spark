@@ -430,6 +430,7 @@ install_step_11() {
   base="$(airgap_ip_base_url)"
   env_set "${SPARK_ROOT}/.env.production" VITE_SUPABASE_URL "$base"
   env_set "${SPARK_ROOT}/.env.production" VITE_SUPABASE_ANON_KEY "$anon"
+  spark_auth_build_gate "${SPARK_ROOT}/.env.production" || return 1
   chmod 600 "${SPARK_ROOT}/.env.production"
   run_logged "Restore bundled frontend node_modules" bash -c "cd '$SPARK_ROOT' && npm ci" || return 1
   run_logged "Production build for internal-IP origin" bash -c "cd '$SPARK_ROOT' && npm run build" || return 1

@@ -178,6 +178,9 @@ spark_universal_rewrite_public_env() {
   env_set "$file" PROXY_DOMAIN "127.0.0.1"
   env_set "$file" CERTBOT_EMAIL ""
   env_set "$file" PHONE_LOGIN_ALLOWED_ORIGINS "same-origin"
+  local origins
+  origins="$(spark_edge_origins)" || return 1
+  env_set "$file" SPARK_ALLOWED_ORIGINS "$origins" || return 1
   chmod 600 "$file"
 }
 
@@ -199,6 +202,7 @@ application_prepare_frontend_env() {
   [[ -n "$anon" ]] || { fail "ANON_KEY not available; frontend build stopped."; return 1; }
   env_set "${root}/.env.production" VITE_SUPABASE_URL "http://127.0.0.1"
   env_set "${root}/.env.production" VITE_SUPABASE_ANON_KEY "$anon"
+  spark_auth_build_gate "${root}/.env.production" || return 1
   chmod 600 "${root}/.env.production"
 }
 
@@ -221,6 +225,7 @@ install_step_11() {
   [[ -n "$anon" ]] || { fail "ANON_KEY is missing."; return 1; }
   env_set "${SPARK_ROOT}/.env.production" VITE_SUPABASE_URL "http://127.0.0.1"
   env_set "${SPARK_ROOT}/.env.production" VITE_SUPABASE_ANON_KEY "$anon"
+  spark_auth_build_gate "${SPARK_ROOT}/.env.production" || return 1
   chmod 600 "${SPARK_ROOT}/.env.production"
   run_logged "Install current application dependency lock" bash -c "cd '$SPARK_ROOT' && npm ci" || return 1
   run_logged "Build current same-origin application" bash -c "cd '$SPARK_ROOT' && npm run build" || return 1

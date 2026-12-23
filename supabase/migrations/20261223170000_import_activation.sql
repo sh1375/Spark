@@ -1,6 +1,5 @@
 -- Only newly imported accounts marked by the service-role admin API.
 -- Do not depend on UI guards or mutable user_metadata.
-begin;
 create function auth.spark_guard_import_session() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -14,4 +13,3 @@ $$;
 revoke all on function auth.spark_guard_import_session() from public;
 create trigger spark_guard_import_session before insert on auth.sessions
 for each row execute function auth.spark_guard_import_session();
-commit;

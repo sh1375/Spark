@@ -6,7 +6,7 @@ export function withCors(handler: Handler, read = (key: string) => Deno.env.get(
   return async req => {
     const origin = req.headers.get("Origin");
     if (origin !== null) {
-      const allowed = (read("SPARK_ALLOWED_ORIGINS") ?? read("PHONE_LOGIN_ALLOWED_ORIGINS") ?? "")
+      const allowed = (read("SPARK_ALLOWED_ORIGINS")?.trim() || read("PHONE_LOGIN_ALLOWED_ORIGINS") || "")
         .split(",").map(s => s.trim());
       const api = read("PUBLIC_API_BASE_URL");
       if (api) {
@@ -16,7 +16,7 @@ export function withCors(handler: Handler, read = (key: string) => Deno.env.get(
       try {
         const url = new URL(origin);
         valid = ["https:", "http:"].includes(url.protocol) && url.origin === origin &&
-          (origin === new URL(req.url).origin || allowed.includes(origin));
+          allowed.includes(origin);
       } catch { /* opaque or malformed origin */ }
       if (!valid) return new Response(null, { status: 403, headers: { Vary: "Origin" } });
     }

@@ -1,4 +1,5 @@
-import { smsFetch } from "../_shared/smsTransport.ts";
+import { handleSendSms } from "../send-sms/handler.ts";
+import { dispatchLocalSms } from "../_shared/localSms.ts";
 import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { deniedResponse } from "../_shared/requireFullAuthAccess.ts";
@@ -581,7 +582,6 @@ Deno.serve(withCors(async (req: Request) => {
     let smsError: string | null = null;
     if (config.send_via_sms) {
       const smsLineTpl = config.sms_tpl || DEFAULT_SMS_LINE;
-      const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
       const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
       const { data: providers } = await supabase
@@ -626,7 +626,7 @@ Deno.serve(withCors(async (req: Request) => {
         const mobile = normalizePhone(phone);
 
         try {
-          const smsResp = await smsFetch(`${supabaseUrl}/functions/v1/send-sms`, {
+          const smsResp = await dispatchLocalSms(handleSendSms, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",

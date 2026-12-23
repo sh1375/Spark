@@ -52,6 +52,8 @@ if _airgap_edge_runtime_probe "$SUPABASE_ROOT"; then exit 1; fi
     def test_step10_uses_same_readiness_gate_after_cache_activation(self):
         self.run_shell(PROBE + r'''
 export SPARK_AIRGAP_ACTIVE=1
+SPARK_ALLOWED_ORIGINS=https://airgap.invalid
+mkdir -p "$SUPABASE_ROOT/volumes/functions/main"
 STEP_DIR="$WORK/steps"; mkdir "$STEP_DIR"
 BACKUP_DIR="$WORK/backups"; mkdir "$BACKUP_DIR"
 airgap_current_root() { printf '%s' "$WORK/bundle"; }
@@ -61,6 +63,7 @@ _airgap_edge_seed_live_cache() { :; }
 _airgap_edge_capture_logs() { touch "$WORK/diagnostics"; }
 printf '503\n204\n' >"$WORK/responses"
 install_step_10
+[[ "$(cat "$SUPABASE_ROOT/volumes/functions/main/browser-origins")" == https://airgap.invalid ]]
 [[ -f "$STEP_DIR/10.ok" && "$(cat "$WORK/probes")" == 2 ]]
 printf '0' >"$WORK/probes"
 printf '401\n' >"$WORK/responses"

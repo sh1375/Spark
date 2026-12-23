@@ -1,4 +1,5 @@
-import { smsFetch } from "../_shared/smsTransport.ts";
+import { handleSendSms } from "../send-sms/handler.ts";
+import { dispatchLocalSms } from "../_shared/localSms.ts";
 import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
@@ -96,7 +97,7 @@ async function authenticate(req: Request): Promise<{ token: string; user: AuthUs
 }
 
 async function sendSmsOtp(phone: string, otp: string): Promise<boolean> {
-  const response = await smsFetch(`${Deno.env.get("SUPABASE_URL")!}/functions/v1/send-sms`, {
+  const response = await dispatchLocalSms(handleSendSms, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

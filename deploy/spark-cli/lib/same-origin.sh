@@ -178,6 +178,7 @@ prepare_frontend_production_env() {
   # current app origin for compatibility with any tooling that reads the file.
   env_set "${root}/.env.production" VITE_SUPABASE_URL "https://${APP_DOMAIN}"
   env_set "${root}/.env.production" VITE_SUPABASE_ANON_KEY "$anon"
+  spark_auth_build_gate "${root}/.env.production" || return 1
   chmod 600 "${root}/.env.production"
 
   # Migration is additive: old API_DOMAIN remains available while the frontend

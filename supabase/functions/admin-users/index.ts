@@ -64,6 +64,12 @@ Deno.serve(withCors(async (req: Request) => {
       if (pending && Deno.env.get("IMPORT_PHONE_ACTIVATION_READY") !== "true") {
         return json({ error: "IMPORT_ACTIVATION_UNAVAILABLE" }, 503);
       }
+      if (pending) {
+        const readiness = await supabase.rpc("spark_import_activation_ready");
+        if (readiness.error || readiness.data !== true) {
+          return json({ error: "IMPORT_ACTIVATION_UNAVAILABLE" }, 503);
+        }
+      }
       const password = pending ? bootstrapPassword() : supplied;
       if (typeof email !== "string" || typeof password !== "string" || !email.trim() || !password) {
         return json({ error: "ایمیل و رمز عبور الزامی است" }, 400);

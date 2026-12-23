@@ -6,7 +6,7 @@ import { transform } from 'esbuild';
 import { webcrypto, createHash } from 'node:crypto';
 const secret='fixture-secret-32-character-long';
 const derived=createHash('sha256').update('spark:bale:gateway:v2:'+secret).digest('hex');
-async function invoke(channel, {active=true, configured=secret, credential, envToken='', chatType='private', edited=false,query=false}={}) {
+async function invoke(channel, {active=true, configured=secret, credential, envToken='', chatType='private', edited=false,query=false,slash=false}={}) {
   const src=readFileSync('supabase/functions/'+channel+'-webhook/index.ts','utf8').replace(/^import.*$/gm,'');
   const {code}=await transform(src,{loader:'ts'});
   let handler, writes=0, sends=0;
@@ -16,6 +16,7 @@ async function invoke(channel, {active=true, configured=secret, credential, envT
     createClient(){return {from(t){return t==='audit_logs'?{async insert(){writes++;}}:q;},async rpc(){writes++;return {data:{ok:true},error:null};}};},
     async fetch(){sends++;return new Response('{}');}});
   const url=new URL('https://example.invalid/functions/v1/'+channel+'-webhook');
+  if(slash) url.pathname+="/";
   if(query) url.searchParams.set('proof',derived);
   const headers={};
   if (credential!==undefined) {
@@ -54,5 +55,11 @@ test('Bale rejects query credentials even with a valid header',async()=>{
   for (const credential of [undefined,derived]) {
     const result=await invoke('bale',{query:true,credential});
     assert.deepEqual(result,{status:401,writes:0,sends:0});
+  }
+});
+test('Bale authenticates trailing slash callbacks identically',async()=>{
+  for(const slash of [true,false]){
+    assert.equal((await invoke('bale',{slash,credential:derived})).writes>0,true);
+    assert.deepEqual(await invoke('bale',{slash,credential:'wrong'}),{status:401,writes:0,sends:0});
   }
 });

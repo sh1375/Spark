@@ -59,7 +59,7 @@ test('3.4.2 allow exact and same origin, keep internal 401, deny suffix and opaq
   const wrapped = withCors(req => {
     calls++;
     return new Response(null,{status:req.method === 'OPTIONS' ? 204 : 401});
-  }, key => key === 'SPARK_ALLOWED_ORIGINS' ? 'https://ui.invalid:8443' : undefined);
+  }, key => key === 'SPARK_ALLOWED_ORIGINS' ? 'https://ui.invalid:8443,https://api.invalid' : undefined);
   const call = (origin,method='POST') => wrapped(new Request('https://api.invalid/x',{
     method,headers:origin ? {origin,'x-forwarded-host':'evil.invalid'} : {}
   }));
@@ -104,5 +104,6 @@ test('14.2.1 register only a clean Bale callback behind a verified gateway', asy
   }
   assert.equal(calls.length,0);
   assert.equal((await register(clean)).status,200);
-  assert.deepEqual(calls,[{url:clean}]);
+  assert.equal((await register(clean+"/")).status,200);
+  assert.deepEqual(calls,[{url:clean},{url:clean}]);
 });

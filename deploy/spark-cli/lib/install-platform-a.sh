@@ -38,6 +38,10 @@ def env_to_dict(v):
     raise SystemExit("Unsupported environment format")
 
 auth_env=env_to_dict(services["auth"].get("environment"))
+# Keep existing stricter policy and require explicit server-side opt-in.
+auth_env.setdefault("GOTRUE_PASSWORD_MIN_LENGTH", "${GOTRUE_PASSWORD_MIN_LENGTH:-8}")
+auth_env.setdefault("GOTRUE_PASSWORD_REQUIRED_CHARACTERS", "${GOTRUE_PASSWORD_REQUIRED_CHARACTERS:-}")
+auth_env.setdefault("GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD", "${GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD:-false}")
 auth_env.update({
     "GOTRUE_HOOK_SEND_SMS_ENABLED":"true",
     "GOTRUE_HOOK_SEND_SMS_URI":"http://functions:9000/auth-send-sms-hook",
@@ -339,6 +343,7 @@ install_step_11() {
   [[ -n "$anon" ]] || { fail "ANON_KEY not available."; return 1; }
   env_set "${SPARK_ROOT}/.env.production" VITE_SUPABASE_URL "https://${API_DOMAIN}"
   env_set "${SPARK_ROOT}/.env.production" VITE_SUPABASE_ANON_KEY "$anon"
+  spark_auth_build_gate "${SPARK_ROOT}/.env.production" || return 1
   chmod 600 "${SPARK_ROOT}/.env.production"
   run_logged "npm ci" bash -c "cd '$SPARK_ROOT' && npm ci" || return 1
   run_logged "Production build" bash -c "cd '$SPARK_ROOT' && npm run build" || return 1

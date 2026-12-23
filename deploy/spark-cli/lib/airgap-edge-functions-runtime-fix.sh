@@ -605,6 +605,7 @@ install_step_10() {
     unmark_step 10
     return 1
   fi
+  spark_stage_origins "$runtime/volumes/functions" || { unmark_step 10; return 1; }
   if ! _airgap_edge_seed_live_cache "$root"; then
     _airgap_edge_capture_logs "$failure_log"
     unmark_step 10

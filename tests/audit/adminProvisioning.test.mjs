@@ -7,9 +7,9 @@ import vm from 'node:vm';
 import {transform} from 'esbuild';
 const src=fs.readFileSync('supabase/functions/admin-users/index.ts','utf8').replace(/^import.*$/gm,'');
 const {code}=await transform(src,{loader:'ts'});
-async function invoke({verifyFailure=false,missing=false,hireFailure=false,lookupFailure=false,activation=false,ready=true,credential="fixture-password"}={}){
+async function invoke({verifyFailure=false,missing=false,hireFailure=false,lookupFailure=false,activation=false,ready=true,dbReady=true,credential="fixture-password"}={}){
  let handler,creates=0,verifies=0,deletes=0;
- const client={from(table){
+ const client={async rpc(name){assert.equal(name,"spark_import_activation_ready");return {data:dbReady};},from(table){
   if(table==='audit_log')return {async insert(){return {error:null};}};
   let fields='',column='';
   const q={select(s){fields=s;return q;},eq(k){column=k;return q;},update(){return q;},
@@ -51,6 +51,7 @@ test('Import needs a prepared activation service and returns no credential', asy
  assert.equal(result.status,200);
  assert.doesNotMatch(JSON.stringify(result.body),/[a-f0-9]{64}|password/i);
  assert.equal((await invoke({activation:true,ready:false})).creates,0);
+ assert.equal((await invoke({activation:true,dbReady:false})).creates,0);
 });
 test('Admin creation preserves spaces and enforces length', async()=>{
  assert.equal((await invoke({credential:'  سلام  '})).status,200);

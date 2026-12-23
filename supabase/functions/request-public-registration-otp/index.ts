@@ -1,3 +1,5 @@
+import { handleSendSms } from "../send-sms/handler.ts";
+import { dispatchLocalSms } from "../_shared/localSms.ts";
 import { smsFetch } from "../_shared/smsTransport.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import {
@@ -315,7 +317,7 @@ Deno.serve(async (req: Request) => {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 10000);
         try {
-          const sendRes = await smsFetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/send-sms`, {
+          const sendRes = await dispatchLocalSms(handleSendSms, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",

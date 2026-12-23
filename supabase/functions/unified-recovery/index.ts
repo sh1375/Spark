@@ -1,3 +1,5 @@
+import { handleSendSms } from "../send-sms/handler.ts";
+import { dispatchLocalSms } from "../_shared/localSms.ts";
 import { withCors } from "../_shared/cors.ts";
 import { smsFetch } from "../_shared/smsTransport.ts";
 import { validPassword } from "../_shared/passwordPolicy.ts";
@@ -218,7 +220,7 @@ async function deliverRecoveryOtp(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10_000);
   try {
-    const response = await smsFetch(`${Deno.env.get("SUPABASE_URL")!}/functions/v1/send-sms`, {
+    const response = await dispatchLocalSms(handleSendSms, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

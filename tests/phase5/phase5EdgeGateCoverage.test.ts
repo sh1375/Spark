@@ -8,7 +8,7 @@ const root = process.cwd();
 const cleanupSrc = readFileSync(join(root, 'supabase', 'functions', 'minutes-attachment-cleanup', 'index.ts'), 'utf8');
 const baleSrc = readFileSync(join(root, 'supabase', 'functions', 'send-bale-message', 'index.ts'), 'utf8');
 const checkResetSrc = readFileSync(join(root, 'supabase', 'functions', 'check-phone-password-reset-runtime', 'index.ts'), 'utf8');
-const rahyabSrc = readFileSync(join(root, 'supabase', 'functions', 'rahyab-sms', 'index.ts'), 'utf8');
+const rahyabSrc = readFileSync(join(root, 'supabase', 'functions', 'rahyab-sms', 'handler.ts'), 'utf8');
 const dailySrc = readFileSync(join(root, 'supabase', 'functions', 'send-daily-meetings', 'index.ts'), 'utf8');
 const dailyAuthSrc = readFileSync(join(root, 'supabase', 'functions', 'send-daily-meetings', 'dailyReportSupport.ts'), 'utf8');
 

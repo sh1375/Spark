@@ -459,7 +459,7 @@ configure_optional_function_env() {
   local extra="${CONFIG_DIR}/functions-extra.env"
   touch "$extra"
   chmod 600 "$extra"
-  local core='^(SUPABASE_URL|SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY|JWT_SECRET|SEND_SMS_HOOK_SECRET|PHONE_RATE_LIMIT_PEPPER|PHONE_PASSWORD_RESET_SECRET|PHONE_LOGIN_ALLOWED_ORIGINS|DAILY_REPORT_CRON_SECRET|NOTIFICATION_OUTBOX_CRON_SECRET|MINUTES_REMINDER_CRON_SECRET|DECISION_DUE_CRON_SECRET)$'
+  local core='^(SPARK_ALLOWED_ORIGINS|IMPORT_PHONE_ACTIVATION_READY|BALE_VERIFIED_GATEWAY|SUPABASE_URL|SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY|JWT_SECRET|SEND_SMS_HOOK_SECRET|PHONE_RATE_LIMIT_PEPPER|PHONE_PASSWORD_RESET_SECRET|PHONE_LOGIN_ALLOWED_ORIGINS|DAILY_REPORT_CRON_SECRET|NOTIFICATION_OUTBOX_CRON_SECRET|MINUTES_REMINDER_CRON_SECRET|DECISION_DUE_CRON_SECRET)$'
   local key existing base_value answer
   mapfile -t detected < <(scan_function_env_names)
   if ((${#detected[@]} == 0)); then
@@ -501,6 +501,9 @@ install_step_8() {
   env_set "${CONFIG_DIR}/avatar-worker.env" SUPABASE_SERVICE_ROLE_KEY "$service_role"
   env_set "${CONFIG_DIR}/avatar-worker.env" AVATAR_WORKER_ID "avatar-worker-single"
   chmod 600 "${CONFIG_DIR}/avatar-worker.env"
+  local origins
+  origins="$(spark_edge_origins)" || return 1
+  env_set "${CONFIG_DIR}/functions-extra.env" SPARK_ALLOWED_ORIGINS "$origins" || return 1
   configure_optional_function_env
   chmod 600 "${CONFIG_DIR}/functions-extra.env"
 

@@ -17,6 +17,13 @@ console.log("Spark offline-safe main function started");
 
 const VERIFY_JWT = Deno.env.get("VERIFY_JWT") === "true";
 
+let browserOrigins = "";
+try {
+  browserOrigins = Deno.readTextFileSync("/home/deno/functions/main/browser-origins").trim();
+} catch (error) {
+  if (!(error instanceof Deno.errors.NotFound)) throw error;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "OPTIONS" && VERIFY_JWT) {
     console.error(
@@ -60,6 +67,7 @@ Deno.serve(async (req: Request) => {
   const importMapPath = "/home/deno/functions/deno.jsonc";
   const envVarsObj = {
     ...Deno.env.toObject(),
+    ...(browserOrigins ? { SPARK_ALLOWED_ORIGINS: browserOrigins } : {}),
     SUPABASE_FUNCTION_SLUG: serviceName,
   };
   const envVars = Object.keys(envVarsObj).map((key) => [key, envVarsObj[key]]);
