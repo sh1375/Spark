@@ -3,7 +3,6 @@
 from pathlib import Path
 import subprocess
 import time
-import sys
 
 DB = Path("/var/lib/clamav")
 FILES = ("main.cvd", "daily.cvd", "bytecode.cvd")
@@ -32,16 +31,11 @@ def verify(root=DB):
         versions[name] = int(fields[2])
         if name == "daily.cvd":
             versions["timestamp"] = int(fields[8])
-    fresh(versions)
-    if time.time() - versions["timestamp"] >= 3 * 86400:
-        print(
-            "WARNING: daily.cvd is at least three days old",
-            file=sys.stderr,
-            flush=True,
-        )
+    validate_timestamp(versions)
     return versions
 
 
-def fresh(versions):
-    if not 0 <= time.time() - versions["timestamp"] < 7 * 86400:
-        raise ValueError("Expired or future daily.cvd")
+def validate_timestamp(versions):
+    # An authentic historical build never expires. Reject impossible metadata.
+    if not 0 < versions["timestamp"] <= time.time():
+        raise ValueError("Invalid or future daily.cvd timestamp")

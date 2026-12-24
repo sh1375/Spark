@@ -251,8 +251,8 @@ def _extend_categories() -> None:
             core.Action("scanner-install", "Install signed scanner", "Read /var/lib/spark-scanner/incoming for Internet or Air-Gap.", "controlled"),
             core.Action("scanner-update", "Update scanner", "Verify and stage a newer signed release from incoming.", "controlled"),
             core.Action("scanner-database", "Update ClamAV signatures", "Import a signed release with unchanged engine and format policy.", "controlled"),
-            core.Action("scanner-health", "Health and database versions", "Check TLS, sandbox, engine, CVD age and restore the Edge binding.", "controlled"),
-            core.Action("scanner-rollback", "Rollback scanner", "Switch to the previous healthy release with fresh signatures.", "confirm"),
+            core.Action("scanner-health", "Health and database versions", "Check TLS, sandbox, engine, CVD versions and restore the Edge binding.", "controlled"),
+            core.Action("scanner-rollback", "Rollback scanner", "Switch to the previous healthy release with verified signatures.", "confirm"),
         ]),
         ("Manager", manager),
     ]

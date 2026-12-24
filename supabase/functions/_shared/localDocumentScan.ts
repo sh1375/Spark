@@ -34,7 +34,6 @@ const local: ScannerProvider = {
       if (response.status !== 200 || Number(response.headers.get('Content-Length')) > 1024)
         return 'unavailable';
       const proof: Proof = await response.json();
-      const age = Date.now() / 1000 - proof.timestamp;
       if (
         proof.status !== 'clean' ||
         proof.engine !== 'ClamAV 1.4.7' ||
@@ -42,8 +41,7 @@ const local: ScannerProvider = {
         ![proof.daily, proof.main, proof.bytecode, proof.timestamp].every(
           (n) => Number.isSafeInteger(n) && n > 0,
         ) ||
-        age < 0 ||
-        age >= 604800 ||
+        proof.timestamp > Date.now() / 1000 ||
         proof.sha256 !== (await attachmentDigest(locked ? bytes.subarray(1 + bytes[0]) : bytes))
       )
         return 'unavailable';

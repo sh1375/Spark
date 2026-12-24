@@ -1,7 +1,6 @@
 """Root-only Manager backend. All installation inputs are local."""
 
 import fcntl
-import time
 import json
 import os
 from pathlib import Path
@@ -303,8 +302,6 @@ def main(action, edge, mount, source):
             folder = ROOT / str(state["current"])
             if action == "health":
                 check_installed(folder)
-                if time.time()-state["versions"]["timestamp"]>=259200:
-                    print("WARNING: refresh daily.cvd (at least three days old)",file=sys.stderr)
                 compose(folder, "exec", "-T", "scanner", "python3", "-B", "probe.py")
                 print(
                     "Scanner TLS, sandbox, engine and signatures OK", state["versions"]

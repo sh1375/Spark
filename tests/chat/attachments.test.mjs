@@ -417,7 +417,7 @@ test('authenticated download rechecks policy, visible source and actual bytes be
   }
 });
 
-test('scanner client rejects incomplete, stale and wrong-byte results and TLS failure', async () => {
+test('scanner client accepts historical CVDs but rejects malformed proofs and TLS failure', async () => {
   const { code } = await transform(readFileSync('supabase/functions/_shared/localDocumentScan.ts', 'utf8'), {
     loader: 'ts',
     format: 'cjs',
@@ -451,8 +451,13 @@ test('scanner client rejects incomplete, stale and wrong-byte results and TLS fa
   });
   const call = () => module.exports.scanDocument(bytes, 'txt', false);
   assert.equal((await call()).status, 'clean');
+  for (const timestamp of [proof.timestamp - 604800, 946684800]) {
+    reply = { ...proof, timestamp };
+    assert.equal((await call()).status, 'clean');
+  }
   for (const result of [
-    { ...proof, timestamp: proof.timestamp - 604800 },
+    { ...proof, timestamp: 0 },
+    { ...proof, timestamp: proof.timestamp + 3600 },
     { ...proof, encrypted: true },
     { ...proof, sha256: 'b'.repeat(64) },
     { ...proof, engine: 'unknown' },

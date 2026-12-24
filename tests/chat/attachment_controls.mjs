@@ -27,6 +27,7 @@ for (const f of [
   '20261223220000_chat_attachment_admission',
   '20261223230000_chat_document_types',
   '20261224090000_attachment_controls',
+  '20261224120000_clamav_no_age_limit',
 ])
   await run(read('supabase/migrations/' + f + '.sql', 'utf8'));
 const config = (r, stop) =>
@@ -40,7 +41,7 @@ await assert.rejects(claim());
 await config(1, false);
 await claim();
 await assert.rejects(post());
-await run(`insert into chat_upload_receipts(path,actor,job,destination,scope,kind,revision,bytes,digest,mime,verdict) values('${p}','${a}','${d}','${d}','direct','document',2,5,repeat('a',64),'text/plain','{"status":"clean","sha256":"${'a'.repeat(64)}","engine":"ClamAV 1.4.7","daily":3,"main":1,"bytecode":1,"encrypted":false,"timestamp":${Math.floor(Date.now() / 1000)}}');
+await run(`insert into chat_upload_receipts(path,actor,job,destination,scope,kind,revision,bytes,digest,mime,verdict) values('${p}','${a}','${d}','${d}','direct','document',2,5,repeat('a',64),'text/plain','{"status":"clean","sha256":"${'a'.repeat(64)}","engine":"ClamAV 1.4.7","daily":3,"main":1,"bytecode":1,"encrypted":false,"timestamp":946684800}');
 insert into storage.objects values('${p}',null,'chat-attachments')`);
 await post();
 await assert.rejects(post());

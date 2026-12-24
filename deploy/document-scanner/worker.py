@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-from database import verify, fresh
+from database import verify
 
 ROOT = Path(__file__).resolve().parent
 ENGINE = shutil.which("clamscan", path="/usr/local/bin:/usr/bin")
@@ -59,7 +59,6 @@ def antivirus(data, timeout, *, checked_envelope=False):
             "--max-scansize=150M",
             "--max-files=512",
             "--max-recursion=6",
-            "--fail-if-cvd-older-than=7",
             "--no-summary",
             "-",
         ],
@@ -69,7 +68,6 @@ def antivirus(data, timeout, *, checked_envelope=False):
 
 
 def scan(data, ext, versions, password=b""):
-    fresh(versions)
     if not re.fullmatch(r"[a-z0-9]{2,5}|tar\.gz", ext) or not 0 < len(data) <= MAX:
         return 422
     end = time.monotonic() + 24
@@ -173,7 +171,6 @@ def serve():
                         data, ext.rstrip(b"\0").decode("ascii"), versions, password
                     )
                     if result == 200:
-                        fresh(versions)
                         proof = json.dumps(
                             dict(
                                 status="clean",

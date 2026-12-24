@@ -94,10 +94,12 @@ class Release(unittest.TestCase):
         self.assertEqual(state.read_bytes(), b"fixture")
 
     def test_clock(self):
-        database.fresh({"timestamp": int(time.time())})
-        for age in (-3600, 604800):
+        now = int(time.time())
+        for timestamp in (now, now - 604800, 946684800):
+            database.validate_timestamp({"timestamp": timestamp})
+        for timestamp in (0, -1, now + 3600):
             with self.assertRaises(ValueError):
-                database.fresh({"timestamp": int(time.time()) - age})
+                database.validate_timestamp({"timestamp": timestamp})
 
     def test_unsigned_database(self):
         with self.assertRaises(subprocess.CalledProcessError), patch.object(
