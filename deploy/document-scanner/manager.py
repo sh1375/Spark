@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -30,7 +31,17 @@ def atomic(path, data, mode=0o600):
     os.replace(f.name, path)
 
 
+def verify_tls(tls, host):
+    for option, name in (("-verify_hostname", host), ("-verify_ip", "127.0.0.1")):
+        run(
+            "openssl", "verify", "-x509_strict", "-purpose", "sslserver",
+            "-trusted", tls / "ca.crt", option, name, tls / "server.crt",
+        )
+
+
 def issue(folder, host):
+    if not re.fullmatch(r"spark-scan-[0-9]{1,16}", host):
+        raise ValueError("Invalid scanner DNS name")
     tls = folder / "tls"
     tls.mkdir(mode=0o755)
     tls.chmod(0o755)
@@ -39,7 +50,12 @@ def issue(folder, host):
         csr = Path(tmp) / "csr"
         ext = Path(tmp) / "ext"
         ext.write_text(
-            f"subjectAltName=DNS:{host},IP:127.0.0.1\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n"
+            f"subjectAltName=DNS:{host},IP:127.0.0.1\n"
+            "basicConstraints=critical,CA:FALSE\n"
+            "keyUsage=critical,digitalSignature\n"
+            "extendedKeyUsage=serverAuth\n"
+            "subjectKeyIdentifier=hash\n"
+            "authorityKeyIdentifier=keyid:always\n"
         )
         run(
             "openssl",
@@ -55,7 +71,11 @@ def issue(folder, host):
             "-subj",
             "/CN=Spark Scanner CA",
             "-addext",
-            "basicConstraints=critical,CA:TRUE",
+            "basicConstraints=critical,CA:TRUE,pathlen:0",
+            "-addext",
+            "keyUsage=critical,keyCertSign,cRLSign",
+            "-addext",
+            "subjectKeyIdentifier=hash",
             "-keyout",
             ca,
             "-out",
@@ -87,6 +107,8 @@ def issue(folder, host):
             tls / "ca.crt",
             "-CAkey",
             ca,
+            "-CAserial",
+            Path(tmp) / "ca.srl",
             "-CAcreateserial",
             "-days",
             "365",
@@ -95,6 +117,8 @@ def issue(folder, host):
             "-out",
             tls / "server.crt",
         )
+    verify_tls(tls, host)
+    (tls / "server.key").chmod(0o600)
     for item in tls.glob("*.crt"):
         item.chmod(0o644)
     os.chown(tls / "server.key", 65532, 65532)
@@ -157,6 +181,11 @@ def stop(folder, edge):
 
 def publish(folder, mount):
     config = (folder / "scanner.json").read_text()
+    host = "spark-scan-" + folder.name
+    tls = folder / "tls"
+    if json.loads(config) != dict(host=host, ca=(tls / "ca.crt").read_text()):
+        raise ValueError("Scanner trust configuration mismatch")
+    verify_tls(tls, host)
     dest = mount / "main/scanner.json"
     if not dest.is_file() or dest.read_text() != config:
         atomic(dest, config, 0o644)
@@ -270,7 +299,11 @@ def activate(folder, state, edge, mount, rollback=False):
         atomic(ROOT / "state.json", json.dumps(record))
     except Exception:
         if old:
-            publish(old, mount)
+            try:
+                publish(old, mount)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                (mount / "main/scanner.json").unlink(missing_ok=True)
+                print("Previous scanner trust could not be restored", file=sys.stderr)
         else:
             (mount / "main/scanner.json").unlink(missing_ok=True)
         try:

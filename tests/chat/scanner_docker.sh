@@ -47,8 +47,12 @@ else:
 "${compose[@]}" logs worker | grep -F 'Containment, CVD verification, clean sample and EICAR passed'
 "${compose[@]}" exec -T scanner python3 -B -c '
 import hashlib,http.client,json,ssl,sys
+if sys.version_info[:2] != (3,13):
+    raise SystemExit("Expected Python 3.13")
 data=sys.stdin.buffer.read()
 ctx=ssl.create_default_context(cafile="/etc/spark-scan/ca.crt")
+if not ctx.verify_flags & ssl.VERIFY_X509_STRICT:
+    raise SystemExit("Strict TLS required")
 for key,expected in [(b"wrong",422),(b"synthetic",200)]:
     c=http.client.HTTPSConnection("127.0.0.1",9443,context=ctx,timeout=92)
     c.request("POST","/zip",bytes([len(key)])+key+data,{"X-Spark-Envelope":"1"})
@@ -61,4 +65,5 @@ for key,expected in [(b"wrong",422),(b"synthetic",200)]:
     c.close()
 ' < "$SCAN_DIR/sample.zip"
 "${compose[@]}" exec -T scanner python3 -B probe.py
-echo 'PASS: encrypted archive, wrong password and TLS health'
+"${compose[@]}" exec -T scanner python3 -B probe.py "$SCAN_HOST"
+echo 'PASS: encrypted archive, wrong password and strict TLS health via IP and DNS'

@@ -136,3 +136,17 @@ RSS and cgroup counters for representative single and double scans. Compare
 p95 under load before considering a resident clamd. It could amortize engine
 startup but needs a measured memory budget, private IPC, per-job cancellation,
 signature reload verification and equivalent containment. No daemon is enabled.
+
+## Internal TLS rotation
+
+Online and Airgap use the same local Manager issuer. Updating the Manager
+alone does not rotate existing certificates. Stage a higher signed release
+through update (or a signed database-only update with unchanged image and
+policy). Each staging directory gets its own P-256 CA and leaf. Only the
+gateway mounts the leaf key. Edge receives the public CA and exact service
+name. A legacy CA missing signing key usage cannot pass strict verification,
+including on rollback. Keep a tested strict-compatible signed release available.
+
+Run `python3.13 tests/chat/scanner_tls.py` with OpenSSL and Deno on PATH for
+local HTTPS trust tests. Run the separate Docker acceptance above to check
+real scanner readiness over both the loopback IP and Compose DNS alias.
