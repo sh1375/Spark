@@ -6,10 +6,20 @@ import json, hashlib, http.server, re, ssl
 import socket, struct, time, threading
 
 MAX = 52428800
+REJECTIONS = {
+    b"460": "FORMAT",
+    b"461": "MALWARE",
+    b"462": "SCAN_LIMIT",
+    b"463": "ARCHIVE_CONTENT",
+    b"464": "ENCRYPTED_CONTENT",
+    b"422": "CONTENT",
+}
 
 
 def scan(data, ext, *, probe=False, password=b"", verdict=None):
     if not re.fullmatch(r"[a-z0-9]{2,5}|tar\.gz", ext):
+        if verdict is not None:
+            verdict["code"] = "FORMAT"
         return 422
     policy = Path("/etc/spark-scan/enabled")
     if not probe and ext not in policy.read_text().split():
@@ -43,7 +53,11 @@ def exchange(conn, data, ext, password=b"", verdict=None):
 
         result = receive(3)
         if result != b"200":
-            return 422 if result == b"422" else 503
+            if result in REJECTIONS:
+                if verdict is not None:
+                    verdict["code"] = REJECTIONS[result]
+                return 422
+            return 503
         try:
             raw = receive(1025)
             if len(raw) > 1024:
@@ -114,11 +128,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError()
             proof = {}
             status = scan(data, ext, password=password, verdict=proof)
-            if status == 200:
+            if status == 200 or status == 422:
                 body = json.dumps(proof).encode()
         except Exception:
             status = 503
         self.send_response(status)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
