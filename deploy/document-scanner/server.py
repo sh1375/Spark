@@ -76,6 +76,47 @@ def exchange(conn, data, ext, password=b"", verdict=None):
             return 503
 
 
+class ScanGate:
+    """One bounded scan slot; availability is an admission hint, never a proof."""
+    def __init__(self):
+        self.slot = threading.Lock()
+        self.ready = False
+        self.until = 0.0
+
+    def enter(self, timeout=0):
+        if not self.slot.acquire(timeout=timeout):
+            return False
+        self.until = time.monotonic() + 90
+        return True
+
+    def leave(self):
+        self.until = 0.0
+        self.slot.release()
+
+    def record(self, status):
+        if status in (200, 503):
+            self.ready = status == 200
+
+    def available(self):
+        if not self.enter():
+            # A recently ready worker can be occupied by an in-flight request.
+            # Do not consume a worker connection or pretend this is a scan proof.
+            return self.ready and time.monotonic() < self.until
+        try:
+            with listener.accept()[0] as conn:
+                conn.settimeout(1)
+                conn.sendall(struct.pack("!I8s", 0, b"status"))
+                self.ready = conn.recv(5, socket.MSG_WAITALL) == b"ready"
+        except Exception:
+            self.ready = False
+        finally:
+            self.leave()
+        return self.ready
+
+
+gate = ScanGate()
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -83,11 +124,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             if self.path == "/availability":
-                with listener.accept()[0] as conn:
-                    conn.settimeout(1)
-                    conn.sendall(struct.pack("!I8s", 0, b"status"))
-                    if conn.recv(5, socket.MSG_WAITALL) != b"ready":
-                        raise RuntimeError("Unavailable")
+                if not gate.available():
+                    raise RuntimeError("Unavailable")
                 enabled = Path("/etc/spark-scan/enabled").read_text().split()
                 body = json.dumps(enabled).encode()
                 self.send_response(200)
@@ -97,10 +135,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
                 return
-            ok = (
-                self.path == "/health"
-                and scan(b"spark health", "txt", probe=True) == 200
-            )
+            ok = False
+            if self.path == "/health":
+                if not gate.enter():
+                    self.send_response(429)
+                    self.end_headers()
+                    return
+                try:
+                    status = scan(b"spark health", "txt", probe=True)
+                    gate.record(status)
+                    ok = status == 200
+                except Exception:
+                    gate.record(503)
+                    raise
+                finally:
+                    gate.leave()
         except Exception:
             ok = False
         self.send_response(200 if ok else 503)
@@ -111,6 +160,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         status = 503
         body = b""
+        # At most one request may allocate a file buffer or use the worker.
+        # Short readiness exchanges may finish before a scan is admitted.
+        if not gate.enter(timeout=3):
+            self.send_response(429)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         try:
             self.connection.settimeout(8)
             size = int(self.headers.get("Content-Length", "0"))
@@ -127,11 +183,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not size or not data:
                     raise ValueError()
             proof = {}
-            status = scan(data, ext, password=password, verdict=proof)
+            try:
+                status = scan(data, ext, password=password, verdict=proof)
+                gate.record(status)
+            except Exception:
+                gate.record(503)
+                raise
             if status == 200 or status == 422:
                 body = json.dumps(proof).encode()
         except Exception:
             status = 503
+        finally:
+            gate.leave()
         self.send_response(status)
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Type", "application/json")
@@ -142,13 +205,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 class InternalServer(http.server.ThreadingHTTPServer):
     request_queue_size = 2
-    slot = threading.BoundedSemaphore(1)
+    slot = threading.BoundedSemaphore(6)
 
     def process_request(self, request, client_address):
         if not self.slot.acquire(blocking=False):
             try:
                 request.settimeout(1)
-                request.sendall(b"HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                request.sendall(b"HTTP/1.1 429 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             finally:
                 self.shutdown_request(request)
             return
