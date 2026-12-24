@@ -18,7 +18,7 @@ services:
       isolated:
         aliases: ["${SCAN_HOST}"]
     healthcheck:
-      test: ["CMD", "python3", "-B", "probe.py"]
+      test: ["CMD", "python3", "-B", "probe.py", "--readiness"]
       interval: 2m
       timeout: 60s
       start_period: 240s
