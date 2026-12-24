@@ -77,9 +77,32 @@ def antivirus(data, timeout, *, checked_envelope=False):
     )
 
 
+# Internal IPC rejection codes. Only fixed categories leave the scanner; never
+# expose ClamAV signatures, parser exception text, passwords or file names.
+FORMAT_REJECT = 460
+MALWARE_REJECT = 461
+LIMIT_REJECT = 462
+ARCHIVE_REJECT = 463
+ENCRYPTED_REJECT = 464
+UNKNOWN_REJECT = 422
+
+
+def antivirus_rejection(output):
+    # Exit code 1 also covers heuristic encrypted/limit alerts, so FOUND
+    # alone is not evidence that the file is infected.
+    alerts = re.findall(rb"(?m)^[^\r\n]*: ([^\r\n]+) FOUND\r?$", output)
+    if not alerts:
+        return UNKNOWN_REJECT
+    if any(a.startswith(b"Heuristics.Limits.Exceeded") for a in alerts):
+        return LIMIT_REJECT
+    if any(a.startswith(b"Heuristics.Encrypted.") for a in alerts):
+        return ENCRYPTED_REJECT
+    return MALWARE_REJECT
+
+
 def scan(data, ext, versions, password=b""):
     if not re.fullmatch(r"[a-z0-9]{2,5}|tar\.gz", ext) or not 0 < len(data) <= MAX:
-        return 422
+        return FORMAT_REJECT
     try:
         return inspect_payload(data, ext, password, time.monotonic() + SCAN_WALL)
     except (TimeoutError, subprocess.TimeoutExpired, OSError):
@@ -94,20 +117,20 @@ def inspect_payload(data, ext, password, end):
         payload = bytes([len(password)]) + password + data
     code, clear = isolated(args, payload, remaining(end, PARSER_WALL))
     if code:
-        return 422 if code == 42 else 503
+        return (ARCHIVE_REJECT if password else FORMAT_REJECT) if code == 42 else 503
     if password:
         if not clear.startswith(b"PK\x03\x04") or len(clear) > MAX:
             return 503
         code, output = antivirus(clear, remaining(end, AV_WALL))
         if code == 1:
-            return 422
+            return antivirus_rejection(output)
         if code != 0 or not output.strip().endswith(b": OK"):
             return 503
     code, output = antivirus(
         data, remaining(end, AV_WALL), checked_envelope=bool(password)
     )
     if code == 1:
-        return 422
+        return antivirus_rejection(output)
     if time.monotonic() >= end:
         return 503
     return 200 if code == 0 and output.strip().endswith(b": OK") else 503
