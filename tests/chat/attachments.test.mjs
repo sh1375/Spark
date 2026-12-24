@@ -158,6 +158,7 @@ function edge(authorized = true, verdict = 'clean', policyError = null) {
     Response,
     Uint8Array,
     crypto,
+    performance,
     documents,
     setTimeout,
     clearTimeout,
@@ -438,6 +439,7 @@ test('scanner client accepts historical CVDs but rejects malformed proofs and TL
   vm.runInNewContext(code, {
     module,
     crypto,
+    performance,
     Uint8Array,
     AbortSignal,
     Deno: {
@@ -450,6 +452,7 @@ test('scanner client accepts historical CVDs but rejects malformed proofs and TL
     },
   });
   const call = () => module.exports.scanDocument(bytes, 'txt', false);
+  assert.equal(await module.exports.scanDocument(bytes, 'txt', false, performance.now() - 1), 'unavailable');
   assert.equal((await call()).status, 'clean');
   for (const timestamp of [proof.timestamp - 604800, 946684800]) {
     reply = { ...proof, timestamp };

@@ -94,3 +94,45 @@ SPARK_DISPOSABLE_TEST=yes bash tests/chat/scanner_airgap.sh /media/v1 /media/v2 
 ```
 
 Exit 77 indicates unmet prerequisites. The harness changes only the disposable host. Separately test authorized Edge upload, nonmember denial and document outage alongside an image upload on the Test site.
+
+## v3 cold-start acceptance after 57b937b
+
+A kill after 15 CPU seconds at 973672 KiB RSS without a cgroup OOM is consistent
+with the former hard CPU cap. It gives a lower bound on startup time. Measure
+successful cold runs on the target hardware before promotion.
+
+| Stage | CPU seconds per process | Wall seconds | Address space |
+| --- | ---: | ---: | ---: |
+| Parser | 10 | 12 | 1536 MiB |
+| clamscan per invocation | 30 | 32 | 2048 MiB |
+
+The worker runs one job at a time within 2 CPUs, 3 GiB, 64 PIDs and 128 MiB
+tmpfs. A locked ZIP requires both the repacked plaintext and original envelope
+to pass within 76 seconds total. IPC allows 79 seconds including transfer.
+The gateway admits one active request, backlog 2, and rejects contention
+with 503. A busy probe may fail. Probe timeout is 55 seconds for a real TXT scan.
+Startup also runs signature verification, socket denial, clean and EICAR
+tests. Compose waits up to 450 seconds for readiness. Historical signed
+CVDs remain eligible. Invalid or future timestamps remain errors.
+
+Rebuild the image, sign a higher release version and test the updated Manager,
+Compose, Edge entrypoint, attachment function and Nginx templates together.
+The gateway closes the client at 90 seconds after TLS. Edge allows at most
+92 seconds for the scanner and 110 seconds from before claim through scanning,
+leaving room under the existing 120 second database lease. The attachment
+runtime uses 125 seconds and the exact Nginx route uses 130 seconds. Verify
+Kong, WAF and any external proxy allow this route at least 130 seconds in Test.
+Do not globally extend unrelated services. Test rollback with the previous
+signed bundle and matching Edge and proxy configuration.
+
+On a disposable Linux Docker Test host with zip, openssl, Python 3 and Compose,
+from the repository root, use the reviewed local image and verified CVD directory.
+
+    sudo bash tests/chat/scanner_docker.sh IMAGE_ID /absolute/test/cvd
+
+No image pull, published ports or production volumes are needed. Exit 77
+means infrastructure is missing. Require exit 0 and record CPU, elapsed time,
+RSS and cgroup counters for representative single and double scans. Compare
+p95 under load before considering a resident clamd. It could amortize engine
+startup but needs a measured memory budget, private IPC, per-job cancellation,
+signature reload verification and equivalent containment. No daemon is enabled.

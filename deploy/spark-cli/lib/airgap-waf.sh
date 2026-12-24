@@ -145,6 +145,7 @@ server {
     location = /sw.js { try_files \$uri =404; expires -1; etag on; }
     location = /pwa-bootstrap.js { try_files \$uri =404; expires -1; }
     location = /functions/v1/chat-attachment-upload {
+        proxy_read_timeout 130s;
         client_max_body_size 50m;
         proxy_request_buffering off;
         proxy_buffering off;
@@ -188,6 +189,7 @@ server {
     }
 
     location = /functions/v1/chat-attachment-upload {
+        proxy_read_timeout 130s;
         client_max_body_size 50m;
         proxy_request_buffering off;
         proxy_buffering off;

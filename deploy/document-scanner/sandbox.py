@@ -33,14 +33,21 @@ def restrict():
         lib.seccomp_release(ctx)
 
 
-if __name__ == "__main__":
+# Only the fixed image binary gets the cold-start allowance.
+def limits(executable):
+    av = executable in ("/usr/bin/clamscan", "/usr/local/bin/clamscan")
+    cpu, address_space = (30, 2048) if av else (10, 1536)  # seconds, MiB
     for kind, limit in [
-        (resource.RLIMIT_AS, 2**31),
-        (resource.RLIMIT_CPU, 15),
+        (resource.RLIMIT_AS, address_space * 1024**2),
+        (resource.RLIMIT_CPU, cpu),
         (resource.RLIMIT_NOFILE, 128),
         (resource.RLIMIT_FSIZE, 100 * 1024**2),
         (resource.RLIMIT_CORE, 0),
     ]:
         resource.setrlimit(kind, (limit, limit))
+
+
+if __name__ == "__main__":
+    limits(sys.argv[1])
     restrict()
     os.execv(sys.argv[1], sys.argv[1:])

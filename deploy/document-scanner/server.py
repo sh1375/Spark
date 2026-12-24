@@ -3,7 +3,7 @@
 from pathlib import Path
 import json, hashlib, http.server, re, ssl
 
-import socket, struct
+import socket, struct, time, threading
 
 MAX = 52428800
 
@@ -20,18 +20,35 @@ def scan(data, ext, *, probe=False, password=b"", verdict=None):
 
 def exchange(conn, data, ext, password=b"", verdict=None):
     with conn:
-        conn.settimeout(25)
+        end = time.monotonic() + 79
+        conn.settimeout(3)
         conn.sendall(
             struct.pack("!I8s", len(data), ext.encode("ascii"))
             + bytes([len(password)])
             + password
             + data
         )
-        result = conn.recv(3, socket.MSG_WAITALL)
+        def receive(limit):
+            value = bytearray()
+            while len(value) < limit:
+                left = end - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError()
+                conn.settimeout(left)
+                chunk = conn.recv(limit - len(value))
+                if not chunk:
+                    break
+                value.extend(chunk)
+            return bytes(value)
+
+        result = receive(3)
         if result != b"200":
             return 422 if result == b"422" else 503
         try:
-            proof = json.loads(conn.makefile("rb").read(1025))
+            raw = receive(1025)
+            if len(raw) > 1024:
+                return 503
+            proof = json.loads(raw)
             if (
                 proof["status"] != "clean"
                 or proof["sha256"] != hashlib.sha256(data).hexdigest()
@@ -92,7 +109,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-class InternalServer(http.server.HTTPServer):
+class InternalServer(http.server.ThreadingHTTPServer):
+    request_queue_size = 2
+    slot = threading.BoundedSemaphore(1)
+
+    def process_request(self, request, client_address):
+        if not self.slot.acquire(blocking=False):
+            try:
+                request.settimeout(1)
+                request.sendall(b"HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self.slot.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        # Bound slow headers and trickled bodies as well as worker waits.
+        timer = threading.Timer(90, self.shutdown_request, (request,))
+        try:
+            timer.start()
+            super().process_request_thread(request, client_address)
+        finally:
+            timer.cancel()
+            self.slot.release()
+
     def get_request(self):
         conn, peer = super().get_request()
         conn.settimeout(8)

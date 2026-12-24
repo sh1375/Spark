@@ -9,26 +9,28 @@ type Proof = {
   encrypted: boolean;
 };
 export interface ScannerProvider {
-  inspect(bytes: Uint8Array, ext: string, locked: boolean): Promise<Proof | 'reject' | 'unavailable'>;
+  inspect(bytes: Uint8Array, ext: string, locked: boolean, deadline?: number): Promise<Proof | 'reject' | 'unavailable'>;
 }
 export async function attachmentDigest(bytes: Uint8Array) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('');
 }
 const local: ScannerProvider = {
-  async inspect(bytes, ext, locked) {
+  async inspect(bytes, ext, locked, deadline = performance.now() + 92_000) {
     let client: Deno.HttpClient | undefined;
     try {
       const { host, ca } = JSON.parse(await Deno.readTextFile('/home/deno/functions/main/scanner.json'));
       if (!/^spark-scan-[0-9]{1,16}$/.test(host)) return 'unavailable';
       client = Deno.createHttpClient({ caCerts: [ca] });
+      const remaining = Math.floor(Math.min(92_000, deadline - performance.now()));
+      if (remaining <= 0) return 'unavailable';
       const response = await fetch('https://' + host + ':9443/' + encodeURIComponent(ext), {
         client,
         method: 'POST',
         headers: { 'X-Spark-Envelope': locked ? '1' : '0' },
         body: bytes,
         redirect: 'error',
-        signal: AbortSignal.timeout(30000),
+        signal: AbortSignal.timeout(remaining),
       });
       if (response.status === 422) return 'reject';
       if (response.status !== 200 || Number(response.headers.get('Content-Length')) > 1024)

@@ -62,7 +62,7 @@ Deno.serve(async (req: Request) => {
   console.error(`serving the request with ${servicePath}`);
 
   const memoryLimitMb = 150;
-  const workerTimeoutMs = 60_000;
+  const workerTimeoutMs = serviceName === "chat-attachment-upload" ? 125_000 : 60_000;
   const noModuleCache = false;
   const importMapPath = "/home/deno/functions/deno.jsonc";
   const envVarsObj = {

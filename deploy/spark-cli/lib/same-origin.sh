@@ -36,6 +36,8 @@ def add_upload(match):
 text = re.sub(r'(?ms)^    location \^~ /functions/v1/ \{.*?^    }', add_upload, text)
 def protect_upload(match):
     route = match.group(0)
+    route = re.sub(r'(?m)^ +proxy_read_timeout [^;]+;\n', '', route)
+    route = route.replace('{', '{\n        proxy_read_timeout 130s;', 1)
     if 'X-Spark-Client-IP' in route:
         return route
     return route.replace('client_max_body_size 50m;', 'client_max_body_size 50m;\n        proxy_request_buffering off;\n        proxy_buffering off;\n        proxy_set_header X-Spark-Client-IP $remote_addr;')
@@ -94,6 +96,7 @@ routes = r'''
     }
 
     location = /functions/v1/chat-attachment-upload {
+        proxy_read_timeout 130s;
         client_max_body_size 50m;
         proxy_request_buffering off;
         proxy_buffering off;

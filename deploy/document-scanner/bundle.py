@@ -76,6 +76,7 @@ def build(version, image, db, policy, key, out):
             "--tmpfs=/tmp:size=128m,noexec,nosuid,nodev",
             "--pids-limit=64",
             "--memory=3g",
+            "--cpus=2",
             "--read-only",
             "--cap-drop=ALL",
             "-v",

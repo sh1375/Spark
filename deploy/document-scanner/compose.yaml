@@ -20,8 +20,8 @@ services:
     healthcheck:
       test: ["CMD", "python3", "-B", "probe.py"]
       interval: 2m
-      timeout: 35s
-      start_period: 90s
+      timeout: 60s
+      start_period: 240s
       retries: 2
   worker:
     image: ${SCAN_IMAGE:?verified image required}

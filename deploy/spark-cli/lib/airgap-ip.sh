@@ -492,6 +492,7 @@ server {
         proxy_read_timeout 3600s;
     }
     location = /functions/v1/chat-attachment-upload {
+        proxy_read_timeout 130s;
         client_max_body_size 50m;
         proxy_request_buffering off;
         proxy_buffering off;

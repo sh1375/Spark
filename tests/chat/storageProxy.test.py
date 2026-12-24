@@ -36,6 +36,7 @@ server {
     subprocess.run(['bash','-c','source deploy/spark-cli/lib/same-origin.sh; APP_DOMAIN=chat.invalid spark_same_origin_patch_nginx_file "$1"','test',str(file)],check=True)
    patch();rendered=file.read_text()
    self.assertEqual(rendered.count('client_max_body_size 50m;'),3)
+   self.assertEqual(rendered.count('proxy_read_timeout 130s;'),1)
    file.write_text(rendered.replace('        client_max_body_size 50m;\n','').replace('    location = /functions/v1/chat-attachment-upload {','    location = /functions/v1/chat-attachment-upload {\n        client_max_body_size 50m;'))
    patch();patch();self.assertEqual(rendered,file.read_text())
    if 'NGINX_TEST_BIN' not in os.environ:return

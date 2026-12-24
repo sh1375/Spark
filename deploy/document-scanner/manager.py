@@ -121,6 +121,7 @@ def compose(folder, *args):
         folder / "compose.yaml",
         *args,
         env=env,
+        timeout=480 if "--wait" in args else 300,
     )
 
 
@@ -227,7 +228,7 @@ def activate(folder, state, edge, mount, rollback=False):
     old = ROOT / str(state["current"]) if state else None
     try:
         compose(
-            folder, "up", "-d", "--pull", "never", "--wait", "--wait-timeout", "180"
+            folder, "up", "-d", "--pull", "never", "--wait", "--wait-timeout", "450"
         )
         versions = json.loads(
             compose(

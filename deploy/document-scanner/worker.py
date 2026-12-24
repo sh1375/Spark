@@ -18,6 +18,16 @@ from database import verify
 ROOT = Path(__file__).resolve().parent
 ENGINE = shutil.which("clamscan", path="/usr/local/bin:/usr/bin")
 MAX = 52428800
+PARSER_WALL = 12
+AV_WALL = 32
+SCAN_WALL = PARSER_WALL + 2 * AV_WALL
+
+
+def remaining(end, ceiling):
+    left = end - time.monotonic()
+    if left <= 0:
+        raise TimeoutError("Scan deadline exceeded")
+    return min(left, ceiling)
 
 
 def isolated(cmd, data, timeout):
@@ -63,35 +73,43 @@ def antivirus(data, timeout, *, checked_envelope=False):
             "-",
         ],
         data,
-        timeout,
+        min(timeout, AV_WALL),
     )
 
 
 def scan(data, ext, versions, password=b""):
     if not re.fullmatch(r"[a-z0-9]{2,5}|tar\.gz", ext) or not 0 < len(data) <= MAX:
         return 422
-    end = time.monotonic() + 24
+    try:
+        return inspect_payload(data, ext, password, time.monotonic() + SCAN_WALL)
+    except (TimeoutError, subprocess.TimeoutExpired, OSError):
+        return 503
+
+
+def inspect_payload(data, ext, password, end):
     args = [ROOT / "venv/bin/python", "-I", ROOT / "inspect_file.py", ext]
     payload = data
     if password:
         args.append("locked")
         payload = bytes([len(password)]) + password + data
-    code, clear = isolated(args, payload, 15)
+    code, clear = isolated(args, payload, remaining(end, PARSER_WALL))
     if code:
         return 422 if code == 42 else 503
     if password:
         if not clear.startswith(b"PK\x03\x04") or len(clear) > MAX:
             return 503
-        code, output = antivirus(clear, max(0.01, end - time.monotonic()))
+        code, output = antivirus(clear, remaining(end, AV_WALL))
         if code == 1:
             return 422
         if code != 0 or not output.strip().endswith(b": OK"):
             return 503
     code, output = antivirus(
-        data, max(0.01, end - time.monotonic()), checked_envelope=bool(password)
+        data, remaining(end, AV_WALL), checked_envelope=bool(password)
     )
     if code == 1:
         return 422
+    if time.monotonic() >= end:
+        return 503
     return 200 if code == 0 and output.strip().endswith(b": OK") else 503
 
 
@@ -144,7 +162,7 @@ for kind in (socket.AF_INET,socket.AF_UNIX):
     )
     if len(sample) != 68:
         raise RuntimeError("Invalid EICAR fixture")
-    code, result = antivirus(sample, 24)
+    code, result = antivirus(sample, AV_WALL)
     if code != 1 or b"eicar" not in result.lower() or b"FOUND" not in result:
         raise RuntimeError("EICAR detection failed")
     print("Containment, CVD verification, clean sample and EICAR passed", flush=True)
@@ -163,7 +181,11 @@ def serve():
                     length, ext = struct.unpack("!I8s", f.read(12))
                     if not 0 < length <= MAX:
                         continue
-                    password = f.read(f.read(1)[0])
+                    conn.settimeout(5)
+                    size = f.read(1)[0]
+                    password = f.read(size)
+                    if len(password) != size:
+                        continue
                     data = f.read(length)
                     if len(data) != length:
                         continue

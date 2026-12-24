@@ -131,6 +131,7 @@ Deno.serve(
           ? req.headers.get('x-spark-client-ip')
           : '0.0.0.0';
       if (!addr) return fail('ACCESS', 403);
+      const scanDeadline = performance.now() + 110_000;
       const { data: lease, error: denied } = await admin.rpc('spark_attachment_claim', {
         a: userId,
         d: destination,
@@ -169,7 +170,7 @@ Deno.serve(
           outcome = 'rejected';
           return fail('CONTENT', 415);
         }
-        const verdict = await scanDocument(bytes, ext, locked).finally(() => {
+        const verdict = await scanDocument(bytes, ext, locked, scanDeadline).finally(() => {
           if (locked) bytes.fill(0, 0, bytes[0] + 1);
         });
         if (verdict === 'reject') {
