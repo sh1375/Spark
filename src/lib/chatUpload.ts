@@ -28,7 +28,10 @@ export async function uploadFailure(error: unknown): Promise<Failure> {
       return data.code;
   }
   if (status === 409 || e?.code === 'PT409') return 'STALE';
-  if (status === 503 || e?.code?.startsWith('PGRST')) return 'DATABASE';
+  if (e?.code?.startsWith('PGRST')) return 'DATABASE';
+  if (status === 503) return 'UNAVAILABLE';
+  if (status === 422) return 'CONTENT';
+  if (status === 429) return 'BUSY';
   if (status === 403) return 'ACCESS';
   if (status === 415) return 'TYPE';
   if (
@@ -56,7 +59,7 @@ export async function persistAttachment(
   if (invalid) return messages[invalid];
   let path: string;
   try {
-    if (!contentMatches(new Uint8Array(await file.arrayBuffer()), type)) return messages.CONTENT;
+    if (!contentMatches(new Uint8Array(await file.arrayBuffer()), type)) return messages.FORMAT;
     const params = new URLSearchParams({
       size: String(file.size),
       ext: extension(name),
@@ -72,7 +75,7 @@ export async function persistAttachment(
       const password = await archivePassword();
       if (password === null) return messages.CANCEL;
       if (password.length) {
-        if (password.length > 255 || password.includes(0)) return messages.CONTENT;
+        if (password.length > 255 || password.includes(0)) return messages.ARCHIVE_CONTENT;
         payload = new Blob([Uint8Array.of(password.length), new Uint8Array(password), file], { type });
         password.fill(0);
         if (payload.size > 52428800) return messages.SIZE;
