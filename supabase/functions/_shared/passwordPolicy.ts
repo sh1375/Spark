@@ -1,6 +1,11 @@
-// Count Unicode code points. Never normalize a credential.
+import { commonPasswords } from "./commonPasswords.ts";
+
+const blocked = new Set<string>(commonPasswords);
+// Count Unicode code points; enforce GoTrue's byte ceiling without truncating.
+// Do not change the credential itself and do not send it to an external service.
 export function validPassword(value: unknown): value is string {
-  return typeof value === "string" && Array.from(value).length >= 8;
+  return typeof value === "string" && Array.from(value).length >= 8 &&
+    new TextEncoder().encode(value).length <= 72 && !blocked.has(value);
 }
 
 // Deliberately unusable for sign-in. Activation uses the expiring recovery

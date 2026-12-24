@@ -220,7 +220,7 @@ Deno.serve(async (req: Request) => {
     if (!challenge_id) return await json({ error: "کد نامعتبر است، منقضی شده یا امکان تکمیل ثبت‌نام وجود ندارد." }, 400);
     if (!otp || !/^\d{6}$/.test(otp)) return await json({ error: "کد نامعتبر است، منقضی شده یا امکان تکمیل ثبت‌نام وجود ندارد." }, 400);
 
-    if (!validPassword(password)) return await json({ error: "رمز عبور باید حداقل ۸ کاراکتر باشد" }, 400);
+    if (!validPassword(password)) return await json({ error: "رمز باید حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج باشد" }, 400);
 
     const trimmedFirst = (first_name || "").trim();
     const trimmedLast = (last_name || "").trim();

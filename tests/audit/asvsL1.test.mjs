@@ -8,10 +8,10 @@ import { withCors } from '../../supabase/functions/_shared/cors.ts';
 import { smsFetch } from '../../supabase/functions/_shared/smsTransport.ts';
 
 test('6.2.1 / 6.2.5 count code points, preserve passphrases and allow single categories', () => {
-  for (const value of ['12345678', '  سلام  ', 'abcdefgh', '🍀'.repeat(8), '!'.repeat(8)]) {
+  for (const value of ['91827364509182', '  سلام  ', 'gqzprvwx', '🍀'.repeat(8), '!'.repeat(8)]) {
     assert.equal(validPassword(value), true);
   }
-  for (const value of ['1234567', '🍀'.repeat(7), null, 12345678, {}, undefined]) {
+  for (const value of ['1234567', '12345678', 'password', '🍀'.repeat(7), '🍀'.repeat(19), null, 12345678, {}, undefined]) {
     assert.equal(validPassword(value), false);
   }
 });

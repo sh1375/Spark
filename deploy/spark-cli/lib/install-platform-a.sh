@@ -41,7 +41,7 @@ auth_env=env_to_dict(services["auth"].get("environment"))
 # Keep existing stricter policy and require explicit server-side opt-in.
 auth_env.setdefault("GOTRUE_PASSWORD_MIN_LENGTH", "${GOTRUE_PASSWORD_MIN_LENGTH:-8}")
 auth_env.setdefault("GOTRUE_PASSWORD_REQUIRED_CHARACTERS", "${GOTRUE_PASSWORD_REQUIRED_CHARACTERS:-}")
-auth_env.setdefault("GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD", "${GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD:-false}")
+auth_env.setdefault("GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD", "${GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD:-true}")
 auth_env.update({
     "GOTRUE_HOOK_SEND_SMS_ENABLED":"true",
     "GOTRUE_HOOK_SEND_SMS_URI":"http://functions:9000/auth-send-sms-hook",

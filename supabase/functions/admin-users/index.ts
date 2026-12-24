@@ -74,7 +74,7 @@ Deno.serve(withCors(async (req: Request) => {
       if (typeof email !== "string" || typeof password !== "string" || !email.trim() || !password) {
         return json({ error: "ایمیل و رمز عبور الزامی است" }, 400);
       }
-      if (!validPassword(password)) return json({ error: "رمز عبور باید حداقل ۸ کاراکتر باشد" }, 400);
+      if (!validPassword(password)) return json({ error: "رمز باید حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج باشد" }, 400);
 
       const trimmedEmail = email.trim().toLowerCase();
       const username = typeof profile?.username === "string" ? profile.username.trim() : "";
@@ -216,7 +216,7 @@ Deno.serve(withCors(async (req: Request) => {
         return json({ error: "اطلاعات ناقص است" }, 400);
       }
       if (!validPassword(password)) {
-        return json({ error: "رمز عبور باید حداقل ۸ کاراکتر باشد" }, 400);
+        return json({ error: "رمز باید حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج باشد" }, 400);
       }
 
       const { error } = await supabase.auth.admin.updateUserById(user_id, { password });

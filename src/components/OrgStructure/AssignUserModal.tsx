@@ -29,7 +29,7 @@ function AssignUserModal({
 
   const handleCreateUser = async () => {
     if (!newUser.email.trim() || !validPassword(newUser.password)) {
-      toast.error('ایمیل و رمز حداقل ۸ کاراکتری الزامی است');
+      toast.error('ایمیل معتبر و رمزی با حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج الزامی است');
       return;
     }
     setCreatingUser(true);

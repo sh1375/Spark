@@ -12,6 +12,8 @@ spark_universal_studio_host() {
 write_supabase_studio_gateway() {
   cat >/etc/nginx/sites-available/spark-supabase-admin <<'EOF_NGINX'
 server {
+    charset utf-8;
+    charset_types text/plain text/css text/xml application/xml application/rss+xml application/javascript application/manifest+json image/svg+xml;
     listen 8443 default_server;
     server_name _;
     server_tokens off;

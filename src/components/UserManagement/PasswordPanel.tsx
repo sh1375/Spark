@@ -16,7 +16,7 @@ function PasswordPanel({ user, onBack }: { user: AdminProfile; onBack: () => voi
   const [saving, setSaving] = useState(false);
 
   const handleSave = async () => {
-    if (!validPassword(pass)) { toast.error('رمز عبور باید حداقل ۸ کاراکتر باشد'); return; }
+    if (!validPassword(pass)) { toast.error('رمز باید حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج باشد'); return; }
     if (pass !== confirm) { toast.error('رمز و تکرار آن یکسان نیست'); return; }
 
     setSaving(true);

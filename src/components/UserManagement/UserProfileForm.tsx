@@ -137,7 +137,7 @@ function UserProfileForm({
         return;
       }
       if (!validPassword(password)) {
-        toast.error('رمز عبور حداقل ۸ کاراکتر');
+        toast.error('رمز باید حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج باشد');
         return;
       }
     }

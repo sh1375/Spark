@@ -254,6 +254,8 @@ map $http_x_forwarded_host $spark_forwarded_host {
 }
 
 server {
+    charset utf-8;
+    charset_types text/plain text/css text/xml application/xml application/rss+xml application/javascript application/manifest+json image/svg+xml;
     listen 80 default_server;
     server_name _;
     server_tokens off;
@@ -484,6 +486,8 @@ write_supabase_studio_gateway() {
   spark_universal_ensure_studio_cert || return 1
   cat >/etc/nginx/sites-available/spark-supabase-admin <<EOF_NGINX
 server {
+    charset utf-8;
+    charset_types text/plain text/css text/xml application/xml application/rss+xml application/javascript application/manifest+json image/svg+xml;
     listen 8443 ssl default_server;
     server_name _;
     server_tokens off;

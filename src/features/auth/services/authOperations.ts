@@ -28,7 +28,7 @@ export async function getCurrentAuthUserId():
 export async function signUpWithPassword(
   input: SignUpWithPasswordInput
 ): Promise<string | null> {
-  if (!validPassword(input.password)) throw new Error("حداقل ۸ کاراکتر");
+  if (!validPassword(input.password)) throw new Error("رمز باید حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج باشد");
   const { data, error } =
     await supabase.auth.signUp({
       email: input.email,
@@ -67,7 +67,7 @@ export async function updateCurrentUserPassword(
   password: string,
   currentPassword: string
 ): Promise<void> {
-  if (!currentPassword || !validPassword(password)) throw new Error('رمز نامعتبر است');
+  if (!currentPassword || !validPassword(password)) throw new Error('رمز فعلی یا رمز جدید نامعتبر است؛ رمز جدید باید حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج باشد');
   if (import.meta.env.VITE_AUTH_CURRENT_PASSWORD_ENFORCED !== 'true') {
     throw new Error('تأیید رمز فعلی در سرور هنوز فعال نشده است');
   }

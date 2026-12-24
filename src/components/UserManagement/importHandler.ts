@@ -94,7 +94,7 @@ async function handleImportFile(
       const password = raw === '' || raw == null ? undefined : raw;
       if (password !== undefined && !validPassword(password)) {
         result.failed++;
-        result.errors.push({ row: rowNum, email, reason: 'رمز باید متن با حداقل ۸ کاراکتر باشد' });
+        result.errors.push({ row: rowNum, email, reason: 'رمز باید حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج باشد' });
         continue;
       }
 

@@ -1,6 +1,8 @@
 write_nginx_bootstrap() {
   cat >/etc/nginx/sites-available/spark-bootstrap <<EOF
 server {
+    charset utf-8;
+    charset_types text/plain text/css text/xml application/xml application/rss+xml application/javascript application/manifest+json image/svg+xml;
     listen 80;
     server_name ${APP_DOMAIN} ${WWW_DOMAIN} ${API_DOMAIN};
     server_tokens off;
@@ -93,6 +95,8 @@ map \$http_upgrade \$spark_connection_upgrade {
 }
 
 server {
+    charset utf-8;
+    charset_types text/plain text/css text/xml application/xml application/rss+xml application/javascript application/manifest+json image/svg+xml;
     listen 80;
     server_name ${APP_DOMAIN} ${WWW_DOMAIN} ${API_DOMAIN};
 
@@ -106,6 +110,8 @@ server {
 }
 
 server {
+    charset utf-8;
+    charset_types text/plain text/css text/xml application/xml application/rss+xml application/javascript application/manifest+json image/svg+xml;
     listen 443 ssl http2;
     server_name ${APP_DOMAIN} ${WWW_DOMAIN};
     server_tokens off;
@@ -164,6 +170,8 @@ server {
 }
 
 server {
+    charset utf-8;
+    charset_types text/plain text/css text/xml application/xml application/rss+xml application/javascript application/manifest+json image/svg+xml;
     listen 443 ssl http2;
     server_name ${API_DOMAIN};
     server_tokens off;

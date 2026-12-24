@@ -35,7 +35,7 @@ export function PasswordModal({
       return;
     }
     if (!validPassword(pwForm.next)) {
-      setError('رمز عبور باید حداقل ۸ کاراکتر باشد');
+      setError('رمز باید حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج باشد');
       return;
     }
     setPwLoading(true);

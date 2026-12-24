@@ -3,6 +3,7 @@ import { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import '../notes-theme.css';
 import { Plus, Mic } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { safeAttachmentUrl } from '../lib/safeAttachmentUrl';
 import toast from 'react-hot-toast';
 import { usePermissions } from '../context/PermissionsContext';
 import { useOrgUsers } from '../lib/useOrgUsers';
@@ -83,12 +84,15 @@ export function NotesPage({ currentUserId: propUserId }: { currentUserId?: strin
 
   const handleFileClick = (note: Note) => {
     if (!note.file_url) return;
+    const url = safeAttachmentUrl(note.file_url, window.location.origin);
+    if (!url) { toast.error('نشانی فایل مجاز نیست.'); return; }
 
     if (note.file_type === 'image') {
-      window.open(note.file_url, '_blank');
+      window.open(url, '_blank', 'noopener,noreferrer');
     } else {
       const link = document.createElement('a');
-      link.href = note.file_url;
+      link.href = url;
+      link.rel = 'noopener noreferrer';
       link.download = note.file_name || 'download';
       document.body.appendChild(link);
       link.click();
