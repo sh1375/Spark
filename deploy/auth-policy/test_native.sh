@@ -17,8 +17,8 @@ pw="$(openssl rand -hex 24)"
 jwt="$(openssl rand -hex 32)"
 docker run -d --name "$pg" --network "$net" --network-alias db --memory 1g \
   -e "POSTGRES_PASSWORD=$pw" "$db" >/dev/null
-for i in $(seq 1 60); do docker exec "$pg" pg_isready -U postgres >/dev/null 2>&1 && break; sleep 2; done
-docker exec "$pg" pg_isready -U postgres >/dev/null
+for i in $(seq 1 60); do docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break; sleep 2; done
+docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null
 docker exec "$pg" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA IF NOT EXISTS auth;' >/dev/null
 docker run -d --name "$api" --network "$net" --network-alias api --memory 1g \
   -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 -e API_EXTERNAL_URL=http://api:9999 \
