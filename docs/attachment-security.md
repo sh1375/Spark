@@ -112,3 +112,23 @@ Do not restore the old general-admin admission rule. Test in isolation with
 `tests/chat/attachment_postgrest.py` (non-root, initdb, postgres, postgrest,
 psycopg and PyJWT), `tests/chat/attachment_browser.mjs` (playwright-core,
 CHROMIUM executable path) and `tests/chat/scanner_docker.sh`.
+
+
+## Edge Runtime worker trust configuration
+
+Supabase Edge Runtime user workers use a virtual filesystem, so reading the
+running host's `main/scanner.json` from `localDocumentScan.ts` fails even if the
+file is mounted in the container. Both availability and scanning read
+`SPARK_SCANNER_HOST` and `SPARK_SCANNER_CA_B64` from the worker environment.
+Only the public CA is carried through the root-owned env file.
+
+After installing/updating/rolling back a signed scanner release, run
+`sudo python3 deploy/document-scanner/sync_edge_env.py` from the deployed
+Spark repository. Back up the env file before synchronizing. Recreate only the
+existing Edge Functions service using its normal Compose configuration
+(`--no-deps --force-recreate functions`), then run `spark --scanner health`
+to reattach the new Edge container to the private scanner network and verify
+the real scanner. This step is also required after certificate rotation.
+Missing, malformed or stale trust configuration fails closed; never disable
+TLS verification, invent clean receipts or expose the scanner port.
+The helper intentionally does not restart containers or alter attachment policy.
