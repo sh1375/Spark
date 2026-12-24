@@ -20,12 +20,27 @@ export async function attachmentDigest(bytes: Uint8Array) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('');
 }
+// Edge user workers cannot read sibling service files through the virtual FS.
+// The root-managed Edge environment carries only the public scanner trust data.
+function scannerConfig(): { host: string; ca: string } {
+  const host = Deno.env.get('SPARK_SCANNER_HOST');
+  const encoded = Deno.env.get('SPARK_SCANNER_CA_B64');
+  if (!host || !/^spark-scan-[0-9]{1,16}$/.test(host) ||
+      !encoded || encoded.length > 16384) {
+    throw new Error('Scanner configuration unavailable');
+  }
+  const ca = atob(encoded);
+  if (!/^-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\r?\n?$/.test(ca)) {
+    throw new Error('Invalid scanner CA');
+  }
+  return { host, ca };
+}
+
 const local: ScannerProvider = {
   async inspect(bytes, ext, locked, deadline = performance.now() + 92_000) {
     let client: Deno.HttpClient | undefined;
     try {
-      const { host, ca } = JSON.parse(await Deno.readTextFile('/home/deno/functions/main/scanner.json'));
-      if (!/^spark-scan-[0-9]{1,16}$/.test(host)) return 'unavailable';
+      const { host, ca } = scannerConfig();
       client = Deno.createHttpClient({ caCerts: [ca] });
       const remaining = Math.floor(Math.min(92_000, deadline - performance.now()));
       if (remaining <= 0) return 'unavailable';
@@ -66,8 +81,7 @@ export const scanDocument = local.inspect;
 export async function scannerFormats(): Promise<string[] | null> {
   let client: Deno.HttpClient | undefined;
   try {
-    const { host, ca } = JSON.parse(await Deno.readTextFile('/home/deno/functions/main/scanner.json'));
-    if (!/^spark-scan-[0-9]{1,16}$/.test(host)) return null;
+    const { host, ca } = scannerConfig();
     client = Deno.createHttpClient({ caCerts: [ca] });
     const result = await fetch('https://' + host + ':9443/availability', {
       client,
