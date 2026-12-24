@@ -7,6 +7,7 @@ git clone --depth 1 --branch v2.198.0 https://github.com/supabase/auth.git "$wor
 python3 -B "$spark/deploy/auth-policy/prepare_upstream.py" "$work/upstream" "$spark"
 docker build -f "$spark/deploy/auth-policy/Dockerfile" \
   --build-arg "BUILD_IMAGE=${BUILD_IMAGE:-golang:1.27.4-alpine3.23}" \
+  --build-arg "GOPROXY=${GOPROXY:-https://proxy.golang.org,direct}" \
   --build-arg "RUNTIME_IMAGE=${RUNTIME_IMAGE:-supabase/gotrue:v2.198.0}" \
   -t spark-gotrue:2.198.0-policy1 "$work/upstream"
 docker image inspect --format '{{.Id}}' spark-gotrue:2.198.0-policy1
