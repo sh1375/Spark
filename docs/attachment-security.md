@@ -132,3 +132,22 @@ the real scanner. This step is also required after certificate rotation.
 Missing, malformed or stale trust configuration fails closed; never disable
 TLS verification, invent clean receipts or expose the scanner port.
 The helper intentionally does not restart containers or alter attachment policy.
+
+
+## دلایل رد فایل (بدون افشای جزئیات فنی)
+
+Scanner جدید پاسخ محدود و ساخت‌یافتهٔ `422` با یکی از کدهای
+`FORMAT` (اعتبار ساختار/نوع یا سیاست parser)، `MALWARE` (هشدار واقعی
+ClamAV درباره محتوای آلوده یا مشکوک)، `SCAN_LIMIT` (محدودیت اسکن)،
+`ARCHIVE_CONTENT` (آرشیو با رمز یا محتوای غیرقابل‌بررسی)،
+`ENCRYPTED_CONTENT` (هشدار محتوای رمزگذاری‌شده) یا `CONTENT`
+(رد بدون دلیل دقیق) برمی‌گرداند. Edge فقط همین کدها را می‌پذیرد و
+کلاینت پیام فارسی متناسب نشان می‌دهد. خطای نوع/ساختار HTTP 415،
+رد آنتی‌ویروس و آرشیو HTTP 422 و خرابی واقعی سرویس HTTP 503 است.
+نام امضای بدافزار، محتوای فایل، رمز، نام فایل و stack trace بازگردانده
+نمی‌شوند. هشدار آنتی‌ویروس لزوماً اثبات قطعی آلودگی نیست.
+نسخه‌های قدیمی Scanner که فقط 422 خالی می‌دهند با پیام خنثی CONTENT
+سازگارند؛ نباید به دروغ برچسب بدافزار بخورند. این تغییر هیچ فرمت
+جدیدی را مجاز نمی‌کند. برای پیام دقیق آنتی‌ویروس، Image جدید امضاشده،
+Edge و frontend را هماهنگ مستقر کنید و پس از چرخش CA،
+`sync_edge_env.py` و اتصال مجدد Edge را اجرا کنید.
