@@ -20,6 +20,7 @@ export interface FullAuthResult {
  */
 export async function requireFullAuthAccess(
   req: Request,
+  distinguishOutage = false,
 ): Promise<FullAuthResult> {
   const authHeader = req.headers.get("Authorization") ?? "";
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
@@ -48,7 +49,9 @@ export async function requireFullAuthAccess(
         ok: false,
         userClient: null,
         userId: null,
-        error: { status: 403, message: "AUTH_ACCESS_RESTRICTED" },
+        error: distinguishOutage && error && !["42501", "PGRST301", "PGRST303"].includes(error.code)
+          ? { status: 503, message: "AUTH_SERVICE_UNAVAILABLE" }
+          : { status: 403, message: "AUTH_ACCESS_RESTRICTED" },
       };
     }
 
@@ -73,7 +76,7 @@ export async function requireFullAuthAccess(
       ok: false,
       userClient: null,
       userId: null,
-      error: { status: 403, message: "AUTH_ACCESS_RESTRICTED" },
+      error: distinguishOutage ? { status: 503, message: "AUTH_SERVICE_UNAVAILABLE" } : { status: 403, message: "AUTH_ACCESS_RESTRICTED" },
     };
   }
 }

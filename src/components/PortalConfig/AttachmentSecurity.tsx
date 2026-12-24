@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import toast from 'react-hot-toast';
 
+import { uploadFailure } from '../../lib/chatUpload';
+import { messages } from '../../../supabase/functions/_shared/chatPolicy';
+
 const switches = {
   enabled: 'فعال‌سازی سراسری',
   direct: 'چت خصوصی',
@@ -26,7 +29,7 @@ export function AttachmentSecurity() {
   const [target, select] = useState('');
   const [users, list] = useState<{ user_id: string; full_name: string | null }[]>([]);
   const [busy, wait] = useState(false);
-  const [failed, fail] = useState(false);
+  const [failed, fail] = useState('');
   async function apply(changes?: object) {
     if (changes && reason.trim().length < 3) {
       toast.error('دلیل تغییر را وارد کنید');
@@ -37,14 +40,23 @@ export function AttachmentSecurity() {
       const { data, error } = await supabase.functions.invoke('chat-attachment-upload?policy=1', {
         body: { changes, reason },
       });
-      if (error || !data?.revision) throw Error();
+      if (error) throw error;
+      if (!data?.revision) throw { status: 503 };
       set(data);
-      fail(false);
+      fail('');
       why('');
-      if (changes) toast.success('سیاست پیوست‌ها ثبت شد');
-    } catch {
-      fail(true);
-      toast.error('خواندن یا ثبت سیاست ممکن نشد. دسترسی، مقادیر و نسخه تنظیمات را بررسی کنید.');
+      if (changes) {
+        window.dispatchEvent(new Event('spark-attachment-policy'));
+        toast.success('سیاست پیوست‌ها ثبت شد');
+      }
+    } catch (error) {
+      const response = (error as { context?: Response })?.context;
+      const trace = response instanceof Response ? (await response.clone().json().catch(() => null))?.trace : null;
+      const code = await uploadFailure(error);
+      const text = code === 'ACCESS' ? 'اجازهٔ مدیریت سیاست پیوست‌ها را ندارید.' : messages[code];
+      fail(text + (typeof trace === 'string' && /^[a-f0-9-]{36}$/.test(trace) ? ' شناسه پیگیری ' + trace : ''));
+      if (code === 'ACCESS' || code === 'STALE') set(undefined);
+      toast.error(text);
     } finally {
       wait(false);
     }
@@ -64,6 +76,7 @@ export function AttachmentSecurity() {
   return (
     <section className="space-y-4 rounded-2xl border p-5 text-sm" dir="rtl">
       <h3 className="font-bold">امنیت و مدیریت پیوست‌ها</h3>
+      {failed && <p role="alert">{failed}</p>}
       {failed && (
         <button type="button" onClick={() => void apply()}>
           بارگذاری دوباره تنظیمات

@@ -535,7 +535,7 @@ application_update_offline() (
     modules_switched=1
   fi
 
-  if ! application_activate_dist "$stage"; then
+  if ! spark_attachment_reload || ! application_activate_dist "$stage"; then
     rollback_offline_source_and_modules
     return 1
   fi

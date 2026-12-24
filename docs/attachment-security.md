@@ -73,3 +73,42 @@ python tests/chat/scanner_manager.py
 python tests/chat/storageProxy.test.py
 python tests/chat/document_browser.py
 ```
+
+## Attachment readiness and coordinated rollout
+
+Apply only pending migrations in version order. The new
+`20261224160000_attachment_readiness.sql` expects the existing attachment
+controls, the no-age-limit migration and the canonical profile columns
+`is_security_admin`, `is_active`, `account_status`. Verify
+`is_current_security_admin()` under the caller JWT. Run the new SQL and
+migration-history write in one transaction (Manager wraps the SQL). PostgreSQL
+delivers the schema notification on commit. Do not replay older migrations.
+Use a database backup and a disposable test copy first.
+
+Update Manager and verify all four RPCs via the local API gateway before
+activating Edge and the browser build. The Manager sends null actors and
+expects specific denials without creating uploads. A failure after commit
+requires checking PostgREST connectivity, grants and cache, then rerunning
+validation, never repeating the committed migration. Full validation sends
+a fresh reload notification. Online and offline application updates do not
+apply SQL. For offline updates include the matching Edge supplement.
+
+Build a new signed scanner release with both Gateway and Worker. Test the
+unchanged real health scan and the private TLS /availability probe. This
+probe checks a live worker that completed startup acceptance and returns
+the signed release extension list. It cannot issue a clean verdict. Busy or
+unreachable scanners can temporarily disable the picker. After a scan failure
+a successful real scan (including health) is required to recover. Old images
+without this endpoint leave the new picker disabled. Stage the scanner before
+Edge, then the frontend. Policy changes take effect in the database on commit.
+Visible clients refresh every 15 seconds, on focus and before sending bytes.
+No automatic change is made to enabled, stopped, grants or existing files.
+The security administrator must deliberately enable sending and clear the stop
+with an audit reason if appropriate.
+
+For rollback stop attachments first, restore the previous matching UI, Edge
+and scanner release, and retain the hardened database checks and audit rows.
+Do not restore the old general-admin admission rule. Test in isolation with
+`tests/chat/attachment_postgrest.py` (non-root, initdb, postgres, postgrest,
+psycopg and PyJWT), `tests/chat/attachment_browser.mjs` (playwright-core,
+CHROMIUM executable path) and `tests/chat/scanner_docker.sh`.

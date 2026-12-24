@@ -53,6 +53,12 @@ data=sys.stdin.buffer.read()
 ctx=ssl.create_default_context(cafile="/etc/spark-scan/ca.crt")
 if not ctx.verify_flags & ssl.VERIFY_X509_STRICT:
     raise SystemExit("Strict TLS required")
+c=http.client.HTTPSConnection("127.0.0.1",9443,context=ctx,timeout=5)
+c.request("GET","/availability")
+r=c.getresponse()
+if r.status!=200 or json.load(r)!=["zip"]:
+    raise SystemExit("Incorrect worker availability or format policy")
+c.close()
 for key,expected in [(b"wrong",422),(b"synthetic",200)]:
     c=http.client.HTTPSConnection("127.0.0.1",9443,context=ctx,timeout=92)
     c.request("POST","/zip",bytes([len(key)])+key+data,{"X-Spark-Envelope":"1"})

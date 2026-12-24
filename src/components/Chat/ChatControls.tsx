@@ -23,16 +23,17 @@ export function MessageStatusButton({ status, onClick, className = '' }: {
   );
 }
 
-export function ComposerToolButton({ children, title, onClick, active, activeColor }: {
+export function ComposerToolButton({ children, title, onClick, disabled, active, activeColor }: {
   children: ReactNode;
   title: string;
   onClick: () => void;
   active?: boolean;
+  disabled?: boolean;
   activeColor?: string;
 }) {
   return (
-    <button type="button" onClick={onClick} title={title}
-      className={`chat-icon-button flex h-9 w-8 shrink-0 touch-manipulation items-center justify-center rounded-full transition-colors sm:w-9 sm:rounded-lg ${
+    <button type="button" disabled={disabled} aria-label={title} onClick={onClick} title={title}
+      className={`disabled:opacity-40 disabled:cursor-not-allowed chat-icon-button flex h-9 w-8 shrink-0 touch-manipulation items-center justify-center rounded-full transition-colors sm:w-9 sm:rounded-lg ${
         active ? `bg-gray-100 dark:bg-gray-700 ${activeColor || 'text-teal-500'}`
           : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200'
       }`}>

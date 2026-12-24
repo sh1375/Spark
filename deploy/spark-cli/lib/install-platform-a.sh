@@ -303,7 +303,8 @@ migration_dry_run() {
 migration_apply() {
   local root="${1:-$SPARK_ROOT}" url
   url="$(db_url)"
-  (cd "$root" && npx --yes supabase@latest db push --db-url "$url" --include-all)
+  (cd "$root" && npx --yes supabase@latest db push --db-url "$url" --include-all) || return 1
+  spark_attachment_reload || return 1
 }
 
 test_frontend_build_security() {

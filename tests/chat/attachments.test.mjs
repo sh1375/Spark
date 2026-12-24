@@ -6,6 +6,8 @@ import { transform } from 'esbuild';
 import vm from 'node:vm';
 import {
   approved,
+  accept,
+  canonical,
   documents,
   metadata,
   contentMatches,
@@ -344,7 +346,8 @@ test('images also require scan readiness and current policy', async () => {
   for (const [proof, denied, status] of [
     ['reject', null, 415],
     ['unavailable', null, 503],
-    ['clean', true, 403],
+    ['clean', {code:'42501',message:'DISABLED'}, 403],
+    ['clean', {code:'PGRST202'}, 503],
   ]) {
     const api = edge(true, proof, denied);
     assert.equal((await api.send(png())).status, status);
@@ -408,7 +411,7 @@ test('authenticated download rechecks policy, visible source and actual bytes be
         body,
       }),
     );
-    assert.equal(result.status, mode === 'ok' ? 200 : mode === 'tampered' ? 415 : 403, mode);
+    assert.equal(result.status, mode === 'ok' ? 200 : mode === 'tampered' ? 415 : mode === 'revoked' ? 409 : 403, mode);
     if (mode === 'ok') {
       assert.equal(await result.text(), 'hello');
       assert.equal(result.headers.get('content-disposition'), 'attachment');
@@ -469,5 +472,39 @@ test('scanner client accepts historical CVDs but rejects malformed proofs and TL
   ]) {
     reply = result;
     assert.equal(await call(), 'unavailable');
+  }
+});
+
+test('effective settings and admin errors expose only allowlisted data', async () => {
+  let handler, adminRole = true, problem = null, formats = ['csv','zip','exe'];
+  const logs = [];
+  const privateData = {kinds:['document'],maxBytes:1024,encrypted:false,senders:['private-fixture'],revision:4};
+  vm.runInNewContext(code, {
+    URL, Response, crypto, canonical, accept, withCors,
+    console:{error:(...args)=>logs.push(args)},
+    scannerFormats:async()=>formats,
+    Deno:{serve:fn=>handler=fn,env:{get:()=>''}},
+    createClient:()=>({rpc:async()=>({data:privateData,error:problem})}),
+    requireFullAuthAccess:async()=>({ok:true,userId:'fixture',userClient:{rpc:async()=>({data:adminRole})}}),
+  });
+  const call = (query='policy=1')=>handler(new Request('https://edge.invalid/upload?'+query,{
+    method:'POST',body:'{}',headers:{'content-length':'2'},
+  }));
+  const status='effective=1&conversation=11111111-1111-4111-8111-111111111111';
+  assert.deepEqual(await (await call(status)).json(),{extensions:['csv'],maxBytes:1024,encrypted:false});
+  formats=null;
+  assert.equal((await call(status)).status,503);
+  assert.equal((await call()).status,200);
+  adminRole=false;
+  assert.equal((await call()).status,403);
+  adminRole=true;
+  for(const [code,expected,message] of [['PGRST202',503,'DATABASE'],['PT409',409,'STALE'],['PT413',413,'SIZE'],['42501',403,'ACCESS']]){
+    problem={code,message:'private-fixture'};
+    const reply=await call();
+    assert.equal(reply.status,expected);
+    const value=await reply.json();
+    assert.equal(value.code,message);
+    if(expected===503) assert.ok(logs.some(line=>line.includes(value.trace)));
+    assert.ok(!JSON.stringify([value,logs]).includes('private-fixture'));
   }
 });

@@ -439,6 +439,7 @@ install_step_17() {
 
 test_full_validation() {
   require_manager_values || return 1
+  spark_attachment_reload || return 1
   echo "== Frontend wildcard host =="
   curl --noproxy '*' -fIsS -H 'Host: validation.spark.invalid' http://127.0.0.1/ || return 1
   echo "== Same-origin API =="

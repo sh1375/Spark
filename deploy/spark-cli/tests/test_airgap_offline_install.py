@@ -149,8 +149,10 @@ touch "$STATE_DIR/airgap-db-integration.pending"
 spark_application_database_provisioned() { return 0; }
 restore_plain_database_interactive() { touch "$WORK/restore"; return 1; }
 _airgap_edge_runtime_probe() { :; }
+spark_attachment_reload() { touch "$WORK/attachment-api-checked"; }
 test_function_sync() { touch "$WORK/functions-checked"; }
 install_step_21
+[[ -f "$WORK/attachment-api-checked" ]]
 [[ -f "$STEP_DIR/21.ok" && -f "$WORK/functions-checked" && ! -e "$WORK/restore" ]]
 ''')
 

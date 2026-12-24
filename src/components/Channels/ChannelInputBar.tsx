@@ -1,4 +1,5 @@
-import { accept, canonical } from '../../../supabase/functions/_shared/chatPolicy';
+import { attachmentEvents, attachmentDenial, checkedUpload, useAttachmentAccess } from '../../lib/attachmentAccess';
+import { canonical } from '../../../supabase/functions/_shared/chatPolicy';
 import { persistAttachment } from '../../lib/chatUpload';
 import { ComposerToolButton as ToolBtn, composerToolbarClass, composerSendClass } from '../Chat/ChatControls';
 import { useState, useRef, useEffect } from 'react';
@@ -61,6 +62,7 @@ export function ChannelInputBar({
   const isTranscribingRef = useRef(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const access = useAttachmentAccess(channelId, true, currentUserId ?? "");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const typeMenuRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<string[]>(['']);
@@ -237,10 +239,11 @@ export function ChannelInputBar({
   };
 
   const sendVoiceMessage = async () => {
+    if (access.disabled || !access.extensions.some(ext=>['wav','webm'].includes(ext))) return;
     if (!audioBlob || !currentUserId) return;
     const ext = mimeToExt(audioBlob.type);
     const failure = await persistAttachment(
-      (route, payload) => supabase.functions.invoke(route, { body: payload }),
+      checkedUpload(channelId, true, 'voice.'+ext),
       audioBlob, 'voice.'+ext, channelId,
       path => supabase.from('channel_messages').insert({
         channel_id: channelId,
@@ -362,14 +365,18 @@ export function ChannelInputBar({
     createAndStart();
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleFile = async (file?: File) => {
+    if (access.disabled || loading) return;
+    if (file) {
+      const denial = attachmentDenial(access, file.name, file.size);
+      if (denial) { toast.error(denial); return; }
+    }
     if (!file || !currentUserId) return;
     const pending=toast.loading('در انتظار بررسی امنیتی پیوست…');
     setSending(true);
     try {
       const failure = await persistAttachment(
-        (route, payload) => supabase.functions.invoke(route, { body: payload }),
+        checkedUpload(channelId, true, file.name),
         file, file.name, channelId,
         path => supabase.from('channel_messages').insert({
           channel_id: channelId,
@@ -388,7 +395,7 @@ export function ChannelInputBar({
       await notifyMembers(`${label}: ${file.name}`);
       resetText(); onCancelReply(); onSent();
     } catch { toast.error('خطا در ارسال فایل'); }
-    finally { toast.dismiss(pending); setSending(false); e.target.value = ''; }
+    finally { toast.dismiss(pending); setSending(false); if (fileInputRef.current) fileInputRef.current.value = ''; }
   };
 
   const formatTime = (s: number) => `${Math.floor(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}`;
@@ -410,7 +417,9 @@ export function ChannelInputBar({
   }
 
   return (
-    <div className="flex-shrink-0 bg-gray-50 dark:bg-gray-900 border-t border-gray-200 dark:border-gray-700" dir="rtl">
+    <div className="flex-shrink-0 bg-gray-50 dark:bg-gray-900 border-t border-gray-200 dark:border-gray-700" dir="rtl"
+      {...attachmentEvents(access, loading, handleFile)}>
+      {access.reason && <p role="status" className="px-3 py-1 text-xs text-gray-600 dark:text-gray-300">{access.reason}</p>}
       {/* Reply/Edit strip */}
       {(replyTarget || editTarget) && (
         <div className="flex items-center gap-2 px-4 py-2 bg-blue-50 dark:bg-blue-900/20 border-b border-blue-100 dark:border-blue-800">
@@ -465,7 +474,7 @@ export function ChannelInputBar({
           <EditorBtn title="لیست شماره‌دار" onClick={() => insertLine('1. ')}><span className="text-[11px] font-bold leading-none">1.</span></EditorBtn>
           <Sep />
           <EditorBtn title="لینک" onClick={() => wrapSelection('[', '](url)')}><Link className="w-3.5 h-3.5" /></EditorBtn>
-          <EditorBtn title="تصویر" onClick={() => fileInputRef.current?.click()}><Image className="w-3.5 h-3.5" /></EditorBtn>
+          <EditorBtn title="تصویر" disabled={access.disabled || loading} onClick={() => !access.disabled && fileInputRef.current?.click()}><Image className="w-3.5 h-3.5" /></EditorBtn>
           <Sep />
           <EditorBtn title="بازگشت (Ctrl+Z)" onClick={handleUndo}><Undo className="w-3.5 h-3.5" /></EditorBtn>
           <EditorBtn title="جلو (Ctrl+Shift+Z)" onClick={handleRedo}><Redo className="w-3.5 h-3.5" /></EditorBtn>
@@ -522,10 +531,10 @@ export function ChannelInputBar({
             </ToolBtn>
 
             {/* Attach file */}
-            <ToolBtn title="ارسال فایل یا عکس" onClick={() => fileInputRef.current?.click()}>
+            <ToolBtn disabled={access.disabled || loading} title={access.reason || "ارسال فایل یا عکس"} onClick={() => !access.disabled && fileInputRef.current?.click()}>
               <Paperclip className="w-[18px] h-[18px]" />
             </ToolBtn>
-            <input name="channel-attachment" aria-label="پیوست کانال" ref={fileInputRef} type="file" accept={accept} className="hidden" onChange={handleFileChange} />
+            <input name="channel-attachment" aria-label="پیوست کانال" ref={fileInputRef} type="file" disabled={access.disabled || loading} accept={access.accept} className="hidden" onChange={e => void handleFile(e.target.files?.[0])} />
 
             {/* Advanced editor toggle */}
             <ToolBtn title="ادیتور پیشرفته" active={showAdvancedEditor} onClick={() => setShowAdvancedEditor(v => !v)}>
@@ -534,7 +543,7 @@ export function ChannelInputBar({
 
             {/* Voice recording */}
             {recordingState === 'idle' ? (
-              <ToolBtn title="ضبط صدا" onClick={startRecording}><Mic className="w-[18px] h-[18px]" /></ToolBtn>
+              <ToolBtn disabled={!access.extensions.some(ext=>['wav','webm'].includes(ext))} title={access.reason || "ارسال صوت در سیاست فعلی مجاز نیست"} onClick={startRecording}><Mic className="w-[18px] h-[18px]" /></ToolBtn>
             ) : recordingState === 'recording' ? (
               <ToolBtn title="توقف ضبط" active activeColor="text-red-500" onClick={stopRecording}><StopCircle className="w-[18px] h-[18px]" /></ToolBtn>
             ) : (
@@ -592,9 +601,9 @@ function SpeakingPersonIcon() {
   );
 }
 
-function EditorBtn({ children, title, onClick }: { children: React.ReactNode; title: string; onClick: () => void }) {
+function EditorBtn({ children, title, onClick, disabled }: { disabled?: boolean; children: React.ReactNode; title: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} title={title} className="p-1.5 rounded hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 transition-colors">
+    <button disabled={disabled} onClick={onClick} title={title} className="p-1.5 rounded hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 transition-colors">
       {children}
     </button>
   );

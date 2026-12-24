@@ -722,5 +722,6 @@ airgap_import_edge_functions_pack() {
   [[ -n "$input" ]] || read -r -p "Path to Edge Functions supplement .tar.gz: " input
   [[ -n "$input" && -f "$input" ]] || { fail "Edge Functions supplement path is required."; return 1; }
   [[ -f "$applier" ]] || { fail "Standalone Edge Functions supplement applier is missing: ${applier}"; return 1; }
+  spark_attachment_reload || return 1
   run_visible "Apply Edge Functions DENO_DIR supplement" bash "$applier" "$input"
 }

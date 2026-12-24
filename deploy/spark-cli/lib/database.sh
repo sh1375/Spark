@@ -83,7 +83,10 @@ spark_database_apply_migration_file() {
     printf "NOTIFY pgrst, 'reload schema';\n"
     printf 'COMMIT;\n'
   } | compose exec -T db psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 \
-      >>"${CURRENT_LOG}" 2>&1
+      >>"${CURRENT_LOG}" 2>&1 || return 1
+  if [[ "$version" == 20261224160000 ]]; then
+    spark_attachment_api_ready || return 1
+  fi
 }
 
 spark_database_update_supabase() {
@@ -182,10 +185,61 @@ EOF_SUPABASE_VERSION
       -c "NOTIFY pgrst, 'reload schema';" || return 1
 
   run_logged "Validate upgraded Supabase runtime" supabase_core_ready || return 1
+  spark_attachment_api_ready || return 1
 
   ok "Supabase runtime updated successfully."
   printf 'Previous runtime: %s\n' "${current_ref:-unknown}"
   printf 'Current runtime : %s\n' "$latest_ref"
   printf 'Backup          : %s\n' "$backup_dir"
   printf 'Log             : %s\n' "$CURRENT_LOG"
+}
+
+# Probe the published signatures, not pg_proc. Null actors cannot claim jobs,
+# change policy or read objects. Do not pass service credentials in argv.
+spark_attachment_api_ready() {
+  env_get "${SUPABASE_ROOT}/.env" SERVICE_ROLE_KEY | python3 -c '
+import json, sys, time, urllib.request, urllib.error
+key = sys.stdin.read().strip()
+if not key:
+    sys.exit("Attachment readiness requires the local API service credential")
+class LocalOnly(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+client = urllib.request.build_opener(urllib.request.ProxyHandler({}), LocalOnly())
+probes = {
+    "config": (dict(a=None, changes=None, reason=None), "42501"),
+    "effective": (dict(a=None, d=None, room=False), "42501"),
+    "claim": (dict(a=None, d=None, room=False, k="image", n=1, addr="127.0.0.1",
+                   request_id=None, locked=False), "42501"),
+    "read": (dict(a=None, object_path=None), "P0002"),
+}
+end = time.monotonic() + 30
+for name, (payload, expected) in probes.items():
+    req = urllib.request.Request("http://127.0.0.1:8000/rest/v1/rpc/spark_attachment_" + name,
+        json.dumps(payload).encode(), {"apikey":key,"Authorization":"Bearer "+key,"Content-Type":"application/json"})
+    while True:
+        try:
+            with client.open(req, timeout=3):
+                sys.exit("Unexpected attachment probe success: " + name)
+        except urllib.error.HTTPError as error:
+            try:
+                reply=json.loads(error.read(4096))
+                if (error.code in ((403,) if expected == "42501" else (400, 500))
+                    and reply.get("code") == expected and "permission denied" not in reply.get("message","").lower()):
+                    break
+            except (ValueError, AttributeError):
+                pass
+        except OSError:
+            pass
+        if time.monotonic() >= end:
+            sys.exit("Attachment RPC not ready: " + name + ". Check migration 20261224160000 and PostgREST cache.")
+        time.sleep(1)
+print("Attachment RPC signatures ready")
+'
+}
+
+spark_attachment_reload() {
+  compose exec -T db psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 \
+    -c "NOTIFY pgrst, 'reload schema';" >/dev/null || return 1
+  spark_attachment_api_ready
 }

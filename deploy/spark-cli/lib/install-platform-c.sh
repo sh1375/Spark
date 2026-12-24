@@ -140,6 +140,7 @@ run_all_install() {
       return 1
     fi
   done
+  spark_attachment_reload || return 1
   ok "all 17 The installation phase was executed successfully."
 }
 

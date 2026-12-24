@@ -191,6 +191,7 @@ update_spark() (
   trap cleanup_application_update EXIT
   trap handle_application_signal INT TERM
 
+  spark_attachment_reload || return 1
   rm -rf "$stage" "$frontend_next" "$frontend_prev" "$modules_next" "$modules_prev"
 
   run_logged "Create temporary application worktree" \

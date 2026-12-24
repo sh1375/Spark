@@ -173,12 +173,17 @@ def serve():
     if ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) != 0:
         raise RuntimeError("Cannot isolate supervisor")
     versions = acceptance()
+    ready = True
     while True:
         try:
             with socket.socket(socket.AF_UNIX) as conn:
                 conn.connect("/run/spark-ipc/scan.sock")
                 with conn.makefile("rb") as f:
                     length, ext = struct.unpack("!I8s", f.read(12))
+                    # A zero-length readiness frame can never return a scan proof.
+                    if length == 0 and ext == b"status\0\0":
+                        conn.sendall(b"ready" if ready else b"error")
+                        continue
                     if not 0 < length <= MAX:
                         continue
                     conn.settimeout(5)
@@ -192,6 +197,8 @@ def serve():
                     result = scan(
                         data, ext.rstrip(b"\0").decode("ascii"), versions, password
                     )
+                    if result in (200, 503):
+                        ready = result == 200
                     if result == 200:
                         proof = json.dumps(
                             dict(

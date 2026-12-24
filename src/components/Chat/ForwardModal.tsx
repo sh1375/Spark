@@ -1,3 +1,5 @@
+import {useAttachmentAccess, attachmentAccess, attachmentDenial, checkedUpload} from '../../lib/attachmentAccess';
+import {messages} from '../../../supabase/functions/_shared/chatPolicy';
 import {fetchAttachment} from '../../lib/chatAttachments';
 import {persistAttachment} from '../../lib/chatUpload';
 import { useLiveData } from '../../shared/realtime/useLiveData';
@@ -35,7 +37,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function ForwardModal({ body, fileUrl, fileName, fileType, currentUserId, allUsers, senderName, onClose }: Props) {
+export function ForwardModal({ body, fileUrl, fileName, fileType, fileSize, currentUserId, allUsers, senderName, onClose }: Props) {
   const [tab, setTab] = useState<'chats' | 'all'>('chats');
 
   // Tab 1: existing conversations
@@ -47,6 +49,12 @@ export function ForwardModal({ body, fileUrl, fileName, fileType, currentUserId,
   const [broadcastTargets, setBroadcastTargets] = useState<BroadcastTarget[]>([]);
   const [loadingBroadcast, setLoadingBroadcast] = useState(true);
   const [sendingBroadcast, setSendingBroadcast] = useState<string | null>(null);
+
+  const [selected, select] = useState<{id:string;room:boolean;name:string}|null>(null);
+  const [confirming, confirm] = useState(false);
+  const permission = useAttachmentAccess(selected?.id || '', !!selected?.room, currentUserId);
+  const blocked = attachmentDenial(permission, fileName || '', fileSize || 0);
+  useEffect(() => { select(null); }, [currentUserId, fileUrl]);
 
   const [search, setSearch] = useState('');
 
@@ -136,16 +144,20 @@ export function ForwardModal({ body, fileUrl, fileName, fileType, currentUserId,
     };
     if(!fileUrl)return (await insert(null,null)).error;
     try{
+      const state=await attachmentAccess(destination,room);
+      const reason=attachmentDenial(state,fileName||'',fileSize||0);
+      if(reason)return reason;
       const data=await fetchAttachment(fileUrl);
-      return await persistAttachment((route,payload)=>supabase.functions.invoke(route,{body:payload}), data,fileName||'',room?destination:{conversation:destination},path=>insert(path,data.size));
+      return await persistAttachment(checkedUpload(destination,room,fileName||''), data,fileName||'',room?destination:{conversation:destination},path=>insert(path,data.size));
     }catch{return 'خطا در دریافت پیوست';}
   }
   const handleForwardToChat = async (target: ForwardTarget) => {
+    if (fileUrl) return select({id:target.conversationId,room:false,name:target.name});
     setSendingChat(target.conversationId);
     const error=await sendCopy(target.conversationId,false);
     setSendingChat(null);
     if (error) {
-      toast.error('خطا در ارسال پیام');
+      toast.error(typeof error==='string' ? error : messages.MESSAGE);
     } else {
       toast.success(`پیام به "${target.name}" ارسال شد`);
       onClose();
@@ -156,6 +168,7 @@ export function ForwardModal({ body, fileUrl, fileName, fileType, currentUserId,
     setSendingBroadcast(target.id);
     try {
       if (target.type === 'channel') {
+        if (fileUrl) return select({id:target.id,room:true,name:target.name});
         const error=await sendCopy(target.id,true);
         if (error) throw error;
       } else {
@@ -165,13 +178,14 @@ export function ForwardModal({ body, fileUrl, fileName, fileType, currentUserId,
           user_b: target.id,
         });
         if (convErr || !convId) throw convErr || new Error('خطا در ایجاد گفتگو');
+        if (fileUrl) return select({id:convId,room:false,name:target.name});
         const error=await sendCopy(convId,false);
         if (error) throw error;
       }
       toast.success(`پیام به "${target.name}" ارسال شد`);
       onClose();
     } catch (err: any) {
-      toast.error('خطا در ارسال یا مجوز پیوست');
+      toast.error(typeof err==='string' ? err : messages.MESSAGE);
     } finally {
       setSendingBroadcast(null);
     }
@@ -198,6 +212,24 @@ export function ForwardModal({ body, fileUrl, fileName, fileType, currentUserId,
           </button>
         </div>
 
+        {selected && fileUrl ? (
+          <section className="p-4 space-y-3 text-sm">
+            <p>ارسال پیوست به {selected.name}</p>
+            {blocked && <p role="status">{blocked}</p>}
+            <button type="button" className="rounded bg-teal-700 text-white px-3 py-2 disabled:opacity-40"
+              disabled={!!blocked || confirming} title={blocked || 'ارسال پیوست'}
+              onClick={async () => {
+                if (blocked || confirming) return;
+                confirm(true);
+                try {
+                  const error = await sendCopy(selected.id, selected.room);
+                  if (error) toast.error(typeof error === 'string' ? error : messages.MESSAGE);
+                  else { toast.success('پیوست ارسال شد'); onClose(); }
+                } finally { confirm(false); }
+              }}>ارسال پیوست</button>
+            <button type="button" disabled={confirming} className="mx-3" onClick={()=>select(null)}>بازگشت</button>
+          </section>
+        ) : <>
         {/* Tabs */}
         <div className="flex border-b border-gray-100 dark:border-gray-800">
           <button
@@ -303,6 +335,7 @@ export function ForwardModal({ body, fileUrl, fileName, fileType, currentUserId,
             ))
           )}
         </div>
+        </>}
       </div>
     </div>
   );

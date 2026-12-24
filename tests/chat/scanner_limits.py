@@ -1,11 +1,13 @@
 """Kernel limits, process-group timeout and two-pass scan orchestration."""
+import io
+import struct
 import signal
 import socket
 import subprocess
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy/document-scanner"))
 import worker
@@ -13,6 +15,23 @@ import server
 
 
 class Limits(unittest.TestCase):
+    def test_availability_is_not_a_verdict(self):
+        for reply, status in [(b"ready", 200), (b"error", 503), (b"200", 503), (b"", 503)]:
+            conn, peer = socket.socketpair()
+            handler = Mock(path="/availability", wfile=io.BytesIO())
+            listener = Mock()
+            listener.accept.return_value = (conn, None)
+            with conn, peer, patch.object(server, "listener", listener, create=True), patch.object(
+                Path, "read_text", return_value="csv png"
+            ):
+                peer.settimeout(1)
+                peer.sendall(reply)
+                peer.shutdown(socket.SHUT_WR)
+                server.Handler.do_GET(handler)
+                self.assertEqual(peer.recv(12), struct.pack("!I8s", 0, b"status"))
+                handler.send_response.assert_called_once_with(status)
+                self.assertEqual(handler.wfile.getvalue(), b'["csv", "png"]' if status == 200 else b"")
+
     def test_busy(self):
         gateway = server.InternalServer.__new__(server.InternalServer)
         with gateway.slot:

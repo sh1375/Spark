@@ -679,6 +679,7 @@ install_step_21() {
     install_step_10 || return 1
   fi
   spark_application_database_provisioned || { fail "The restored database does not contain the Spark application schema."; return 1; }
+  spark_attachment_reload || return 1
   if ! _airgap_edge_runtime_probe "$SUPABASE_ROOT"; then
     _airgap_edge_capture_logs "${BACKUP_DIR}/edge-runtime-step21-$(date -u +%Y%m%d-%H%M%S).log"
     return 1

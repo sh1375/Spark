@@ -1,4 +1,5 @@
-import { accept, canonical } from '../../../supabase/functions/_shared/chatPolicy';
+import { attachmentEvents, attachmentDenial, checkedUpload, useAttachmentAccess } from '../../lib/attachmentAccess';
+import { canonical } from '../../../supabase/functions/_shared/chatPolicy';
 import { persistAttachment } from '../../lib/chatUpload';
 import { ComposerToolButton as ToolBtn, composerToolbarClass, composerSendClass } from './ChatControls';
 import { useState, useRef, useEffect } from 'react';
@@ -65,6 +66,7 @@ export function ChatInputBar({
   const recognitionRef = useRef<any>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const access = useAttachmentAccess(conversationId, false, currentUserId);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const typeMenuRef = useRef<HTMLDivElement>(null);
 
@@ -313,10 +315,11 @@ export function ChatInputBar({
   };
 
   const sendVoiceMessage = async () => {
+    if (access.disabled || !access.extensions.some(ext=>['wav','webm'].includes(ext))) return;
     if (!audioBlob) return;
     const ext = mimeToExt(audioBlob.type);
     const failure = await persistAttachment(
-      (route, payload) => supabase.functions.invoke(route, { body: payload }),
+      checkedUpload(conversationId, false, 'voice.'+ext),
       audioBlob, 'voice.'+ext, {conversation:conversationId},
       path => supabase.from('chat_messages').insert({
         conversation_id: conversationId,
@@ -541,8 +544,12 @@ export function ChatInputBar({
     createAndStart();
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleFile = async (file?: File) => {
+    if (access.disabled || loading) return;
+    if (file) {
+      const denial = attachmentDenial(access, file.name, file.size);
+      if (denial) { toast.error(denial); return; }
+    }
     if (!file) return;
     const pending=toast.loading('در انتظار بررسی امنیتی پیوست…');
     setSending(true);
@@ -552,7 +559,7 @@ export function ChatInputBar({
         : canonical(file.name, file.type).startsWith('audio') ? 'audio'
         : 'document';
       const failure = await persistAttachment(
-        (route, payload) => supabase.functions.invoke(route, { body: payload }),
+        checkedUpload(conversationId, false, file.name),
         file, file.name, {conversation:conversationId},
         path => supabase.from('chat_messages').insert({
           conversation_id: conversationId,
@@ -591,7 +598,7 @@ export function ChatInputBar({
       toast.error('خطا در ارسال فایل');
     } finally { toast.dismiss(pending);
       setSending(false);
-      e.target.value = '';
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -607,7 +614,9 @@ export function ChatInputBar({
   const canSend = (body.trim().length > 0 || !!audioBlob) && !loading;
 
   return (
-    <div className="flex-shrink-0 bg-gray-50 dark:bg-gray-900 border-t border-gray-200 dark:border-gray-700" dir="rtl">
+    <div className="flex-shrink-0 bg-gray-50 dark:bg-gray-900 border-t border-gray-200 dark:border-gray-700" dir="rtl"
+      {...attachmentEvents(access, loading, handleFile)}>
+      {access.reason && <p role="status" className="px-3 py-1 text-xs text-gray-600 dark:text-gray-300">{access.reason}</p>}
       {/* Reply/Edit strip */}
       {(replyingTo || editingMessage) && (
         <div className="flex items-center gap-2 px-4 py-2 bg-blue-50 dark:bg-blue-900/20 border-b border-blue-100 dark:border-blue-800">
@@ -677,7 +686,7 @@ export function ChatInputBar({
           </EditorBtn>
           <Sep />
           <EditorBtn title="لینک" onClick={insertLink}><Link className="w-3.5 h-3.5" /></EditorBtn>
-          <EditorBtn title="تصویر (از فایل)" onClick={() => fileInputRef.current?.click()}><Image className="w-3.5 h-3.5" /></EditorBtn>
+          <EditorBtn title="تصویر (از فایل)" disabled={access.disabled || loading} onClick={() => !access.disabled && fileInputRef.current?.click()}><Image className="w-3.5 h-3.5" /></EditorBtn>
           <Sep />
           <EditorBtn title="بازگشت (Ctrl+Z)" onClick={handleUndo}><Undo className="w-3.5 h-3.5" /></EditorBtn>
           <EditorBtn title="جلو (Ctrl+Shift+Z)" onClick={handleRedo}><Redo className="w-3.5 h-3.5" /></EditorBtn>
@@ -738,10 +747,10 @@ export function ChatInputBar({
             </ToolBtn>
 
             {/* Attach file */}
-            <ToolBtn title="ارسال فایل یا عکس" onClick={() => fileInputRef.current?.click()}>
+            <ToolBtn disabled={access.disabled || loading} title={access.reason || "ارسال فایل یا عکس"} onClick={() => !access.disabled && fileInputRef.current?.click()}>
               <Paperclip className="w-[18px] h-[18px]" />
             </ToolBtn>
-            <input name="chat-attachment" aria-label="پیوست پیام" ref={fileInputRef} type="file" accept={accept} className="hidden" onChange={handleFileChange} />
+            <input name="chat-attachment" aria-label="پیوست پیام" ref={fileInputRef} type="file" disabled={access.disabled || loading} accept={access.accept} className="hidden" onChange={e => void handleFile(e.target.files?.[0])} />
 
             {/* Advanced editor toggle */}
             <ToolBtn title="ادیتور پیشرفته" active={showAdvancedEditor} onClick={() => setShowAdvancedEditor(v => !v)}>
@@ -750,7 +759,7 @@ export function ChatInputBar({
 
             {/* Voice recording */}
             {recordingState === 'idle' ? (
-              <ToolBtn title="ضبط صدا" onClick={startRecording}>
+              <ToolBtn disabled={!access.extensions.some(ext=>['wav','webm'].includes(ext))} title={access.reason || "ارسال صوت در سیاست فعلی مجاز نیست"} onClick={startRecording}>
                 <Mic className="w-[18px] h-[18px]" />
               </ToolBtn>
             ) : recordingState === 'recording' ? (
@@ -836,9 +845,9 @@ function SpeakingPersonIcon() {
   );
 }
 
-function EditorBtn({ children, title, onClick }: { children: React.ReactNode; title: string; onClick: () => void }) {
+function EditorBtn({ children, title, onClick, disabled }: { disabled?: boolean; children: React.ReactNode; title: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} title={title}
+    <button disabled={disabled} onClick={onClick} title={title}
       className="p-1.5 rounded hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 transition-colors">
       {children}
     </button>

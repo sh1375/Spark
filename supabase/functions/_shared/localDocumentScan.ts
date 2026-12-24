@@ -9,7 +9,12 @@ type Proof = {
   encrypted: boolean;
 };
 export interface ScannerProvider {
-  inspect(bytes: Uint8Array, ext: string, locked: boolean, deadline?: number): Promise<Proof | 'reject' | 'unavailable'>;
+  inspect(
+    bytes: Uint8Array,
+    ext: string,
+    locked: boolean,
+    deadline?: number,
+  ): Promise<Proof | 'reject' | 'unavailable'>;
 }
 export async function attachmentDigest(bytes: Uint8Array) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -56,3 +61,25 @@ const local: ScannerProvider = {
   },
 };
 export const scanDocument = local.inspect;
+
+// Admission hint only. Publication always requires a fresh, byte-bound proof.
+export async function scannerFormats(): Promise<string[] | null> {
+  let client: Deno.HttpClient | undefined;
+  try {
+    const { host, ca } = JSON.parse(await Deno.readTextFile('/home/deno/functions/main/scanner.json'));
+    if (!/^spark-scan-[0-9]{1,16}$/.test(host)) return null;
+    client = Deno.createHttpClient({ caCerts: [ca] });
+    const result = await fetch('https://' + host + ':9443/availability', {
+      client,
+      redirect: 'error',
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!result.ok || Number(result.headers.get('Content-Length')) > 1024) return null;
+    const list = await result.json();
+    return Array.isArray(list) && list.every((x) => typeof x === 'string') ? list : null;
+  } catch {
+    return null;
+  } finally {
+    client?.close();
+  }
+}

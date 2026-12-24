@@ -67,6 +67,7 @@ test_ssl_dns() {
 
 test_full_validation() {
   require_manager_values || return 1
+  spark_attachment_reload || return 1
   echo "== Supabase local =="
   test_auth_health_url "http://127.0.0.1:8000/auth/v1/health" || return 1
   echo

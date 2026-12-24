@@ -30,6 +30,9 @@ for (const f of [
   '20261224120000_clamav_no_age_limit',
 ])
   await run(read('supabase/migrations/' + f + '.sql', 'utf8'));
+await run(`alter table profiles add is_security_admin boolean default false, add account_status text default 'ACTIVE';
+  update profiles set is_security_admin=true, is_admin=false where user_id='${a}'`);
+await run(read('supabase/migrations/20261224160000_attachment_readiness.sql','utf8'));
 const config = (r, stop) =>
   run(`select spark_attachment_config('${a}','{"revision":${r},"enabled":true,"stopped":${stop}}','test')`);
 const claim = () => run(`select spark_attachment_claim('${a}','${d}',false,'document',5,'127.0.0.1','${d}')`);

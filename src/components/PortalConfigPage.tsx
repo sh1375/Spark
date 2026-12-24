@@ -341,7 +341,7 @@ export function PortalConfigPage({ currentUserId }: Props) {
               </div>
             )}
             <Suspense fallback={<div className="py-8 text-center text-xs text-slate-400">در حال آماده‌سازی تنظیمات امنیتی...</div>}>
-              {isAdmin && <AttachmentSecurity />}
+              {isSecurityAdmin && <AttachmentSecurity />}
               <PhoneAuthCard />
               <IdentityRepairCard />
               <SecuritySettingsConsole />

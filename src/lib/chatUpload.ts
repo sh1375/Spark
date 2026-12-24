@@ -7,12 +7,19 @@ import {
   type Failure,
 } from '../../supabase/functions/_shared/chatPolicy';
 
+export class AttachmentDenied extends Error {}
+
 type Invoke = (route: string, body: Blob | { path: string }) => Promise<{ data: unknown; error: unknown }>;
 type Insert = (path: string) => PromiseLike<{ error: unknown }>;
 
 export async function uploadFailure(error: unknown): Promise<Failure> {
   const e = error as { context?: Response; status?: number; name?: string; code?: string };
   const status = e?.context?.status ?? e?.status;
+  if (
+    e?.code === '42501' &&
+    ['DISABLED', 'STOPPED', 'DESTINATION', 'KIND', 'ENCRYPTED'].includes((error as Error).message)
+  )
+    return (error as Error).message as Failure;
   if (status === 413) return 'SIZE';
   if (status === 401 || e?.code === '42501') return 'ACCESS';
   if (e?.context instanceof Response) {
@@ -20,6 +27,8 @@ export async function uploadFailure(error: unknown): Promise<Failure> {
     if (typeof data?.code === 'string' && Object.prototype.hasOwnProperty.call(messages, data.code))
       return data.code;
   }
+  if (status === 409 || e?.code === 'PT409') return 'STALE';
+  if (status === 503 || e?.code?.startsWith('PGRST')) return 'DATABASE';
   if (status === 403) return 'ACCESS';
   if (status === 415) return 'TYPE';
   if (
@@ -72,6 +81,7 @@ export async function persistAttachment(
       }
     }
     const { data, error } = await invoke(route + '?' + params, payload);
+    if (error instanceof AttachmentDenied) return error.message;
     if (error) return messages[await uploadFailure(error)];
     const candidate = (data as { path?: string })?.path;
     if (!candidate || typeof candidate !== 'string') return messages.STORAGE;

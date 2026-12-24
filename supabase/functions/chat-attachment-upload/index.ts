@@ -1,19 +1,58 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.112.3';
 import { requireFullAuthAccess } from '../_shared/requireFullAuthAccess.ts';
 import { withCors } from '../_shared/cors.ts';
-import { scanDocument, attachmentDigest } from '../_shared/localDocumentScan.ts';
-import { metadata, contentMatches, type Failure } from '../_shared/chatPolicy.ts';
+import { scannerFormats, scanDocument, attachmentDigest } from '../_shared/localDocumentScan.ts';
+import { accept, canonical, metadata, contentMatches, type Failure } from '../_shared/chatPolicy.ts';
 
 const bucket = 'chat-attachments';
 const fail = (code: Failure, status = 400) => Response.json({ code }, { status });
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+function kindOf(ext: string, type: string) {
+  return type.startsWith('image/')
+    ? 'image'
+    : ['zip', 'rar', '7z', 'tar', 'gz', 'tar.gz', 'xz', 'bz2'].includes(ext)
+      ? 'archive'
+      : 'document';
+}
 Deno.serve(
   withCors(async (req) => {
     if (req.method === 'OPTIONS') return new Response(null);
     if (req.method !== 'POST') return fail('ACCESS', 405);
+
+    function unavailable(code: Failure, cause?: string) {
+      const trace = crypto.randomUUID();
+      console.error(
+        'attachment',
+        trace,
+        code,
+        cause && /^[A-Z0-9]{5,10}$/.test(cause) ? cause : 'UNAVAILABLE',
+      );
+      return Response.json({ code, trace }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    }
+    function rpcFailure(error?: { code?: string; message?: string } | null) {
+      const code = error?.code;
+      if (code === 'PT409') return fail('STALE', 409);
+      if (code === 'PT413') return fail('SIZE', 413);
+      if (code === '42501' && /permission denied for/i.test(error?.message ?? ''))
+        return unavailable('DATABASE', code);
+      if (code === '42501' || code === 'P0002') {
+        const reason = error?.message ?? '';
+        return fail(
+          ['DISABLED', 'STOPPED', 'DESTINATION', 'KIND', 'ENCRYPTED'].includes(reason)
+            ? (reason as Failure)
+            : 'ACCESS',
+          403,
+        );
+      }
+      if (['23514', '23502', '22P02', '22003'].includes(code ?? '')) return fail('INVALID', 400);
+      return unavailable('DATABASE', code);
+    }
     try {
-      const { ok, userId, userClient } = await requireFullAuthAccess(req);
-      if (!ok || !userId || !userClient) return fail('ACCESS', 403);
+      const { ok, userId, userClient, error: authError } = await requireFullAuthAccess(req, true);
+      if (!ok || !userId || !userClient) {
+        if (authError?.status === 503) return unavailable('DATABASE');
+        return fail('ACCESS', authError?.status === 401 ? 401 : 403);
+      }
       const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
@@ -36,17 +75,40 @@ Deno.serve(
       }
       const query = new URL(req.url).searchParams;
       const length = req.headers.get('content-length');
+      if (query.has('effective')) {
+        const room = query.has('channel');
+        const d = query.get(room ? 'channel' : 'conversation');
+        if (!d || !uuid.test(d)) return fail('INVALID');
+        const { data, error } = await admin.rpc('spark_attachment_effective', { a: userId, d, room });
+        if (error || !Array.isArray(data?.kinds)) return rpcFailure(error);
+        const enabled = await scannerFormats();
+        if (!enabled) return unavailable('SCANNER');
+        const extensions = accept
+          .split(',')
+          .map((x) => x.slice(1))
+          .filter(
+            (ext) => enabled.includes(ext) && data.kinds.includes(kindOf(ext, canonical('file.' + ext, ''))),
+          );
+        if (!extensions.length) return fail('KIND', 403);
+        return Response.json(
+          { extensions, maxBytes: data.maxBytes, encrypted: data.encrypted === true },
+          { headers: { 'Cache-Control': 'private, no-store' } },
+        );
+      }
       if (query.has('download') || query.has('policy')) {
         if (!length || Number(length) > 8192) return fail('SIZE', 413);
         const body = await req.json();
         if (query.has('policy')) {
+          const role = await userClient.rpc('is_current_security_admin');
+          if (role.error) return rpcFailure(role.error);
+          if (role.data !== true) return fail('ACCESS', 403);
           const { data, error } = await admin.rpc('spark_attachment_config', {
             a: userId,
             changes: body.changes ?? null,
             reason: body.reason ?? null,
           });
           return error || !data
-            ? fail('ACCESS', 403)
+            ? rpcFailure(error)
             : Response.json(data, { headers: { 'Cache-Control': 'no-store' } });
         }
         const path = body.path;
@@ -56,7 +118,8 @@ Deno.serve(
             a: userId,
             object_path: path,
           });
-          if (error || !r) return null;
+          if (error) return rpcFailure(error);
+          if (!r) return null;
           const { data: msg, error: denied } = await userClient
             .from(r.scope === 'direct' ? 'chat_messages' : 'channel_messages')
             .select('id')
@@ -64,17 +127,20 @@ Deno.serve(
             .eq('file_url', path)
             .eq('deleted_for_all', false)
             .maybeSingle();
-          return denied || !msg ? null : r;
+          if (denied) return rpcFailure(denied);
+          return !msg ? null : r;
         };
         const first = await permit();
+        if (first instanceof Response) return first;
         if (!first) return fail('ACCESS', 403);
         const { data, error } = await admin.storage.from(bucket).download(path);
         if (error || !data || data.size !== first.bytes || data.size > 52428800) return fail('STORAGE', 503);
         const bytes = new Uint8Array(await data.arrayBuffer());
         if ((await attachmentDigest(bytes)) !== first.digest) return fail('CONTENT', 415);
         const last = await permit();
-        if (!last || last.revision !== first.revision || last.digest !== first.digest)
-          return fail('ACCESS', 403);
+        if (last instanceof Response) return last;
+        if (last && last.revision !== first.revision) return fail('STALE', 409);
+        if (!last || last.digest !== first.digest) return fail('ACCESS', 403);
         return new Response(bytes, {
           headers: {
             'Content-Type': 'application/octet-stream',
@@ -119,18 +185,14 @@ Deno.serve(
       if (!destination || !uuid.test(destination) || !requestId || !uuid.test(requestId))
         return fail('ACCESS', 403);
       const locked = query.has('locked');
-      const kind = type.startsWith('image/')
-        ? 'image'
-        : ['zip', 'rar', '7z', 'tar', 'gz', 'tar.gz', 'xz', 'bz2'].includes(ext)
-          ? 'archive'
-          : 'document';
+      const kind = kindOf(ext, type);
       if (locked && !['zip', 'rar', '7z'].includes(ext)) return fail('TYPE', 415);
       // The public ingress must overwrite this header. Fallback shares one conservative budget.
       const addr =
         Deno.env.get('SPARK_TRUST_ATTACHMENT_IP') === 'true'
           ? req.headers.get('x-spark-client-ip')
           : '0.0.0.0';
-      if (!addr) return fail('ACCESS', 403);
+      if (!addr) return unavailable('DATABASE', 'PROXY');
       const scanDeadline = performance.now() + 110_000;
       const { data: lease, error: denied } = await admin.rpc('spark_attachment_claim', {
         a: userId,
@@ -142,7 +204,7 @@ Deno.serve(
         request_id: requestId,
         locked,
       });
-      if (denied || !lease) return fail('POLICY', 403);
+      if (denied || !lease) return rpcFailure(denied);
       if (lease.error) return fail(lease.error === 'QUOTA' ? 'QUOTA' : 'BUSY', 429);
       let outcome = 'unavailable';
       try {
@@ -178,7 +240,7 @@ Deno.serve(
           return fail('CONTENT', 415);
         }
         if (!verdict || typeof verdict !== 'object' || verdict.status !== 'clean')
-          return fail('SCANNER', 503);
+          return unavailable('SCANNER');
 
         // Retry interrupted uploads in bounded batches. Never list or delete
         // objects by a caller-supplied prefix.
@@ -212,7 +274,7 @@ Deno.serve(
             })
           ).error
         )
-          return fail('STORAGE', 503);
+          return unavailable('DATABASE');
         try {
           const { error } = await admin.storage
             .from(bucket)
@@ -239,8 +301,9 @@ Deno.serve(
           .eq('id', requestId)
           .eq('status', 'pending');
       }
-    } catch {
-      return fail('STORAGE', 503);
+    } catch (error) {
+      if (error instanceof SyntaxError) return fail('INVALID');
+      return unavailable('DATABASE');
     }
   }),
 );
