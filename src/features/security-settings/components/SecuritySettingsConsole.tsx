@@ -4,7 +4,7 @@ import { Shield, Loader as Loader2, Save, Lock, LogIn, Settings as SettingsIcon,
 import toast from 'react-hot-toast';
 import { loadSecurityConsoleState, saveSecuritySettingsPatch } from '../services/securitySettingsService';
 import { buildSecuritySettingsPatch, isPatchEmpty } from '../utils/buildSecuritySettingsPatch';
-import { validateSecuritySettings, validateChangeReason } from '../utils/validateSecuritySettings';
+import { validateSecuritySettings } from '../utils/validateSecuritySettings';
 import { SECURITY_ERROR_MESSAGES, type SecurityConsoleState, type SecuritySettings, type SecuritySettingsPatch, type MfaPolicy } from '../types/securitySettings';
 import { MfaPolicyImpactCard } from './MfaPolicyImpactCard';
 import { SecuritySettingsHistory } from './SecuritySettingsHistory';
@@ -16,7 +16,6 @@ import { listCurrentUserTotpFactors } from '../../auth';
 interface ConflictSnapshot {
   expectedVersion: number;
   patch: SecuritySettingsPatch;
-  changeReason: string;
   draft: SecuritySettings;
 }
 
@@ -26,13 +25,11 @@ export function SecuritySettingsConsole() {
   const [draft, setDraft] = useState<SecuritySettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [changeReason, setChangeReason] = useState('');
   const [stepUpOpen, setStepUpOpen] = useState(false);
   const [confirmRequired, setConfirmRequired] = useState(false);
   const [hasVerifiedTotp, setHasVerifiedTotp] = useState(false);
   const [conflict, setConflict] = useState<ConflictSnapshot | null>(null);
   const patchRef = useRef<SecuritySettingsPatch | null>(null);
-  const reasonRef = useRef<string>('');
 
   const loadState = useCallback(async () => {
     if (!liveRefreshRef.current) setLoading(true);
@@ -78,13 +75,6 @@ export function SecuritySettingsConsole() {
       return;
     }
 
-    const reasonValidation = validateChangeReason(changeReason);
-    if (!reasonValidation.ok) {
-      toast.error(reasonValidation.message ?? 'دلیل تغییر نامعتبر است.');
-      return;
-    }
-    reasonRef.current = changeReason.trim();
-
     if (isRequiredTransition()) {
       if (state.impact.security_admins_without_verified_totp > 0) {
         toast.error('فعال‌سازی سیاست «الزامی» مسدود است: برخی مدیران امنیت TOTP فعال ندارند.');
@@ -102,7 +92,7 @@ export function SecuritySettingsConsole() {
     }
 
     setStepUpOpen(true);
-  }, [draft, state, changeReason, confirmRequired, hasVerifiedTotp, isRequiredTransition]);
+  }, [draft, state, confirmRequired, hasVerifiedTotp, isRequiredTransition]);
 
   const handleStepUpSuccess = useCallback(async () => {
     setStepUpOpen(false);
@@ -114,7 +104,6 @@ export function SecuritySettingsConsole() {
       const result = await saveSecuritySettingsPatch({
         expectedVersion: state.settings.settings_version,
         patch: patchRef.current,
-        changeReason: reasonRef.current,
       });
 
       if (!result.ok) {
@@ -125,7 +114,6 @@ export function SecuritySettingsConsole() {
           setConflict({
             expectedVersion: state.settings.settings_version,
             patch: patchRef.current,
-            changeReason: reasonRef.current,
             draft: { ...draft! },
           });
           toast.error(message);
@@ -137,14 +125,12 @@ export function SecuritySettingsConsole() {
       }
 
       toast.success('تنظیمات امنیتی با موفقیت ذخیره شد.');
-      setChangeReason('');
       setConfirmRequired(false);
       setConflict(null);
       await loadState();
     } finally {
       setSaving(false);
       patchRef.current = null;
-      reasonRef.current = '';
     }
   }, [state, draft, loadState]);
 
@@ -394,21 +380,6 @@ export function SecuritySettingsConsole() {
       </SectionCard>
 
       <MalformedPhoneCleanupPanel />
-
-      <div>
-        <label className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-2 block">
-          دلیل تغییر <span className="text-red-500">*</span>
-        </label>
-        <textarea
-          value={changeReason}
-          onChange={(e) => setChangeReason(e.target.value)}
-          rows={3}
-          maxLength={500}
-          placeholder="دلیل این تغییر امنیتی را توضیح دهید (حداقل ۱۰ کاراکتر)..."
-          className="w-full px-4 py-2.5 border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-        />
-        <p className="text-xs text-gray-400 mt-1">{changeReason.trim().length}/500</p>
-      </div>
 
       <div className="flex justify-end">
         <button

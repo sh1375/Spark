@@ -138,7 +138,7 @@ export const SECURITY_ERROR_MESSAGES: Record<string, string> = {
   SMS_MFA_NOT_READY: 'زیرساخت پیامک MFA آماده نیست؛ Provider فعال پیامک را بررسی کنید.',
   ACTIVE_SMS_MFA_USERS: 'تا زمانی که کاربر فعال با MFA پیامکی وجود دارد، غیرفعال‌کردن زیرساخت پیامکی مجاز نیست.',
   NO_EFFECTIVE_CHANGE: 'تغییری برای ذخیره وجود ندارد.',
-  INVALID_CHANGE_REASON: 'دلیل تغییر باید بین ۱۰ تا ۵۰۰ کاراکتر باشد.',
+  INVALID_CHANGE_REASON: 'ثبت خودکار گزارش تغییرات امنیتی انجام نشد.',
   FORBIDDEN: 'دسترسی به تنظیمات امنیتی فقط برای مدیر امنیت فعال است.',
   SESSION_EXPIRED: 'نشست شما منقضی شده است. لطفاً دوباره وارد شوید.',
   INVALID_TYPE: 'نوع یکی از فیلدها نامعتبر است.',

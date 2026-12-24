@@ -7,6 +7,19 @@ import { accept, canonical, metadata, contentMatches, type Failure } from '../_s
 const bucket = 'chat-attachments';
 const fail = (code: Failure, status = 400) => Response.json({ code }, { status });
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+function attachmentAuditDescription(changes: Record<string, unknown>) {
+  if ('target' in changes) {
+    return changes.allow === true
+      ? 'ثبت خودکار: اعطای مجوز ارسال آرشیو رمزدار'
+      : 'ثبت خودکار: لغو مجوز ارسال آرشیو رمزدار';
+  }
+  if (Object.keys(changes).every(key => key === 'revision' || key === 'stopped') &&
+      typeof changes.stopped === 'boolean') {
+    return changes.stopped ? 'ثبت خودکار: توقف اضطراری پیوست‌ها' : 'ثبت خودکار: رفع توقف اضطراری پیوست‌ها';
+  }
+  return 'ثبت خودکار: به‌روزرسانی سیاست پیوست‌ها';
+}
+
 function kindOf(ext: string, type: string) {
   return type.startsWith('image/')
     ? 'image'
@@ -102,10 +115,12 @@ Deno.serve(
           const role = await userClient.rpc('is_current_security_admin');
           if (role.error) return rpcFailure(role.error);
           if (role.data !== true) return fail('ACCESS', 403);
+          if (body.changes != null && (typeof body.changes !== 'object' || Array.isArray(body.changes)))
+            return fail('INVALID');
           const { data, error } = await admin.rpc('spark_attachment_config', {
             a: userId,
             changes: body.changes ?? null,
-            reason: body.reason ?? null,
+            reason: body.changes == null ? null : attachmentAuditDescription(body.changes),
           });
           return error || !data
             ? rpcFailure(error)

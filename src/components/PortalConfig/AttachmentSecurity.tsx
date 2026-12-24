@@ -25,26 +25,20 @@ type Settings = Record<keyof typeof switches | 'stopped', boolean> &
   Record<keyof typeof quotas | 'revision', number> & { senders: string[] };
 export function AttachmentSecurity() {
   const [policy, set] = useState<Settings>();
-  const [reason, why] = useState('');
   const [target, select] = useState('');
   const [users, list] = useState<{ user_id: string; full_name: string | null }[]>([]);
   const [busy, wait] = useState(false);
   const [failed, fail] = useState('');
   async function apply(changes?: object) {
-    if (changes && reason.trim().length < 3) {
-      toast.error('دلیل تغییر را وارد کنید');
-      return;
-    }
     wait(true);
     try {
       const { data, error } = await supabase.functions.invoke('chat-attachment-upload?policy=1', {
-        body: { changes, reason },
+        body: { changes },
       });
       if (error) throw error;
       if (!data?.revision) throw { status: 503 };
       set(data);
       fail('');
-      why('');
       if (changes) {
         window.dispatchEvent(new Event('spark-attachment-policy'));
         toast.success('سیاست پیوست‌ها ثبت شد');
@@ -92,16 +86,6 @@ export function AttachmentSecurity() {
                 : 'سرویس غیرفعال است'}{' '}
             · اسکن همه فایل‌ها الزامی است. صوت و ویدئو مجاز نیستند.
           </p>
-          <label className="block">
-            دلیل تغییر
-            <input
-              name="attachmentReason"
-              value={reason}
-              maxLength={500}
-              onChange={(e) => why(e.target.value)}
-              className="w-full border rounded p-2 bg-transparent"
-            />
-          </label>
           <button
             type="button"
             disabled={busy}

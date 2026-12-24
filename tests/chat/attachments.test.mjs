@@ -508,3 +508,38 @@ test('effective settings and admin errors expose only allowlisted data', async (
     assert.ok(!JSON.stringify([value,logs]).includes('private-fixture'));
   }
 });
+
+test('attachment changes need no typed reason and retain a server-generated audit description', async () => {
+  let handler, permitted = true;
+  const calls = [];
+  vm.runInNewContext(code, {
+    URL, Response, crypto, withCors,
+    Deno: { serve: fn => handler = fn, env: {get: () => ''} },
+    requireFullAuthAccess: async () => ({
+      ok: true, userId: 'fixture', userClient: { rpc: async () => ({data: permitted}) },
+    }),
+    createClient: () => ({rpc: async (name, args) => {
+      assert.equal(name, 'spark_attachment_config');
+      calls.push(args);
+      return {data: {revision: 2}};
+    }}),
+  });
+  const save = changes => {
+    const body = JSON.stringify({changes});
+    return handler(new Request('https://edge.invalid/upload?policy=1', {
+      method: 'POST', body, headers: {'content-length': String(Buffer.byteLength(body))},
+    }));
+  };
+  for (const change of [{enabled:true}, {stopped:true}, {stopped:false},
+    {target:'fixture',allow:true}, {target:'fixture',allow:false}]) {
+    const changes = {...change, revision:1};
+    assert.equal((await save(changes)).status, 200);
+    assert.deepEqual(calls.at(-1).changes, changes);
+    assert.match(calls.at(-1).reason, /^ثبت خودکار/);
+  }
+  assert.equal(new Set(calls.map(c=>c.reason)).size, 5);
+  assert.equal((await save([])).status, 400);
+  permitted = false;
+  assert.equal((await save({revision:1, stopped:false})).status, 403);
+  assert.equal(calls.length, 5);
+});

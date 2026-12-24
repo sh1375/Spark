@@ -45,7 +45,6 @@ export async function loadSecurityConsoleState(): Promise<SecurityConsoleState> 
 export interface SaveSecuritySettingsParams {
   expectedVersion: number;
   patch: SecuritySettingsPatch;
-  changeReason: string;
 }
 
 export interface SaveResult {
@@ -62,7 +61,8 @@ export async function saveSecuritySettingsPatch(
   }).rpc('set_auth_security_settings_patch', {
     p_expected_version: params.expectedVersion,
     p_patch: params.patch,
-    p_change_reason: params.changeReason,
+    // The deployed RPC requires an audit description. Never attribute a motive to the operator.
+    p_change_reason: 'ثبت خودکار: به‌روزرسانی تنظیمات امنیت و دسترسی',
   });
   const { data, error } = rpcResult;
 
