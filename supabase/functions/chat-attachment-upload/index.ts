@@ -245,7 +245,7 @@ Deno.serve(
         const file = locked ? bytes.subarray(bytes[0] + 1) : bytes;
         if (offset !== size || !file.length || (locked && !bytes[0]) || !contentMatches(file, type)) {
           outcome = 'rejected';
-          return fail('CONTENT', 415);
+          return fail('FORMAT', 415);
         }
         const verdict = await scanDocument(bytes, ext, locked, scanDeadline).finally(() => {
           if (locked) bytes.fill(0, 0, bytes[0] + 1);
@@ -253,6 +253,10 @@ Deno.serve(
         if (verdict === 'reject') {
           outcome = 'rejected';
           return fail('CONTENT', 415);
+        }
+        if (verdict && typeof verdict === 'object' && verdict.status === 'rejected') {
+          outcome = 'rejected';
+          return fail(verdict.code, verdict.code === 'FORMAT' ? 415 : 422);
         }
         if (!verdict || typeof verdict !== 'object' || verdict.status !== 'clean')
           return unavailable('SCANNER');
