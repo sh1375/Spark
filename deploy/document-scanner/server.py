@@ -1,29 +1,48 @@
 """Internal TLS endpoint. No host ports or external network."""
 
 from pathlib import Path
-import hashlib, http.server, re, ssl
+import json, hashlib, http.server, re, ssl
 
 import socket, struct
 
 MAX = 52428800
 
 
-def scan(data, ext, *, probe=False):
+def scan(data, ext, *, probe=False, password=b"", verdict=None):
     if not re.fullmatch(r"[a-z0-9]{2,5}|tar\.gz", ext):
         return 422
     policy = Path("/etc/spark-scan/enabled")
     if not probe and ext not in policy.read_text().split():
         return 503
     # The gateway owns the socket directory. The offline worker only connects.
-    return exchange(listener.accept()[0], data, ext)
+    return exchange(listener.accept()[0], data, ext, password, verdict)
 
 
-def exchange(conn, data, ext):
+def exchange(conn, data, ext, password=b"", verdict=None):
     with conn:
         conn.settimeout(25)
-        conn.sendall(struct.pack("!I8s", len(data), ext.encode("ascii")) + data)
+        conn.sendall(
+            struct.pack("!I8s", len(data), ext.encode("ascii"))
+            + bytes([len(password)])
+            + password
+            + data
+        )
         result = conn.recv(3, socket.MSG_WAITALL)
-        return {b"200": 200, b"422": 422}.get(result, 503)
+        if result != b"200":
+            return 422 if result == b"422" else 503
+        try:
+            proof = json.loads(conn.makefile("rb").read(1025))
+            if (
+                proof["status"] != "clean"
+                or proof["sha256"] != hashlib.sha256(data).hexdigest()
+                or proof["encrypted"] != bool(password)
+            ):
+                return 503
+            if verdict is not None:
+                verdict.update(proof)
+            return 200
+        except Exception:
+            return 503
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -55,9 +74,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if len(data) != size:
                 raise ValueError()
             ext = self.path[1:]
-            status = scan(data, ext)
+            password = b""
+            if self.headers.get("X-Spark-Envelope") == "1":
+                size = data[0]
+                password, data = data[1 : size + 1], data[size + 1 :]
+                if not size or not data:
+                    raise ValueError()
+            proof = {}
+            status = scan(data, ext, password=password, verdict=proof)
             if status == 200:
-                body = (ext + ":" + hashlib.sha256(data).hexdigest()).encode()
+                body = json.dumps(proof).encode()
         except Exception:
             status = 503
         self.send_response(status)

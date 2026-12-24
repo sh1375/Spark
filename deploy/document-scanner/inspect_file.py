@@ -29,6 +29,9 @@ def require(value):
 
 class Budget:
     def __init__(self):
+        self.password = None
+        self.decrypted = False
+        self.output = None
         self.left = LIMIT
         self.entries = 512
 
@@ -103,7 +106,11 @@ def check_xml(data):
 def package(data, ext, budget):
     seen = set()
     with zipfile.ZipFile(io.BytesIO(data)) as z:
-        require(z.infolist())
+        require(
+            z.infolist()
+            and len(z.infolist()) <= budget.entries
+            and sum(x.file_size for x in z.infolist()) <= budget.left
+        )
         for entry in z.infolist():
             name = entry.filename
             require(name == entry.orig_filename)
@@ -208,7 +215,9 @@ def package(data, ext, budget):
 
 
 def validate(data, ext, budget=None, depth=0):
-    budget = budget or Budget()
+    if budget is None:
+        budget = Budget()
+        budget.left = min(LIMIT, len(data) * 100)
     require(data and depth <= 3 and not data.startswith((b"MZ", b"\x7fELF")))
     if ext in ("jpg", "jpeg", "gif", "png", "webp"):
         from PIL import Image
@@ -219,6 +228,13 @@ def validate(data, ext, budget=None, depth=0):
                 and image.width * image.height <= 25000000
             )
             image.verify()
+        with Image.open(io.BytesIO(data)) as image:
+            require(
+                getattr(image, "n_frames", 1) * image.width * image.height <= 50000000
+            )
+            for frame in range(getattr(image, "n_frames", 1)):
+                image.seek(frame)
+                image.load()
     elif ext in OFFICE or ext in ODF:
         package(data, ext, budget)
     elif ext == "pdf":
@@ -368,7 +384,11 @@ def validate(data, ext, budget=None, depth=0):
                 width = width or len(row)
                 require(len(row) == width and width > 1)
                 require(
-                    not any(v.lstrip().startswith(("=", "+", "@", "-")) for v in row)
+                    not any(
+                        v.lstrip().startswith(("=", "+", "@", "-"))
+                        and not re.fullmatch(r"[+-]?[0-9]+(?:[.][0-9]+)?", v.strip())
+                        for v in row
+                    )
                 )
             require(width)
     elif ext in ("gz", "bz2", "xz", "tar.gz"):
@@ -392,17 +412,43 @@ def validate(data, ext, budget=None, depth=0):
         if ext == "rar":
             require(data.startswith((b"Rar!\x1a\x07\x00", b"Rar!\x1a\x07\x01\x00")))
         fmt = {"7z": "7zip", "rar": "all", "zip": "zip", "tar": "tar"}[ext]
+        # Only the outer archive may use the sender's transient credential.
+        password = budget.password if depth == 0 else None
+        if ext == "zip":
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                require(
+                    len(z.infolist()) <= budget.entries
+                    and sum(x.file_size for x in z.infolist()) <= budget.left
+                )
+                for x in z.infolist():
+                    require(
+                        x.file_size <= max(1, x.compress_size) * 100
+                        and x.filename == x.orig_filename
+                    )
+                    require(not x.flag_bits & 1 or password)
         with libarchive.memory_reader(
-            data, format_name=fmt, filter_name="none"
+            data, format_name=fmt, filter_name="none", passphrase=password
         ) as archive:
             for entry in archive:
-                require(encrypted(entry._entry_p) == 0)
+                flag = encrypted(entry._entry_p)
+                require(flag == 0 or (flag == 1 and password))
+                if flag:
+                    budget.decrypted = True
+                require(entry.size is None or 0 <= entry.size <= budget.left)
                 budget.member(entry.pathname, seen)
                 require(not entry.linkpath and (entry.isfile or entry.isdir))
                 if entry.isdir:
                     continue
                 raw = budget.consume(entry.get_blocks(), len(data))
                 name = entry.pathname.lower()
+                if password:
+                    require(
+                        "." in name
+                        and re.fullmatch("[a-z0-9]{1,5}", name.split(".")[-1])
+                    )
+                    budget.output.writestr(
+                        str(budget.entries) + "." + name.split(".")[-1], raw
+                    )
                 validate(
                     raw,
                     "tar.gz" if name.endswith(".tar.gz") else name.split(".")[-1],
@@ -416,7 +462,24 @@ def validate(data, ext, budget=None, depth=0):
 
 if __name__ == "__main__":
     try:
-        validate(sys.stdin.buffer.read(52428801), sys.argv[1])
+        if sys.argv[2:] == ["locked"]:
+            size = sys.stdin.buffer.read(1)[0]
+            key = sys.stdin.buffer.read(size)
+            data = sys.stdin.buffer.read(52428801)
+            require(key and b"\0" not in key and sys.argv[1] in ("zip", "rar", "7z"))
+            budget = Budget()
+            budget.left = min(49 * 1024**2, len(data) * 100)
+            budget.password = key
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as out:
+                budget.output = out
+                validate(data, sys.argv[1], budget)
+            require(
+                budget.decrypted and out.namelist() and len(buf.getbuffer()) <= 52428800
+            )
+            sys.stdout.buffer.write(buf.getvalue())
+        else:
+            validate(sys.stdin.buffer.read(52428801), sys.argv[1])
     except (ImportError, RuntimeError, subprocess.TimeoutExpired):
         sys.exit(2)
     except Exception:

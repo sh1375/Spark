@@ -1,6 +1,6 @@
 """No network namespace creation, Docker socket, TLS material or network interface."""
 
-import ctypes
+import ctypes, hashlib, json
 import os
 from pathlib import Path
 import re
@@ -48,12 +48,12 @@ def isolated(cmd, data, timeout):
                     pass
 
 
-def antivirus(data, timeout):
+def antivirus(data, timeout, *, checked_envelope=False):
     return isolated(
         [
             ENGINE,
             "--database=/var/lib/clamav",
-            "--alert-encrypted=yes",
+            "--alert-encrypted=no" if checked_envelope else "--alert-encrypted=yes",
             "--alert-exceeds-max=yes",
             "--max-filesize=50M",
             "--max-scansize=150M",
@@ -68,17 +68,30 @@ def antivirus(data, timeout):
     )
 
 
-def scan(data, ext, versions):
+def scan(data, ext, versions, password=b""):
     fresh(versions)
     if not re.fullmatch(r"[a-z0-9]{2,5}|tar\.gz", ext) or not 0 < len(data) <= MAX:
         return 422
     end = time.monotonic() + 24
-    code, _ = isolated(
-        [ROOT / "venv/bin/python", "-I", ROOT / "inspect_file.py", ext], data, 15
-    )
+    args = [ROOT / "venv/bin/python", "-I", ROOT / "inspect_file.py", ext]
+    payload = data
+    if password:
+        args.append("locked")
+        payload = bytes([len(password)]) + password + data
+    code, clear = isolated(args, payload, 15)
     if code:
         return 422 if code == 42 else 503
-    code, output = antivirus(data, max(0.01, end - time.monotonic()))
+    if password:
+        if not clear.startswith(b"PK\x03\x04") or len(clear) > MAX:
+            return 503
+        code, output = antivirus(clear, max(0.01, end - time.monotonic()))
+        if code == 1:
+            return 422
+        if code != 0 or not output.strip().endswith(b": OK"):
+            return 503
+    code, output = antivirus(
+        data, max(0.01, end - time.monotonic()), checked_envelope=bool(password)
+    )
     if code == 1:
         return 422
     return 200 if code == 0 and output.strip().endswith(b": OK") else 503
@@ -152,13 +165,34 @@ def serve():
                     length, ext = struct.unpack("!I8s", f.read(12))
                     if not 0 < length <= MAX:
                         continue
+                    password = f.read(f.read(1)[0])
                     data = f.read(length)
                     if len(data) != length:
                         continue
-                    result = scan(data, ext.rstrip(b"\0").decode("ascii"), versions)
+                    result = scan(
+                        data, ext.rstrip(b"\0").decode("ascii"), versions, password
+                    )
+                    if result == 200:
+                        fresh(versions)
+                        proof = json.dumps(
+                            dict(
+                                status="clean",
+                                engine="ClamAV 1.4.7",
+                                daily=versions["daily.cvd"],
+                                main=versions["main.cvd"],
+                                bytecode=versions["bytecode.cvd"],
+                                timestamp=versions["timestamp"],
+                                sha256=hashlib.sha256(data).hexdigest(),
+                                encrypted=bool(password),
+                            )
+                        ).encode()
+                        conn.sendall(b"200" + proof)
+                        continue
                     conn.sendall(str(result).encode())
         except Exception:
             time.sleep(0.3)
+        finally:
+            data = password = None
 
 
 if __name__ == "__main__":

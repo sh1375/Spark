@@ -365,6 +365,7 @@ export function ChannelInputBar({
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !currentUserId) return;
+    const pending=toast.loading('در انتظار بررسی امنیتی پیوست…');
     setSending(true);
     try {
       const failure = await persistAttachment(
@@ -387,7 +388,7 @@ export function ChannelInputBar({
       await notifyMembers(`${label}: ${file.name}`);
       resetText(); onCancelReply(); onSent();
     } catch { toast.error('خطا در ارسال فایل'); }
-    finally { setSending(false); e.target.value = ''; }
+    finally { toast.dismiss(pending); setSending(false); e.target.value = ''; }
   };
 
   const formatTime = (s: number) => `${Math.floor(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}`;

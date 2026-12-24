@@ -11,7 +11,7 @@ from database import FILES
 
 ASSETS = ("image.tar", *FILES, "enabled")
 FORMATS = set(
-    "pdf doc docx xls xlsx csv ppt pptx rtf txt odt ods odp zip rar 7z tar gz tar.gz bz2 xz".split()
+    "png jpg jpeg webp gif pdf doc docx xls xlsx csv ppt pptx rtf txt odt ods odp zip rar 7z tar gz tar.gz bz2 xz".split()
 )
 
 
@@ -45,7 +45,7 @@ def validate(folder, key, floor=0):
     )
     m = json.loads((folder / "manifest.json").read_text())
     if (
-        m["schema"] != "spark-scanner-v2"
+        m["schema"] != "spark-scanner-v3"
         or type(m["version"]) is not int
         or not floor < m["version"] < 10**16
     ):
@@ -100,7 +100,7 @@ def build(version, image, db, policy, key, out):
     if not set((out / "enabled").read_text().split()) <= FORMATS:
         raise ValueError("Unsupported extension")
     manifest = dict(
-        schema="spark-scanner-v2",
+        schema="spark-scanner-v3",
         version=int(version),
         image=image_id,
         sha256={n: digest(out / n) for n in ASSETS},

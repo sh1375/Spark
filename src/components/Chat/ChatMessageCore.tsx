@@ -1,4 +1,4 @@
-import { downloadOnly } from '../../lib/chatAttachments';
+import { downloadOnly, saveAttachment } from '../../lib/chatAttachments';
 import { extension } from '../../../supabase/functions/_shared/chatPolicy';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import moment from 'moment-jalaali';
@@ -254,17 +254,17 @@ export function ChatMessage({
                   )
                 )}
 
-                {fileUrl && !voiceUrl && (
-                  !downloadOnly(message.file_url) && message.file_type === 'image' ? (
-                    <a href={fileUrl} target="_blank" rel="noreferrer" className="block mt-1">
+                {message.file_url && !voiceUrl && (
+                  fileUrl && !downloadOnly(message.file_url) && message.file_type === 'image' ? (
+                    <button type="button" onClick={()=>void saveAttachment(message.file_url!,message.file_name)} className="block mt-1">
                       <img src={fileUrl} alt={message.file_name || 'تصویر'} className="max-w-full rounded-lg max-h-48 object-cover" />
-                    </a>
+                    </button>
                   ) : (
-                    <a href={fileUrl} download aria-label="دانلود پیوست" className="flex items-center gap-2 mt-1 px-2.5 py-2 bg-black/5 dark:bg-white/10 rounded-lg text-xs hover:bg-black/10 transition-colors">
+                    <button type="button" onClick={()=>void saveAttachment(message.file_url!,message.file_name)} aria-label="دانلود پیوست" className="flex items-center gap-2 mt-1 px-2.5 py-2 bg-black/5 dark:bg-white/10 rounded-lg text-xs hover:bg-black/10 transition-colors">
                       <span>📎</span>
                       <span className="truncate max-w-[200px]">{message.file_name || 'فایل'}</span>
                       <small dir="ltr">{extension(message.file_name || '').toUpperCase()} {message.file_size != null && message.file_size.toLocaleString('fa-IR') + ' بایت'}</small>
-                    </a>
+                    </button>
                   )
                 )}
               </div>

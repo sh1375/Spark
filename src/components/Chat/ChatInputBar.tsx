@@ -317,7 +317,7 @@ export function ChatInputBar({
     const ext = mimeToExt(audioBlob.type);
     const failure = await persistAttachment(
       (route, payload) => supabase.functions.invoke(route, { body: payload }),
-      audioBlob, 'voice.'+ext, null,
+      audioBlob, 'voice.'+ext, {conversation:conversationId},
       path => supabase.from('chat_messages').insert({
         conversation_id: conversationId,
         sender_id: currentUserId,
@@ -544,6 +544,7 @@ export function ChatInputBar({
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const pending=toast.loading('در انتظار بررسی امنیتی پیوست…');
     setSending(true);
     try {
       const fileType = canonical(file.name, file.type).startsWith('image') ? 'image'
@@ -552,7 +553,7 @@ export function ChatInputBar({
         : 'document';
       const failure = await persistAttachment(
         (route, payload) => supabase.functions.invoke(route, { body: payload }),
-        file, file.name, null,
+        file, file.name, {conversation:conversationId},
         path => supabase.from('chat_messages').insert({
           conversation_id: conversationId,
           sender_id: currentUserId,
@@ -588,7 +589,7 @@ export function ChatInputBar({
       onSent();
     } catch (err: any) {
       toast.error('خطا در ارسال فایل');
-    } finally {
+    } finally { toast.dismiss(pending);
       setSending(false);
       e.target.value = '';
     }

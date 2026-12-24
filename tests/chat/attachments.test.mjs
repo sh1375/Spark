@@ -118,7 +118,7 @@ const source = readFileSync('supabase/functions/chat-attachment-upload/index.ts'
   '',
 );
 const { code } = await transform(source, { loader: 'ts' });
-function edge(authorized = true, verdict = 'unavailable') {
+function edge(authorized = true, verdict = 'clean', policyError = null) {
   let handler,
     writes = 0;
   const receipts = {
@@ -159,22 +159,44 @@ function edge(authorized = true, verdict = 'unavailable') {
     Uint8Array,
     crypto,
     documents,
-    scanDocument: async () => verdict,
+    setTimeout,
+    clearTimeout,
+    scanDocument: async () => (verdict === 'clean' ? { status: 'clean', sha256: 'a'.repeat(64) } : verdict),
     metadata,
     contentMatches,
     withCors,
     Deno: { serve: (fn) => (handler = fn), env: { get: () => '' } },
-    createClient: () => ({ from: () => receipts }),
+    createClient: () => ({
+      storage: userClient.storage,
+      rpc: async () => ({ data: { scope: 'direct', revision: 1 }, error: policyError }),
+      from: (name) =>
+        name === 'spark_attachment_jobs'
+          ? {
+              update() {
+                return this;
+              },
+              eq() {
+                return this;
+              },
+            }
+          : receipts,
+    }),
     requireFullAuthAccess: async () => ({ ok: authorized, userId: 'fixture', userClient }),
   });
   return {
     send: (body, size = body.length, ext = 'png', mime = 'image/png') =>
       handler(
-        new Request('https://edge.invalid/upload?ext=' + ext + '&size=' + size, {
-          method: 'POST',
-          headers: { 'content-type': mime },
-          body,
-        }),
+        new Request(
+          'https://edge.invalid/upload?conversation=11111111-1111-4111-8111-111111111111&request=22222222-2222-4222-8222-222222222222&ext=' +
+            ext +
+            '&size=' +
+            size,
+          {
+            method: 'POST',
+            headers: { 'content-type': mime },
+            body,
+          },
+        ),
       ),
     writes: () => writes,
   };
@@ -206,7 +228,7 @@ test('synthetic approved audio and text reach the validated handler only for thi
     ],
     ['txt', 'text/plain', Buffer.from('یادداشت')],
   ]) {
-    const send = edge().send;
+    const send = edge(true, ext === 'txt' ? 'unavailable' : 'clean').send;
     if (ext === 'txt') {
       assert.equal((await send(body, body.length, ext, mime)).status, 503);
       continue;
@@ -315,4 +337,129 @@ test('canonical types, compound suffix and exact private bucket allowlist', asyn
     .match(/[^'\s,]+/g);
   assert.deepEqual(mimes.sort(), [...new Set(approved)].sort());
   assert.ok(sql.includes("id='chat-attachments' and public=false"));
+});
+
+test('images also require scan readiness and current policy', async () => {
+  for (const [proof, denied, status] of [
+    ['reject', null, 415],
+    ['unavailable', null, 503],
+    ['clean', true, 403],
+  ]) {
+    const api = edge(true, proof, denied);
+    assert.equal((await api.send(png())).status, status);
+    assert.equal(api.writes(), 0);
+  }
+});
+
+test('authenticated download rechecks policy, visible source and actual bytes before release', async () => {
+  for (const mode of ['ok', 'tampered', 'revoked', 'hidden', 'unverified']) {
+    let handler,
+      checks = 0;
+    const body = JSON.stringify({ path: 'test/spark-synthetic.txt' });
+    const message = {
+      select() {
+        return this;
+      },
+      eq() {
+        return this;
+      },
+      maybeSingle() {
+        return { data: mode === 'hidden' ? null : { id: 'message' } };
+      },
+    };
+    const admin = {
+      rpc: async () => ({
+        data:
+          mode === 'unverified'
+            ? null
+            : {
+                scope: 'direct',
+                message: 'message',
+                digest: 'verified',
+                bytes: 5,
+                revision: mode === 'revoked' ? ++checks : 1,
+              },
+      }),
+      storage: {
+        from: () => ({
+          download: async () => ({ data: new Blob([mode === 'tampered' ? 'other' : 'hello']) }),
+        }),
+      },
+    };
+    vm.runInNewContext(code, {
+      URL,
+      Response,
+      Uint8Array,
+      withCors,
+      attachmentDigest: async (b) => (new TextDecoder().decode(b) === 'hello' ? 'verified' : 'changed'),
+      Deno: { serve: (fn) => (handler = fn), env: { get: () => '' } },
+      createClient: () => admin,
+      requireFullAuthAccess: async () => ({
+        ok: true,
+        userId: 'reader',
+        userClient: { from: () => message },
+      }),
+    });
+    const result = await handler(
+      new Request('https://edge.invalid/upload?download=1', {
+        method: 'POST',
+        headers: { 'content-length': String(body.length) },
+        body,
+      }),
+    );
+    assert.equal(result.status, mode === 'ok' ? 200 : mode === 'tampered' ? 415 : 403, mode);
+    if (mode === 'ok') {
+      assert.equal(await result.text(), 'hello');
+      assert.equal(result.headers.get('content-disposition'), 'attachment');
+      assert.equal(result.headers.get('x-content-type-options'), 'nosniff');
+      assert.match(result.headers.get('cache-control'), /no-store/);
+    }
+  }
+});
+
+test('scanner client rejects incomplete, stale and wrong-byte results and TLS failure', async () => {
+  const { code } = await transform(readFileSync('supabase/functions/_shared/localDocumentScan.ts', 'utf8'), {
+    loader: 'ts',
+    format: 'cjs',
+  });
+  const module = { exports: {} };
+  const bytes = new TextEncoder().encode('hello');
+  const proof = {
+    status: 'clean',
+    daily: 3,
+    main: 2,
+    bytecode: 1,
+    engine: 'ClamAV 1.4.7',
+    encrypted: false,
+    timestamp: Math.floor(Date.now() / 1000),
+    sha256: Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex'),
+  };
+  let reply = proof;
+  vm.runInNewContext(code, {
+    module,
+    crypto,
+    Uint8Array,
+    AbortSignal,
+    Deno: {
+      readTextFile: async () => JSON.stringify({ host: 'spark-scan-1', ca: 'test' }),
+      createHttpClient: () => ({ close() {} }),
+    },
+    fetch: async () => {
+      if (!reply) throw new Error('test');
+      return Response.json(reply);
+    },
+  });
+  const call = () => module.exports.scanDocument(bytes, 'txt', false);
+  assert.equal((await call()).status, 'clean');
+  for (const result of [
+    { ...proof, timestamp: proof.timestamp - 604800 },
+    { ...proof, encrypted: true },
+    { ...proof, sha256: 'b'.repeat(64) },
+    { ...proof, engine: 'unknown' },
+    { status: 'clean' },
+    null,
+  ]) {
+    reply = result;
+    assert.equal(await call(), 'unavailable');
+  }
 });

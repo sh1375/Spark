@@ -37,7 +37,7 @@ class Release(unittest.TestCase):
         for name in bundle.ASSETS:
             (self.source / name).write_text("txt" if name == "enabled" else "fixture")
         m = dict(
-            schema="spark-scanner-v2",
+            schema="spark-scanner-v3",
             version=version,
             image=self.image,
             sha256={n: bundle.digest(self.source / n) for n in bundle.ASSETS},

@@ -3,6 +3,7 @@
 from pathlib import Path
 import subprocess
 import time
+import sys
 
 DB = Path("/var/lib/clamav")
 FILES = ("main.cvd", "daily.cvd", "bytecode.cvd")
@@ -32,6 +33,12 @@ def verify(root=DB):
         if name == "daily.cvd":
             versions["timestamp"] = int(fields[8])
     fresh(versions)
+    if time.time() - versions["timestamp"] >= 3 * 86400:
+        print(
+            "WARNING: daily.cvd is at least three days old",
+            file=sys.stderr,
+            flush=True,
+        )
     return versions
 
 

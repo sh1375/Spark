@@ -34,6 +34,12 @@ def add_upload(match):
         return route
     return route.replace('^~ /functions/v1/ {','= /functions/v1/chat-attachment-upload {\n        client_max_body_size 50m;') + '\n\n' + route
 text = re.sub(r'(?ms)^    location \^~ /functions/v1/ \{.*?^    }', add_upload, text)
+def protect_upload(match):
+    route = match.group(0)
+    if 'X-Spark-Client-IP' in route:
+        return route
+    return route.replace('client_max_body_size 50m;', 'client_max_body_size 50m;\n        proxy_request_buffering off;\n        proxy_buffering off;\n        proxy_set_header X-Spark-Client-IP $remote_addr;')
+text = re.sub(r'(?ms)^    location = /functions/v1/chat-attachment-upload \{.*?^    }', protect_upload, text)
 if marker in text or os.environ['UPLOAD_ONLY']=='1':
     path.write_text(text, encoding='utf-8')
     raise SystemExit(0)
@@ -89,6 +95,9 @@ routes = r'''
 
     location = /functions/v1/chat-attachment-upload {
         client_max_body_size 50m;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_set_header X-Spark-Client-IP $remote_addr;
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

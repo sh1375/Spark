@@ -71,6 +71,23 @@ def fixtures():
 
 
 class Documents(unittest.TestCase):
+    def test_link_and_expansion_budget(self):
+        from inspect_file import Budget
+
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w") as archive:
+            link = tarfile.TarInfo("shortcut.txt")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "elsewhere.txt"
+            archive.addfile(link)
+        with self.assertRaises(ValueError):
+            validate(out.getvalue(), "tar")
+        budget = Budget()
+        budget.left = 7
+        budget.consume([b"1234"], 4)
+        with self.assertRaises(ValueError):
+            budget.consume([b"5678"], 4)
+
     def test_valid(self):
         for ext, data in fixtures():
             with self.subTest(ext=ext):

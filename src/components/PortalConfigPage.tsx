@@ -1,3 +1,4 @@
+import { AttachmentSecurity } from "./PortalConfig/AttachmentSecurity";
 import { useHistoryOverlay } from '../app/navigation/navigationGuards';
 import { portalAssetUrl } from '../lib/portalAssetUrl';
 import { LoadErrorBoundary } from './ui/LoadErrorBoundary';
@@ -340,6 +341,7 @@ export function PortalConfigPage({ currentUserId }: Props) {
               </div>
             )}
             <Suspense fallback={<div className="py-8 text-center text-xs text-slate-400">در حال آماده‌سازی تنظیمات امنیتی...</div>}>
+              {isAdmin && <AttachmentSecurity />}
               <PhoneAuthCard />
               <IdentityRepairCard />
               <SecuritySettingsConsole />

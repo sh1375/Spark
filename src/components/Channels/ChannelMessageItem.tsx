@@ -1,4 +1,4 @@
-import { downloadOnly } from '../../lib/chatAttachments';
+import { downloadOnly, saveAttachment } from '../../lib/chatAttachments';
 import { extension } from '../../../supabase/functions/_shared/chatPolicy';
 import type { ChatTag } from '../Chat/types';
 import React, { useState, useRef, useEffect, useMemo, useCallback, memo } from 'react';
@@ -481,11 +481,11 @@ function ChannelMessageItemInner({
                 )}
 
                 {/* File attachment */}
-                {fileUrl && !voiceUrl && isSafeUrl(fileUrl) && (
-                  !downloadOnly(msg.file_url) && isSafeImageType(msg.file_type) ? (
-                    <a href={fileUrl} target="_blank" rel="noopener noreferrer" className="block mt-1.5">
+                {msg.file_url && !voiceUrl && (
+                  fileUrl && !downloadOnly(msg.file_url) && isSafeImageType(msg.file_type) ? (
+                    <button type="button" onClick={()=>void saveAttachment(msg.file_url!,msg.file_name)} className="block mt-1.5">
                       <img src={fileUrl} alt={msg.file_name || 'تصویر'} className="max-w-full rounded-lg max-h-48 object-cover" />
-                    </a>
+                    </button>
                   ) : (
                     <div className="flex items-center gap-2 mt-1.5 px-2.5 py-2 bg-gray-100 dark:bg-gray-600 rounded-lg">
                       <FileText className="w-5 h-5 text-gray-400 flex-shrink-0" />
@@ -493,9 +493,9 @@ function ChannelMessageItemInner({
                         <p className="text-xs font-medium truncate text-gray-700 dark:text-gray-200">{msg.file_name}</p>
                         {msg.file_size && <p className="text-[10px] text-gray-400">{extension(msg.file_name || '').toUpperCase()} · {formatFileSize(msg.file_size)}</p>}
                       </div>
-                      <a href={fileUrl} download aria-label="دانلود پیوست" className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-500">
+                      <button type="button" onClick={()=>void saveAttachment(msg.file_url!,msg.file_name)} aria-label="دانلود پیوست" className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-500">
                         <Download className="w-4 h-4 text-gray-500" />
-                      </a>
+                      </button>
                     </div>
                   )
                 )}

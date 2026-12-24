@@ -1,6 +1,6 @@
 """Actual kernel seccomp and local IPC, without a Docker daemon."""
 
-import sys, tempfile, socket, threading, struct, unittest
+import json, hashlib, sys, tempfile, socket, threading, struct, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy/document-scanner"))
@@ -38,7 +38,18 @@ for kind in (socket.AF_INET,socket.AF_INET6,socket.AF_UNIX):
 
     def test_frames(self):
         for result, expected in [
-            (b"200", 200),
+            (b"200", 503),
+            (
+                b"200"
+                + json.dumps(
+                    {
+                        "sha256": hashlib.sha256(b"hello").hexdigest(),
+                        "status": "clean",
+                        "encrypted": False,
+                    }
+                ).encode(),
+                200,
+            ),
             (b"422", 422),
             (b"", 503),
             (b"20", 503),
@@ -50,7 +61,7 @@ for kind in (socket.AF_INET,socket.AF_INET6,socket.AF_UNIX):
                 peer.shutdown(socket.SHUT_WR)
                 self.assertEqual(server.exchange(gateway, b"hello", "txt"), expected)
                 self.assertEqual(
-                    peer.recv(17), struct.pack("!I8s", 5, b"txt") + b"hello"
+                    peer.recv(18), struct.pack("!I8s", 5, b"txt") + b"\0hello"
                 )
 
     def test_ipc(self):
@@ -66,9 +77,18 @@ for kind in (socket.AF_INET,socket.AF_INET6,socket.AF_UNIX):
             def connect():
                 with socket.socket(socket.AF_UNIX) as client:
                     client.connect(path)
-                    req = client.recv(17, socket.MSG_WAITALL)
-                    if req == struct.pack("!I8s", 5, b"txt") + b"hello":
-                        client.sendall(b"200")
+                    req = client.recv(18, socket.MSG_WAITALL)
+                    if req == struct.pack("!I8s", 5, b"txt") + b"\0hello":
+                        client.sendall(
+                            b"200"
+                            + json.dumps(
+                                {
+                                    "sha256": hashlib.sha256(b"hello").hexdigest(),
+                                    "status": "clean",
+                                    "encrypted": False,
+                                }
+                            ).encode()
+                        )
 
             t = threading.Thread(target=connect)
             t.start()

@@ -20,11 +20,10 @@ def route(r):
         return r.fulfill(
             content_type="text/javascript",
             body="""
-          export const supabase={storage:{from:()=>({
-            list:async()=>({data:[{name:'spark-test.zip'}]}),
-            createSignedUrl:async(path,ttl,opts)=>{if(ttl!==300||!opts.download)throw Error();
-              return {data:{signedUrl:'/download'}}}
-          })}}
+          export const supabase={functions:{invoke:async(path,{body})=>{
+              if(path!=='chat-attachment-upload?download=1'||body.path!=='test/spark-test.zip')throw Error();
+              return {data:await (await fetch('/download',{method:'POST'})).blob()}
+          }}}
         """,
         )
     if path == "/chat-attachment-upload":
@@ -60,12 +59,15 @@ with sync_playwright() as pw:
             "buffer": buf.getvalue(),
         }
     )
+    page.evaluate(
+        """()=>{new MutationObserver(()=>document.querySelector("dialog button")?.click()).observe(document.body,{childList:true})}"""
+    )
     assert page.evaluate("""async()=>{
       const {persistAttachment}=await import('/src/lib/chatUpload.ts');
-      const {getChatAttachmentUrl}=await import('/src/lib/chatAttachments.ts');
+      const {fetchAttachment}=await import('/src/lib/chatAttachments.ts');
       const file=document.querySelector('input').files[0];
       return persistAttachment(async(url,body)=>({data:await (await fetch('/'+url,{method:'POST',body})).json()}),
-        file,file.name,null,async path=>{document.querySelector('a').href=await getChatAttachmentUrl(path);return {error:null}})
+        file,file.name,null,async path=>{document.querySelector('a').href=URL.createObjectURL(await fetchAttachment(path));document.querySelector('a').download="test.zip";return {error:null}})
     }""") is None
     with page.expect_download(timeout=5000) as item:
         page.locator("a").click()

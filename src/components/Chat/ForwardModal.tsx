@@ -1,3 +1,5 @@
+import {fetchAttachment} from '../../lib/chatAttachments';
+import {persistAttachment} from '../../lib/chatUpload';
 import { useLiveData } from '../../shared/realtime/useLiveData';
 import { useState, useEffect } from 'react';
 import { X, Search, Send, Bookmark, Users, MessageSquare } from 'lucide-react';
@@ -33,7 +35,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function ForwardModal({ body, fileUrl, fileName, fileType, fileSize, currentUserId, allUsers, senderName, onClose }: Props) {
+export function ForwardModal({ body, fileUrl, fileName, fileType, currentUserId, allUsers, senderName, onClose }: Props) {
   const [tab, setTab] = useState<'chats' | 'all'>('chats');
 
   // Tab 1: existing conversations
@@ -127,20 +129,20 @@ export function ForwardModal({ body, fileUrl, fileName, fileType, fileSize, curr
   useLiveData(['channels','channel_members','profiles'], loadBroadcastTargets, tab === 'all', undefined, currentUserId);
   useEffect(() => { void loadChatTargets(); if (tab === 'all') void loadBroadcastTargets(); }, [allUsers, selfConversationId]);
 
+  async function sendCopy(destination:string,room:boolean){
+    const insert=(path:string|null,size:number|null)=>{
+      const fields={sender_id:currentUserId,body:body||null,message_type:'normal' as const,is_forwarded:true,forwarded_from_name:senderName,file_url:path,file_name:fileName||null,file_type:fileType||null,file_size:size};
+      return room?supabase.from('channel_messages').insert({...fields,channel_id:destination}):supabase.from('chat_messages').insert({...fields,conversation_id:destination});
+    };
+    if(!fileUrl)return (await insert(null,null)).error;
+    try{
+      const data=await fetchAttachment(fileUrl);
+      return await persistAttachment((route,payload)=>supabase.functions.invoke(route,{body:payload}), data,fileName||'',room?destination:{conversation:destination},path=>insert(path,data.size));
+    }catch{return 'خطا در دریافت پیوست';}
+  }
   const handleForwardToChat = async (target: ForwardTarget) => {
     setSendingChat(target.conversationId);
-    const { error } = await supabase.from('chat_messages').insert({
-      conversation_id: target.conversationId,
-      sender_id: currentUserId,
-      body: body || null,
-      message_type: 'normal',
-      is_forwarded: true,
-      forwarded_from_name: senderName,
-      file_url: fileUrl || null,
-      file_name: fileName || null,
-      file_size: fileSize ?? null,
-      file_type: fileType || null,
-    });
+    const error=await sendCopy(target.conversationId,false);
     setSendingChat(null);
     if (error) {
       toast.error('خطا در ارسال پیام');
@@ -154,18 +156,7 @@ export function ForwardModal({ body, fileUrl, fileName, fileType, fileSize, curr
     setSendingBroadcast(target.id);
     try {
       if (target.type === 'channel') {
-        const { error } = await supabase.from('channel_messages').insert({
-          channel_id: target.id,
-          sender_id: currentUserId,
-          body: body || null,
-          message_type: 'normal',
-          is_forwarded: true,
-          forwarded_from_name: senderName,
-          file_url: fileUrl || null,
-          file_name: fileName || null,
-          file_size: fileSize ?? null,
-          file_type: fileType || null,
-        });
+        const error=await sendCopy(target.id,true);
         if (error) throw error;
       } else {
         // Create/find conversation then send
@@ -174,24 +165,13 @@ export function ForwardModal({ body, fileUrl, fileName, fileType, fileSize, curr
           user_b: target.id,
         });
         if (convErr || !convId) throw convErr || new Error('خطا در ایجاد گفتگو');
-        const { error } = await supabase.from('chat_messages').insert({
-          conversation_id: convId,
-          sender_id: currentUserId,
-          body: body || null,
-          message_type: 'normal',
-          is_forwarded: true,
-          forwarded_from_name: senderName,
-          file_url: fileUrl || null,
-          file_name: fileName || null,
-          file_size: fileSize ?? null,
-          file_type: fileType || null,
-        });
+        const error=await sendCopy(convId,false);
         if (error) throw error;
       }
       toast.success(`پیام به "${target.name}" ارسال شد`);
       onClose();
     } catch (err: any) {
-      toast.error(err?.message || 'خطا در ارسال');
+      toast.error('خطا در ارسال یا مجوز پیوست');
     } finally {
       setSendingBroadcast(null);
     }
