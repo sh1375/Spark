@@ -17,7 +17,7 @@ export interface ScannerProvider {
     ext: string,
     locked: boolean,
     deadline?: number,
-  ): Promise<Proof | Rejection | 'reject' | 'unavailable'>;
+  ): Promise<Proof | Rejection | 'reject' | 'unavailable' | 'busy'>;
 }
 export async function attachmentDigest(bytes: Uint8Array) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -55,6 +55,7 @@ const local: ScannerProvider = {
         redirect: 'error',
         signal: AbortSignal.timeout(remaining),
       });
+      if (response.status === 429) return 'busy';
       if (response.status === 422) {
         // Older signed scanner releases return 422 without a body. Do not
         // manufacture a malware verdict or expose any unrecognized detail.
