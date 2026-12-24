@@ -250,6 +250,7 @@ Deno.serve(
         const verdict = await scanDocument(bytes, ext, locked, scanDeadline).finally(() => {
           if (locked) bytes.fill(0, 0, bytes[0] + 1);
         });
+        if (verdict === 'busy') return fail('BUSY', 429);
         if (verdict === 'reject') {
           outcome = 'rejected';
           return fail('CONTENT', 415);
