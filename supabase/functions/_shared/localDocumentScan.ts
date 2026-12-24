@@ -8,13 +8,16 @@ type Proof = {
   timestamp: number;
   encrypted: boolean;
 };
+const rejectionCodes = ['FORMAT', 'MALWARE', 'SCAN_LIMIT', 'ARCHIVE_CONTENT', 'ENCRYPTED_CONTENT', 'CONTENT'] as const;
+type RejectionCode = typeof rejectionCodes[number];
+type Rejection = { status: 'rejected'; code: RejectionCode };
 export interface ScannerProvider {
   inspect(
     bytes: Uint8Array,
     ext: string,
     locked: boolean,
     deadline?: number,
-  ): Promise<Proof | 'reject' | 'unavailable'>;
+  ): Promise<Proof | Rejection | 'reject' | 'unavailable'>;
 }
 export async function attachmentDigest(bytes: Uint8Array) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -52,7 +55,17 @@ const local: ScannerProvider = {
         redirect: 'error',
         signal: AbortSignal.timeout(remaining),
       });
-      if (response.status === 422) return 'reject';
+      if (response.status === 422) {
+        // Older signed scanner releases return 422 without a body. Do not
+        // manufacture a malware verdict or expose any unrecognized detail.
+        const length = Number(response.headers.get('Content-Length'));
+        if (!(length > 0 && length <= 1024)) return 'reject';
+        const payload = await response.json().catch(() => null);
+        const code = payload?.code;
+        return rejectionCodes.includes(code)
+          ? { status: 'rejected', code }
+          : 'reject';
+      }
       if (response.status !== 200 || Number(response.headers.get('Content-Length')) > 1024)
         return 'unavailable';
       const proof: Proof = await response.json();
