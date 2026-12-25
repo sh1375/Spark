@@ -1,13 +1,13 @@
-# Studio session layer loaded after runtime-fixes.sh.
-# Keep the official Dashboard Basic Auth credentials, but terminate the browser
-# challenge at Nginx once and use a short-lived secure session cookie afterwards.
+# Studio Basic Auth layer loaded after runtime-fixes.sh.
+# External Studio must authenticate every request at Nginx. Browsers may cache
+# Basic credentials for the origin; do not mint or accept a shared session cookie.
 
 STUDIO_SESSION_TOKEN_FILE="${CONFIG_DIR}/studio-session.token"
+STUDIO_SESSION_POLICY_FILE="${CONFIG_DIR}/studio-session.policy"
 STUDIO_HTPASSWD_FILE="/etc/nginx/.spark-studio.htpasswd"
-STUDIO_SESSION_MAX_AGE=28800
 
-ensure_studio_session_material() {
-  local dashboard_user dashboard_password token hash
+ensure_studio_basic_auth_material() {
+  local dashboard_user dashboard_password hash entry
   dashboard_user="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_USERNAME)"
   dashboard_password="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_PASSWORD)"
   dashboard_user="${dashboard_user:-supabase}"
@@ -17,87 +17,85 @@ ensure_studio_session_material() {
   }
 
   mkdir -p "$CONFIG_DIR"
-  token="$(cat "$STUDIO_SESSION_TOKEN_FILE" 2>/dev/null || true)"
-  # Keep the cookie/map key at 128 bits (32 hex chars). This is cryptographically
-  # sufficient for a random session token and fits Nginx's default map hash bucket
-  # on Ubuntu 24.04 without changing global map_hash_bucket_size.
-  if [[ ! "$token" =~ ^[A-Fa-f0-9]{32}$ ]]; then
-    token="$(openssl rand -hex 16)" || return 1
-    printf '%s\n' "$token" >"$STUDIO_SESSION_TOKEN_FILE"
+  # Prefer bcrypt when the installed htpasswd supports its stdin mode. Never
+  # put the dashboard password in a process argument or echo it to logs.
+  if command -v htpasswd >/dev/null 2>&1; then
+    entry="$(printf '%s\n' "$dashboard_password" | htpasswd -n -i -B "$dashboard_user" 2>/dev/null)" || entry=""
   fi
-  chmod 600 "$STUDIO_SESSION_TOKEN_FILE"
-
-  hash="$(printf '%s\n' "$dashboard_password" | openssl passwd -apr1 -stdin)" || return 1
-  printf '%s:%s\n' "$dashboard_user" "$hash" >"$STUDIO_HTPASSWD_FILE"
+  if [[ -z "${entry:-}" ]]; then
+    hash="$(printf '%s\n' "$dashboard_password" | openssl passwd -apr1 -stdin)" || return 1
+    entry="$dashboard_user:$hash"
+  fi
+  (umask 077; printf '%s\n' "$entry" >"$STUDIO_HTPASSWD_FILE") || return 1
   chown root:www-data "$STUDIO_HTPASSWD_FILE" 2>/dev/null || true
   chmod 640 "$STUDIO_HTPASSWD_FILE"
 }
 
 remove_studio_session_material() {
-  rm -f "$STUDIO_SESSION_TOKEN_FILE" "$STUDIO_HTPASSWD_FILE"
+  rm -f "$STUDIO_SESSION_TOKEN_FILE" "$STUDIO_SESSION_POLICY_FILE" "$STUDIO_HTPASSWD_FILE"
 }
 
-studio_session_configured() {
-  [[ -s "$STUDIO_SESSION_TOKEN_FILE" ]] || return 1
+studio_basic_auth_only_configured() {
   [[ -s "$STUDIO_HTPASSWD_FILE" ]] || return 1
-  grep -q 'spark_studio_session' /etc/nginx/sites-available/spark 2>/dev/null || return 1
+  grep -Fq 'auth_basic "Spark Studio";' /etc/nginx/sites-available/spark 2>/dev/null || return 1
+  if grep -Eq 'spark_studio_session|spark_studio_auth_realm' /etc/nginx/sites-available/spark 2>/dev/null; then
+    return 1
+  fi
 }
 
-# runtime-fixes.sh already generates the correct Studio catch-all and keeps all
-# Supabase API routes unchanged. Add browser-session auth only to that catch-all.
+# runtime-fixes.sh generates the Studio catch-all and keeps API routes unchanged.
+# Add only the Basic challenge to each exact Studio catch-all; never add a cookie.
 eval "$(declare -f write_nginx_production | sed '1s/write_nginx_production/write_nginx_production_session_base/')"
 write_nginx_production() {
   write_nginx_production_session_base || return 1
   studio_access_enabled || return 0
-  ensure_studio_session_material || return 1
+  ensure_studio_basic_auth_material || return 1
 
-  local dashboard_user dashboard_password token upstream_basic
+  local dashboard_user dashboard_password upstream_basic
   dashboard_user="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_USERNAME)"
   dashboard_password="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_PASSWORD)"
   dashboard_user="${dashboard_user:-supabase}"
-  token="$(cat "$STUDIO_SESSION_TOKEN_FILE")"
   upstream_basic="$(printf '%s:%s' "$dashboard_user" "$dashboard_password" | base64 -w0)"
 
-  STUDIO_TOKEN_ENV="$token" STUDIO_BASIC_ENV="$upstream_basic" STUDIO_MAX_AGE_ENV="$STUDIO_SESSION_MAX_AGE" python3 - <<'PY'
+  STUDIO_BASIC_ENV="$upstream_basic" python3 - <<'PY'
 from pathlib import Path
 import os
 
 p=Path('/etc/nginx/sites-available/spark')
 s=p.read_text(encoding='utf-8')
-token=os.environ['STUDIO_TOKEN_ENV']
 basic=os.environ['STUDIO_BASIC_ENV']
-max_age=os.environ['STUDIO_MAX_AGE_ENV']
-
-session_map=f'''map $cookie_spark_studio_session $spark_studio_auth_realm {{\n    default "Spark Studio";\n    "{token}" off;\n}}\n\n'''
-if 'map $cookie_spark_studio_session $spark_studio_auth_realm' not in s:
-    s=session_map+s
+if 'spark_studio_session' in s or 'spark_studio_auth_realm' in s:
+    raise SystemExit('Legacy Studio cookie boundary remains; refusing ambiguous configuration')
 
 old='''    location / {\n        proxy_pass http://127.0.0.1:8000;\n        proxy_http_version 1.1;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $spark_connection_upgrade;\n        proxy_set_header Host 127.0.0.1:8000;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header X-Forwarded-Port 443;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_read_timeout 3600s;\n    }\n}\n'''
-new=f'''    location / {{\n        auth_basic $spark_studio_auth_realm;\n        auth_basic_user_file /etc/nginx/.spark-studio.htpasswd;\n\n        # This location defines add_header for Set-Cookie, so Nginx 1.24 does\n        # not inherit server-level API security headers. Re-declare them with\n        # always so even the expected 401 Basic Auth challenge is hardened.\n        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;\n        add_header X-Content-Type-Options "nosniff" always;\n        add_header X-Frame-Options "DENY" always;\n        add_header Referrer-Policy "no-referrer" always;\n        add_header Set-Cookie "spark_studio_session={token}; Path=/; Max-Age={max_age}; Secure; HttpOnly; SameSite=Strict" always;\n\n        proxy_pass http://127.0.0.1:8000;\n        proxy_http_version 1.1;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $spark_connection_upgrade;\n        proxy_set_header Host 127.0.0.1:8000;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header X-Forwarded-Port 443;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header Authorization "Basic {basic}";\n        proxy_read_timeout 3600s;\n    }}\n}}\n'''
-pos=s.rfind(old)
-if pos < 0:
-    raise SystemExit('Studio catch-all block not found; refusing to modify other Nginx routes')
-s=s[:pos]+new+s[pos+len(old):]
+new=f'''    location / {{\n        auth_basic "Spark Studio";\n        auth_basic_user_file /etc/nginx/.spark-studio.htpasswd;\n\n        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;\n        add_header X-Content-Type-Options "nosniff" always;\n        add_header X-Frame-Options "DENY" always;\n        add_header Referrer-Policy "no-referrer" always;\n\n        proxy_pass http://127.0.0.1:8000;\n        proxy_http_version 1.1;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $spark_connection_upgrade;\n        proxy_set_header Host 127.0.0.1:8000;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header X-Forwarded-Port 443;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header Authorization "Basic {basic}";\n        proxy_read_timeout 3600s;\n    }}\n}}\n'''
+count=s.count(old)
+if count not in (1, 2):
+    raise SystemExit('Expected one or two Studio catch-all blocks; refusing to modify other Nginx routes')
+s=s.replace(old,new)
 p.write_text(s,encoding='utf-8')
 PY
-  chmod 600 /etc/nginx/sites-available/spark
+  local result=$?
+  [[ $result -eq 0 ]] || return "$result"
+  chmod 600 /etc/nginx/sites-available/spark || return 1
+  # The old cookie no longer appears in the generated config. Destroy stale
+  # token material, including any previous prefix-migration marker.
+  rm -f "$STUDIO_SESSION_TOKEN_FILE" "$STUDIO_SESSION_POLICY_FILE"
 }
 
-# Treat legacy enabled configurations as needing one repair pass so selecting
-# Enable after Manager Update installs the session boundary automatically.
+# Legacy cookie-bearing configurations need a repair pass.
 eval "$(declare -f studio_external_is_open | sed '1s/studio_external_is_open/studio_external_is_open_session_base/')"
 studio_external_is_open() {
-  studio_session_configured || return 1
+  studio_basic_auth_only_configured || return 1
   studio_external_is_open_session_base
 }
 
-# Disabling Studio invalidates every browser session by deleting the server-side
-# token and htpasswd material after the route has been closed.
+# Disabling Studio also removes local Basic auth material.
 eval "$(declare -f close_supabase_studio_access | sed '1s/close_supabase_studio_access/close_supabase_studio_access_session_base/')"
 close_supabase_studio_access() {
   close_supabase_studio_access_session_base || return 1
   remove_studio_session_material
-  ok "SessionThe previous ones Supabase Studio were invalidated."
+  ok "Previous Studio authentication material removed."
 }
 
 # -----------------------------------------------------------------------------

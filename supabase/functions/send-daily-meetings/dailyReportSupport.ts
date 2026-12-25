@@ -4,7 +4,7 @@ import { timingSafeCompare } from '../_shared/crypto.ts';
 
 // Daily report edge function — sends daily management meeting summaries
 export const corsHeaders = {
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
 

@@ -1,6 +1,7 @@
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckSquare, FileText, FolderKanban, Link2, Plus, Trash2, Upload, Bell, Clock3, GitBranch } from 'lucide-react';
+import { TASK_ATTACHMENT_ACCEPT, taskFileMetadata } from '../../lib/taskAttachmentValidation';
 import { supabase } from '../../lib/supabase';
 import toast from 'react-hot-toast';
 import { JalaliDateInput } from './JalaliDateInput';
@@ -91,6 +92,8 @@ export function ActionCapabilitiesPanel({ task, onTaskChanged }: { task: Capabil
   };
 
   const uploadFile = async (file: File) => {
+    const admission = taskFileMetadata(file);
+    if (!admission.ok) return toast.error(admission.message);
     setBusy(true);
     try {
       const { data: auth } = await supabase.auth.getUser();
@@ -98,9 +101,9 @@ export function ActionCapabilitiesPanel({ task, onTaskChanged }: { task: Capabil
       if (!uid) throw new Error('no-user');
       const safeName = file.name.replace(/[^a-zA-Z0-9._\-\u0600-\u06FF]/g, '_');
       const path = `${uid}/${task.id}/${crypto.randomUUID()}-${safeName}`;
-      const { error: upErr } = await supabase.storage.from('task-attachments').upload(path, file, { upsert: false });
+      const { error: upErr } = await supabase.storage.from('task-attachments').upload(path, file, { upsert: false, contentType: admission.mime });
       if (upErr) throw upErr;
-      const { error: rowErr } = await supabase.from('task_attachments').insert({ task_id: task.id, file_name: file.name, file_path: path, file_size: file.size, mime_type: file.type || null });
+      const { error: rowErr } = await supabase.from('task_attachments').insert({ task_id: task.id, file_name: file.name, file_path: path, file_size: file.size, mime_type: admission.mime });
       if (rowErr) {
         await supabase.storage.from('task-attachments').remove([path]);
         throw rowErr;
@@ -175,7 +178,7 @@ export function ActionCapabilitiesPanel({ task, onTaskChanged }: { task: Capabil
       </div>}
 
       {tab === 'files' && <div className="p-4 space-y-3">
-        <label className={`flex items-center justify-center gap-2 border-2 border-dashed rounded-xl py-5 text-sm cursor-pointer ${busy?'opacity-50 pointer-events-none':'text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-900/20'}`}><Upload className="w-4 h-4"/> {busy ? 'در حال بارگذاری...' : 'افزودن فایل'}<input type="file" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f) void uploadFile(f);e.currentTarget.value='';}}/></label>
+        <label className={`flex items-center justify-center gap-2 border-2 border-dashed rounded-xl py-5 text-sm cursor-pointer ${busy?'opacity-50 pointer-events-none':'text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-900/20'}`}><Upload className="w-4 h-4"/> {busy ? 'در حال بارگذاری...' : 'افزودن فایل'}<input type="file" accept={TASK_ATTACHMENT_ACCEPT} className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f) void uploadFile(f);e.currentTarget.value='';}}/></label>
         {attachments.length === 0 && <div className="text-sm text-gray-400 py-6 text-center">فایلی پیوست نشده است.</div>}
         {attachments.map(a => <div key={a.id} className="flex items-center gap-3 border rounded-xl p-3 dark:border-gray-700"><FileText className="w-4 h-4 text-violet-500"/><button onClick={()=>void openAttachment(a)} className="flex-1 text-right text-sm text-gray-700 dark:text-gray-200 hover:text-violet-600 truncate">{a.file_name}</button><span className="text-xs text-gray-400">{a.file_size ? `${Math.max(1,Math.round(a.file_size/1024))} KB` : ''}</span><button onClick={()=>void deleteAttachment(a)} className="text-gray-400 hover:text-red-500" aria-label="حذف فایل"><Trash2 className="w-4 h-4"/></button></div>)}
       </div>}

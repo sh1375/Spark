@@ -17,6 +17,9 @@ function json(body: unknown, status = 200) {
 
 Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
+  if (req.method !== "POST") return Response.json({ ok: false, error: "METHOD_NOT_ALLOWED" }, {
+    status: 405, headers: { ...corsHeaders, "Allow": "POST, OPTIONS", "Cache-Control": "no-store" },
+  });
 
   // ── FULL auth access gate ─────────────────────────────────────────────────────
   const authResult = await requireFullAuthAccess(req);
