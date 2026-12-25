@@ -12,8 +12,16 @@ Source at bc80d7d: password-login consumes `public.consume_password_login_rate_l
    ```sh
    bash tests/audit/auth_rate_fixture.sh DISPOSABLE_DB_CONTAINER PASSWORD_DEFINITION_SHA256 OTP_DEFINITION_SHA256
    ```
-   The script checks fixture isolation, function hashes, exact catalog shapes and private grants before calling either native RPC. It uses unique randomly derived synthetic hex hashes, tests independent account and IP restrictions at the actual limits, confirms retry-after is bounded, confirms unrelated keys still work and ages exactly the synthetic limiter rows to verify window recovery. It also checks that denied calls did not create unexpectedly counted rows. It explicitly rolls back. Internal PostgreSQL sequence advances are not transactional, another reason NEVER to execute the write-testing script against production. No SMS, network requests, credentials, actual account identifiers or authenticator changes are used.
+   The script checks fixture isolation, function hashes, exact catalog shapes and private grants before calling either native RPC. It uses unique randomly derived synthetic hex hashes, tests independent account and IP restrictions at the actual limits, confirms retry-after is bounded, confirms unrelated keys still work and ages exactly the synthetic limiter rows to verify window recovery. It checks synthetic limiter row counts; OTP denied calls must not create rows, while password limiter may record its two denied calls. It explicitly rolls back. Internal PostgreSQL sequence advances are not transactional, another reason NEVER to execute the write-testing script against production. No SMS, network requests, credentials, actual account identifiers or authenticator changes are used.
 
 Expected markers: eight AUTH_RATE_PASS notices and AUTH_RATE_FIXTURE_ROLLBACK_PASS, all with actual evidence. Missing marker, nonzero exit, or mismatched deployed definitions means BLOCKED.
 
 Scope limits: this checks native RPC behavior sequentially, not simultaneous attacks, direct GoTrue ingress bypass, actual trusted reverse-proxy source address derivation, account alias equivalence, recovery/registration/MFA routes, HTTP 429 mapping, or actual SMS dispatch. These still need separate synthetic end-to-end/negative evidence. Do not equate this evidence with full ASVS L1 or 6.3.1 compliance. No production changes are performed by the fixture runner.
+
+To run the entire schema-only extraction, isolated fixture construction, test and cleanup using the observed Mobinet DB image:
+
+```sh
+bash tests/audit/auth_rate_bootstrap.sh LIVE_DB_CONTAINER supabase/postgres:17.6.1.136 PASSWORD_DEFINITION_SHA256 OTP_DEFINITION_SHA256
+```
+
+Only actual DDL is staged; the source image ID must match the pinned local image. Source functions are restored with their real owners and ACL; tables use pg_dump schema-only, including owner/grants and sequences. If any reviewer-confirmed hash is inconsistent, execution stops. No source container secrets or mounts are copied. The fixture uses independently generated credentials. `AUTH_RATE_BOOTSTRAP_PASS` is additional to the eight case markers and rollback marker.

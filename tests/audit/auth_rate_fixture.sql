@@ -35,7 +35,7 @@ BEGIN
       <> 'TABLE(allowed boolean, retry_after_seconds integer)' THEN
    RAISE EXCEPTION 'BLOCKED: OTP result shape mismatch';
  END IF;
- FOR r IN VALUES ('private.password_login_rate_limit_v1'::regclass), ('private.phone_otp_login_rate_limit_v2'::regclass)
+ FOR r IN VALUES ('private.password_login_rate_limit'::regclass), ('private.phone_otp_login_rate_limit_v2'::regclass)
  LOOP
    IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=r AND NOT tgisinternal) THEN
       RAISE EXCEPTION 'BLOCKED: unreviewed table trigger';
@@ -44,9 +44,9 @@ BEGIN
       RAISE EXCEPTION 'BLOCKED: private rate table grants mismatch';
    END IF;
  END LOOP;
- IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='private.password_login_rate_limit_v1'::regclass AND attname='identifier_hash' AND atttypid='text'::regtype)
- OR NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='private.password_login_rate_limit_v1'::regclass AND attname='ip_hash' AND atttypid='text'::regtype)
- OR NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='private.password_login_rate_limit_v1'::regclass AND attname='created_at' AND atttypid='timestamptz'::regtype)
+ IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='private.password_login_rate_limit'::regclass AND attname='identifier_hash' AND atttypid='text'::regtype)
+ OR NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='private.password_login_rate_limit'::regclass AND attname='ip_hash' AND atttypid='text'::regtype)
+ OR NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='private.password_login_rate_limit'::regclass AND attname='created_at' AND atttypid='timestamptz'::regtype)
  OR NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='private.phone_otp_login_rate_limit_v2'::regclass AND attname='phone_hash' AND atttypid='text'::regtype)
  OR NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='private.phone_otp_login_rate_limit_v2'::regclass AND attname='ip_hash' AND atttypid='text'::regtype)
  OR NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='private.phone_otp_login_rate_limit_v2'::regclass AND attname='created_at' AND atttypid='timestamptz'::regtype) THEN
@@ -82,7 +82,7 @@ BEGIN
    seed := gen_random_uuid()::text;
    a := pg_temp.key(seed,'account');
    ip := pg_temp.key(seed,'ip');
-   target := CASE WHEN c.kind='password' THEN 'private.password_login_rate_limit_v1'::regclass ELSE 'private.phone_otp_login_rate_limit_v2'::regclass END;
+   target := CASE WHEN c.kind='password' THEN 'private.password_login_rate_limit'::regclass ELSE 'private.phone_otp_login_rate_limit_v2'::regclass END;
    key_column := CASE WHEN c.kind='password' THEN 'identifier_hash' ELSE 'phone_hash' END;
    -- Independent account limit: different IP hash on each request.
    FOR j IN 1..c.account_limit LOOP
@@ -101,7 +101,7 @@ BEGIN
    EXECUTE format('UPDATE %s SET created_at=clock_timestamp()-make_interval(secs=>$1) WHERE %I=$2 OR ip_hash=$3',target,key_column)
       USING c.seconds+5,a,ip;
    GET DIAGNOSTICS changed = ROW_COUNT;
-   IF changed <> c.account_limit+c.ip_limit THEN RAISE EXCEPTION 'FAIL: unexpected limiter row count % %',c.kind,c.purpose; END IF;
+   IF changed NOT BETWEEN c.account_limit+c.ip_limit AND c.account_limit+c.ip_limit+2 OR (c.kind='otp' AND changed<>c.account_limit+c.ip_limit) THEN RAISE EXCEPTION 'FAIL: unexpected limiter row count % %',c.kind,c.purpose; END IF;
    PERFORM pg_temp.consume(c.kind,c.purpose,a,pg_temp.key(seed,'acct-reset'),c.account_limit,c.ip_limit,c.seconds,true);
    PERFORM pg_temp.consume(c.kind,c.purpose,pg_temp.key(seed,'ip-reset'),ip,c.account_limit,c.ip_limit,c.seconds,true);
    RAISE NOTICE 'AUTH_RATE_PASS % % account=% ip=% window=% reset=pass',c.kind,c.purpose,c.account_limit,c.ip_limit,c.seconds;

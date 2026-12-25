@@ -16,5 +16,8 @@ while read -r type volume; do
 done < <(docker inspect -f '{{range .Mounts}}{{.Type}} {{.Name}}{{println}}{{end}}' "$c")
 # DB owner access is only to the fixture. The test verifies production-equivalent
 # RPC ACL separately. PostgreSQL sequences are nontransactional: disposable only.
-docker exec -i "$c" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 \
+admin=postgres
+if [[ "$(docker exec "$c" psql -X -U postgres -d postgres -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" != t ]]; then admin=supabase_admin; fi
+[[ "$(docker exec "$c" psql -X -U "$admin" -d postgres -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" == t ]] || exit 65
+docker exec -i "$c" psql -X -U "$admin" -d postgres -v ON_ERROR_STOP=1 \
  -v fixture_verified=true -v password_sha="$2" -v otp_sha="$3" < "$(dirname "$0")/auth_rate_fixture.sql"
