@@ -185,14 +185,20 @@ def main():
     # Keep only Studio root routes unavailable while the shared gateway changes.
     gateway_changed=False
     ht_created=False
+    stage="close-studio"
     try:
         atomic_write(NGINX,closed.encode())
         reload_nginx()
+        stage="update-runtime-username"
         atomic_write(ENV,new_env.encode())
         if store_content is not None: atomic_write(STORE,replace_name(store_content,old,new).encode())
         gateway_changed=True
+        stage="recreate-gateway"
         recreate_gateway()
+        stage="verify-gateway"
         check_gateway(new_basic,old_basic,wait=25)
+        print("GATEWAY_ROTATION_OK",flush=True)
+        stage="install-bcrypt-file"
         fd, tmp=tempfile.mkstemp(prefix=".spark-studio-new-", dir=HT.parent)
         try:
             with os.fdopen(fd,"wb") as handle:
@@ -205,13 +211,26 @@ def main():
             ht_created=True
         finally:
             os.unlink(tmp)
+        stage="reload-studio-nginx"
         atomic_write(NGINX,new_config.encode())
         reload_nginx()
-        need(accepted(status("nginx",new_basic,host)) and denied(status("nginx",old_basic,host)) and denied(status("nginx",host=host)),
-             "new Studio TLS credential boundary not confirmed")
+        stage="verify-studio-nginx"
+        verified=False
+        for _ in range(10):
+            try:
+                codes=(status("nginx",new_basic,host),status("nginx",old_basic,host),status("nginx",host=host))
+                print("STUDIO_TLS_STATUS",*codes,flush=True)
+                if accepted(codes[0]) and denied(codes[1]) and denied(codes[2]):
+                    verified=True
+                    break
+            except (OSError,http.client.HTTPException):
+                pass
+            time.sleep(1)
+        need(verified,"new Studio TLS credential boundary not confirmed")
         (backup/"new-username").write_text(new+"\n")
         print("STUDIO_ROTATION_OK",new,flush=True)
-    except BaseException:
+    except BaseException as exc:
+        print("STUDIO_FAILURE_STAGE",stage,type(exc).__name__,str(exc) if isinstance(exc,RuntimeError) else "",flush=True)
         try:
             atomic_write(NGINX,closed.encode())
             reload_nginx()
