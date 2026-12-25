@@ -85,7 +85,7 @@ function TasksMonitor({ profiles }: { profiles: Profile[] }) {
   }, [menuOpen]);
 
   const deleteTask = async (id: string) => {
-    await supabase.from('task_workflow').delete().eq('task_id', id);
+    // Delete the task through the canonical path; do not pre-delete workflow history.
     const { error } = await supabase.from('tasks').delete().eq('id', id);
     if (error) { toast.error('خطا در حذف'); return; }
     toast.success('اقدام حذف شد');
