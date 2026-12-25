@@ -9,6 +9,11 @@ export function SettingsForm(props: {
   setShowPass: (fn: (v: boolean) => boolean) => void;
 }) {
   const { form, set, showPass, setShowPass } = props;
+  const clearControl = (key: 'username' | 'password' | 'token') => {
+    const flag = `clear_${key}` as const;
+    if (!form[`${key}_configured`]) return null;
+    return <label className="flex items-center gap-2 text-xs text-gray-500 mt-1"><input type="checkbox" checked={!!form[flag]} onChange={e => { if (e.target.checked) set(key, ''); set(flag, e.target.checked); }} /> پاک کردن مقدار فعلی هنگام ذخیره</label>;
+  };
 
   return (
     <div className="space-y-5">
@@ -17,6 +22,7 @@ export function SettingsForm(props: {
         <Info className="w-4 h-4 text-teal-500 flex-shrink-0 mt-0.5" />
         <div className="text-xs text-teal-700 dark:text-teal-300 leading-relaxed space-y-1">
           <p className="font-medium">نکات امنیتی</p>
+          <p>مقادیر ذخیره‌شده نمایش داده نمی‌شوند. خالی بگذارید تا مقدار قبلی حفظ شود؛ برای حذف، گزینه پاک کردن را انتخاب کنید.</p>
           <p>برای امنیت بیشتر از فیلد <strong>توکن</strong> به جای نام کاربری استفاده کنید. در صورت وجود توکن، نام کاربری نادیده گرفته می‌شود.</p>
           <p>آدرس وب‌سرویس: <span className="font-mono">http://RahvabBulk.ir/WebService/sms.asmx</span></p>
         </div>
@@ -26,19 +32,22 @@ export function SettingsForm(props: {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">توکن (اولویت اول)</label>
-            <input className={inp} value={form.token} onChange={e => set('token', e.target.value)}
-              placeholder="برای امنیت بیشتر از توکن استفاده کنید" dir="ltr" />
+            <input className={inp} type="password" autoComplete="new-password" disabled={!!form.clear_token} value={form.token} onChange={e => set('token', e.target.value)}
+              placeholder={form.token_configured ? "توکن موجود است" : "توکن جدید"} dir="ltr" />
+            {clearControl('token')}
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">نام کاربری</label>
-            <input className={inp} value={form.username} onChange={e => set('username', e.target.value)}
-              placeholder="نام کاربری پنل رهیاب رایان" dir="ltr" />
+            <input className={inp} disabled={!!form.clear_username} value={form.username} onChange={e => set('username', e.target.value)}
+              placeholder={form.username_configured ? "نام کاربری موجود است" : "نام کاربری جدید"} dir="ltr" />
+            {clearControl('username')}
           </div>
           <div className="relative">
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">کلمه عبور</label>
             <input className={inp + ' pl-10'} type={showPass ? 'text' : 'password'}
-              value={form.password} onChange={e => set('password', e.target.value)} dir="ltr"
-              placeholder="حداقل ۵ کاراکتر" />
+              autoComplete="new-password" disabled={!!form.clear_password} value={form.password} onChange={e => set('password', e.target.value)} dir="ltr"
+              placeholder={form.password_configured ? "رمز موجود است" : "رمز جدید"} />
+            {clearControl('password')}
             <button type="button" onClick={() => setShowPass(v => !v)}
               className="absolute left-3 top-8 text-gray-400 hover:text-gray-600 transition-colors">
               {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}

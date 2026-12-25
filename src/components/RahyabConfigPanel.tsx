@@ -30,6 +30,7 @@ function SettingsTab() {
   const [form, setForm]     = useState<RahyabSettings>(BLANK_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving]  = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [testing, setTesting] = useState(false);
   const [showPass, setShowPass] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -38,8 +39,8 @@ function SettingsTab() {
 
   useEffect(() => {
     callRahyab('load_settings')
-      .then(d => { if (d.settings) setForm({ ...BLANK_SETTINGS, ...d.settings }); })
-      .catch(() => {})
+      .then(d => { if (!d.ok) throw new Error('SETTINGS_UNAVAILABLE'); if (d.settings) setForm({ ...BLANK_SETTINGS, ...d.settings, username: '', password: '', token: '' }); })
+      .catch(() => { setLoadFailed(true); toast.error('خواندن تنظیمات ممکن نشد'); })
       .finally(() => setLoading(false));
   }, []);
 
@@ -47,11 +48,16 @@ function SettingsTab() {
     setForm(f => ({ ...f, [k]: v }));
 
   const save = async () => {
-    if (!form.username && !form.token) { toast.error('نام کاربری یا توکن الزامی است'); return; }
+    if (loadFailed) return;
+    const hasUsername = !form.clear_username && Boolean(form.username || form.username_configured);
+    const hasToken = !form.clear_token && Boolean(form.token || form.token_configured);
+    if (form.is_active && !hasUsername && !hasToken) { toast.error('نام کاربری یا توکن الزامی است'); return; }
     if (!form.short_code) { toast.error('شماره اختصاصی الزامی است'); return; }
     setSaving(true);
     try {
-      await callRahyab('save_settings', { settings: form });
+      const result = await callRahyab('save_settings', { settings: form });
+      if (!result.ok || !result.settings) throw new Error('SETTINGS_SAVE_FAILED');
+      setForm({ ...BLANK_SETTINGS, ...result.settings, username: '', password: '', token: '', clear_username: false, clear_password: false, clear_token: false });
       toast.success('تنظیمات رهیاب رایان ذخیره شد');
     } catch (e: any) {
       toast.error('خطا در ذخیره: ' + e.message);
@@ -92,7 +98,7 @@ function SettingsTab() {
       )}
 
       <div className="flex gap-3">
-        <button onClick={save} disabled={saving}
+        <button onClick={save} disabled={saving || loadFailed}
           className="flex items-center gap-2 px-6 py-2.5 bg-teal-500 hover:bg-teal-600 disabled:opacity-60 text-white rounded-xl text-sm font-medium transition">
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
           {saving ? 'در حال ذخیره...' : 'ذخیره تنظیمات'}
