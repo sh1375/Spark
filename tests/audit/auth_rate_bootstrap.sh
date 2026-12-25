@@ -2,8 +2,8 @@
 # READ-ONLY live schema source; tests only in isolated disposable DB. No user rows,
 # actual credential requests, source mounts, external pulls or copied credentials.
 set -euo pipefail
-[[ $# == 4 ]] || { echo 'usage: auth_rate_bootstrap.sh SOURCE_DB_CONTAINER DB_IMAGE PASSWORD_SHA256 OTP_SHA256'; exit 64; }
-source_db="$1"; img="$2"; pass_sha="$3"; otp_sha="$4"
+[[ $# == 4 || $# == 5 ]] || { echo 'usage: auth_rate_bootstrap.sh SOURCE_DB_CONTAINER DB_IMAGE PASSWORD_SHA256 OTP_SHA256'; exit 64; }
+source_db="$1"; img="$2"; pass_sha="$3"; otp_sha="$4"; mode="${5:-independent}"; [[ "$mode" == independent || "$mode" == legacy ]] || exit 65
 [[ "$source_db" =~ ^[A-Za-z0-9_.-]+$ && "$pass_sha" =~ ^[0-9a-f]{64}$ && "$otp_sha" =~ ^[0-9a-f]{64}$ ]] || exit 65
 [[ "$img" == supabase/postgres:17.6.1.136 ]] || { echo 'BLOCKED: expected reviewed pinned image'; exit 65; }
 docker image inspect "$img" >/dev/null
@@ -61,5 +61,5 @@ for file in schema.sql rate-tables.sql functions.sql; do
  docker exec -i "$pg" psql -X -U "$admin" -d postgres -v ON_ERROR_STOP=1 < "$work/$file" >/dev/null
 done
 stage=runtime_test
-bash "$script_dir/auth_rate_fixture.sh" "$pg" "$pass_sha" "$otp_sha"
-echo AUTH_RATE_BOOTSTRAP_PASS
+bash "$script_dir/auth_rate_fixture.sh" "$pg" "$pass_sha" "$otp_sha" "$mode"
+if [[ "$mode" == legacy ]]; then echo AUTH_RATE_BOOTSTRAP_LEGACY_GAP_CONFIRMED; else echo AUTH_RATE_BOOTSTRAP_PASS; fi

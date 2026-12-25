@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run only against an explicitly marked disposable fixture DB.
 set -euo pipefail
-[[ $# == 3 ]] || { echo 'usage: auth_rate_fixture.sh DISPOSABLE_DB_CONTAINER PASSWORD_SHA256 OTP_SHA256' >&2; exit 64; }
-c="$1"
+[[ $# == 3 || $# == 4 ]] || { echo 'usage: auth_rate_fixture.sh DISPOSABLE_DB_CONTAINER PASSWORD_SHA256 OTP_SHA256' >&2; exit 64; }
+c="$1"; mode="${4:-independent}"; [[ "$mode" == independent || "$mode" == legacy ]] || exit 65
 [[ "$c" =~ ^spark-asvs-[a-zA-Z0-9_-]+-db$ && "$2" =~ ^[0-9a-f]{64}$ && "$3" =~ ^[0-9a-f]{64}$ ]] || exit 65
 [[ "$(docker inspect -f '{{index .Config.Labels "spark.asvs.fixture"}}' "$c")" == 1 ]] || { echo 'BLOCKED: fixture label absent'; exit 65; }
 [[ "$(docker inspect -f '{{.HostConfig.Privileged}} {{.HostConfig.NetworkMode}}' "$c")" == 'false '* ]] || exit 65
@@ -20,4 +20,4 @@ admin=postgres
 if [[ "$(docker exec "$c" psql -X -U postgres -d postgres -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" != t ]]; then admin=supabase_admin; fi
 [[ "$(docker exec "$c" psql -X -U "$admin" -d postgres -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" == t ]] || exit 65
 docker exec -i "$c" psql -X -U "$admin" -d postgres -v ON_ERROR_STOP=1 \
- -v fixture_verified=true -v password_sha="$2" -v otp_sha="$3" < "$(dirname "$0")/auth_rate_fixture.sql"
+ -v fixture_verified=true -v password_sha="$2" -v otp_sha="$3" -v mode="$mode" < "$(dirname "$0")/auth_rate_fixture.sql"

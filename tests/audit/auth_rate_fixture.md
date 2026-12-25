@@ -25,3 +25,5 @@ bash tests/audit/auth_rate_bootstrap.sh LIVE_DB_CONTAINER supabase/postgres:17.6
 ```
 
 Only actual DDL is staged; the source image ID must match the pinned local image. Source functions are restored with their real owners and ACL; tables use pg_dump schema-only, including owner/grants and sequences. If any reviewer-confirmed hash is inconsistent, execution stops. No source container secrets or mounts are copied. The fixture uses independently generated credentials. `AUTH_RATE_BOOTSTRAP_PASS` is additional to the eight case markers and rollback marker.
+
+Legacy diagnosis: append `legacy` as final argument to either runner. The three password cases verify pair/IP restrictions and window recovery while explicitly requiring and reporting the distributed identifier bypass (`PASSWORD_DISTRIBUTED_IDENTIFIER_FAIL`, `AUTH_RATE_LEGACY_GAP`). The five OTP cases still require independent caps. Legacy mode emits `AUTH_RATE_BOOTSTRAP_LEGACY_GAP_CONFIRMED`, never the post-fix bootstrap PASS marker.

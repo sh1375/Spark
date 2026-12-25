@@ -8,7 +8,8 @@ SET LOCAL statement_timeout = '30s';
 SET LOCAL lock_timeout = '2s';
 SET LOCAL idle_in_transaction_session_timeout = '30s';
 SELECT set_config('spark.asvs.password_definition', :'password_sha', true),
-       set_config('spark.asvs.otp_definition', :'otp_sha', true) IS NOT NULL AS fixture_expected_set
+       set_config('spark.asvs.otp_definition', :'otp_sha', true) IS NOT NULL AS fixture_expected_set,
+       set_config('spark.asvs.rate_mode', :'mode', true) IS NOT NULL AS fixture_mode_set
 \gset
 DO $preflight$
 DECLARE f regprocedure; expected text; r regclass;
@@ -70,7 +71,7 @@ BEGIN
  IF NOT expected AND (retry IS NULL OR retry<1 OR retry>seconds+1) THEN RAISE EXCEPTION 'FAIL: invalid retry-after % %',kind,purpose; END IF;
 END $$;
 DO $test$
-DECLARE c record; seed text; a text; ip text; other text; j int; target regclass; key_column text; changed bigint;
+DECLARE c record; seed text; a text; ip text; other text; j int; target regclass; key_column text; changed bigint; legacy bool; pair_account text; pair_ip text;
 BEGIN
  FOR c IN SELECT * FROM (VALUES
  ('password','username',10,50,900),('password','email',10,50,900),('password','phone',10,50,900),
@@ -84,11 +85,21 @@ BEGIN
    ip := pg_temp.key(seed,'ip');
    target := CASE WHEN c.kind='password' THEN 'private.password_login_rate_limit'::regclass ELSE 'private.phone_otp_login_rate_limit_v2'::regclass END;
    key_column := CASE WHEN c.kind='password' THEN 'identifier_hash' ELSE 'phone_hash' END;
+   legacy := c.kind='password' AND current_setting('spark.asvs.rate_mode')='legacy';
+   IF c.kind='password' THEN
+     pair_account := pg_temp.key(seed,'pair-account'); pair_ip := pg_temp.key(seed,'pair-ip');
+     FOR j IN 1..c.account_limit LOOP
+       PERFORM pg_temp.consume(c.kind,c.purpose,pair_account,pair_ip,c.account_limit,c.ip_limit,c.seconds,true);
+     END LOOP;
+     PERFORM pg_temp.consume(c.kind,c.purpose,pair_account,pair_ip,c.account_limit,c.ip_limit,c.seconds,false);
+     RAISE NOTICE 'PASSWORD_PAIR_PASS %',c.purpose;
+   END IF;
    -- Independent account limit: different IP hash on each request.
    FOR j IN 1..c.account_limit LOOP
      PERFORM pg_temp.consume(c.kind,c.purpose,a,pg_temp.key(seed,'acct-ip-'||j),c.account_limit,c.ip_limit,c.seconds,true);
    END LOOP;
-   PERFORM pg_temp.consume(c.kind,c.purpose,a,pg_temp.key(seed,'acct-ip-denied'),c.account_limit,c.ip_limit,c.seconds,false);
+   PERFORM pg_temp.consume(c.kind,c.purpose,a,pg_temp.key(seed,'acct-ip-denied'),c.account_limit,c.ip_limit,c.seconds,legacy);
+   IF legacy THEN RAISE NOTICE 'PASSWORD_DISTRIBUTED_IDENTIFIER_FAIL % (legacy accepted excess)',c.purpose; END IF;
    -- Independent IP limit: different account hash on each request.
    FOR j IN 1..c.ip_limit LOOP
      PERFORM pg_temp.consume(c.kind,c.purpose,pg_temp.key(seed,'ip-acct-'||j),ip,c.account_limit,c.ip_limit,c.seconds,true);
@@ -101,10 +112,14 @@ BEGIN
    EXECUTE format('UPDATE %s SET created_at=clock_timestamp()-make_interval(secs=>$1) WHERE %I=$2 OR ip_hash=$3',target,key_column)
       USING c.seconds+5,a,ip;
    GET DIAGNOSTICS changed = ROW_COUNT;
-   IF changed NOT BETWEEN c.account_limit+c.ip_limit AND c.account_limit+c.ip_limit+2 OR (c.kind='otp' AND changed<>c.account_limit+c.ip_limit) THEN RAISE EXCEPTION 'FAIL: unexpected limiter row count % %',c.kind,c.purpose; END IF;
+   IF changed <> c.account_limit+c.ip_limit+ (CASE WHEN legacy THEN 1 ELSE 0 END) THEN RAISE EXCEPTION 'FAIL: unexpected limiter row count % %',c.kind,c.purpose; END IF;
    PERFORM pg_temp.consume(c.kind,c.purpose,a,pg_temp.key(seed,'acct-reset'),c.account_limit,c.ip_limit,c.seconds,true);
    PERFORM pg_temp.consume(c.kind,c.purpose,pg_temp.key(seed,'ip-reset'),ip,c.account_limit,c.ip_limit,c.seconds,true);
-   RAISE NOTICE 'AUTH_RATE_PASS % % account=% ip=% window=% reset=pass',c.kind,c.purpose,c.account_limit,c.ip_limit,c.seconds;
+   IF legacy THEN
+     RAISE NOTICE 'AUTH_RATE_LEGACY_GAP % % pair/IP/reset=pass distributed_identifier=FAIL',c.kind,c.purpose;
+   ELSE
+     RAISE NOTICE 'AUTH_RATE_PASS % % account=% ip=% window=% reset=pass',c.kind,c.purpose,c.account_limit,c.ip_limit,c.seconds;
+   END IF;
  END LOOP;
 END $test$;
 ROLLBACK;
