@@ -28,9 +28,9 @@ def signup(tag):
     status,result=auth("/token?grant_type=password",data=data);assert status==200,("login",status)
     assert generation(result["access_token"])==0,"initial generation unexpected"
     return result
-def seed(session,expired=False):
+def seed(session,expired=False,enrollment=False):
     c=claims(session["access_token"]);raw=os.urandom(32)
-    status,d=rest("/rpc/spark_test_seed_sms_exchange_fixture",SERVICE,{"p_user_id":c["sub"],"p_session_id":c["session_id"],"p_proof_hash":hashlib.sha256(raw).hexdigest(),"p_expired":expired})
+    status,d=rest("/rpc/spark_test_seed_sms_exchange_fixture",SERVICE,{"p_user_id":c["sub"],"p_session_id":c["session_id"],"p_proof_hash":hashlib.sha256(raw).hexdigest(),"p_expired":expired,"p_enrollment":enrollment})
     assert status==200 and d.get("ok"),("synthetic challenge/proof seed failed",status)
     return raw.hex()
 def exchange(session,proof):return auth("/spark/sms-mfa-exchange",session["access_token"],{"proof":proof})
@@ -80,3 +80,14 @@ positive_new(c,success[0]);old_denied(c)
 assert canonical(renewed["access_token"])==(200,ALLOW_LEVEL),"unrelated session affected"
 print("SMS_MFA_NATIVE_CONCURRENT_PROOF_PASS")
 print("SMS_MFA_NATIVE_EXCHANGE_GRANT_PREDICATE_PASS" if GRANT_ONLY else "SMS_MFA_NATIVE_EXCHANGE_CANDIDATE_PASS")
+
+# Test actual unchanged enrollment OTP path: new pending factor becomes active,
+# but old pre-enrollment generation stays restricted until native exchange.
+enrolled_old=signup("enrollment")
+enrolled_proof=seed(enrolled_old,enrollment=True)
+assert canonical(enrolled_old["access_token"])==(200,DENY_LEVEL),"enrollment OTP alone upgraded old access"
+status,enrolled_new=exchange(enrolled_old,enrolled_proof)
+assert status==200,("enrollment exchange",status)
+positive_new(enrolled_old,enrolled_new);old_denied(enrolled_old)
+deny(exchange(enrolled_new,enrolled_proof)[0],"enrollment proof replay")
+print("SMS_MFA_NATIVE_ENROLLMENT_EXCHANGE_PASS")
