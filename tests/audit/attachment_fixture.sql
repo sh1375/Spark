@@ -27,9 +27,9 @@ INSERT INTO public.session_security_state(session_id,user_id,auth_epoch,idle_exp
  ON CONFLICT(session_id) DO UPDATE SET auth_epoch=excluded.auth_epoch,idle_expiry_at=excluded.idle_expiry_at,absolute_expiry_at=excluded.absolute_expiry_at,revoked_at=NULL;
 INSERT INTO public.meetings(id,subject,location,representative,phone,user_id,request_date,notify_users)
  SELECT meeting_id,'Synthetic attachment minute','Synthetic room','','',owner_id,'2026-12-25',ARRAY[owner_id] FROM fixture_ids;
-INSERT INTO public.minutes(id,meeting_id,meeting_title_snapshot,meeting_date_snapshot,created_by_user_id,secretary_user_id,status,created_at,updated_at,revision_number,admin_finalization)
- SELECT minute_id,meeting_id,'Synthetic attachment minute','1405/10/04',owner_id,owner_id,'draft',now(),now(),1,'{}'::jsonb FROM fixture_ids;
+INSERT INTO public.minutes(id,meeting_id,meeting_title_snapshot,meeting_date_snapshot,secretary_name_snapshot,chair_name_snapshot,created_by_user_id,secretary_user_id,status,created_at,updated_at,revision_number,admin_finalization)
+ SELECT minute_id,meeting_id,'Synthetic attachment minute','1405/10/04','Fixture secretary','Fixture chair',owner_id,owner_id,'draft',now(),now(),1,'{}'::jsonb FROM fixture_ids;
 -- Real catalog requires creator/owner fields. tags default should be supplied by actual DDL.
-INSERT INTO public.tasks(id,title,status,priority,archived,created_by,creator_user_id,assigned_user_id,created_at,progress_percent)
- SELECT task_id,'Synthetic attachment task','pending','medium',false,owner_id,owner_id,owner_id,now(),0 FROM fixture_ids;
+INSERT INTO public.tasks(id,title,description,assignee,user_id,status,priority,archived,created_at,progress_percent)
+ SELECT task_id,'Synthetic attachment task','Synthetic private task','Fixture owner',owner_id,'pending','medium',false,now(),0 FROM fixture_ids;
 COMMIT;

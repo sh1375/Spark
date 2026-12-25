@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Disposable, actual Supabase runtime. No production service/volume/credential reuse.
 set -euo pipefail
-[[ $# == 11 ]] || { echo "Usage: $0 DB_IMAGE AUTH_IMAGE REST_IMAGE STORAGE_IMAGE EDGE_IMAGE KONG_IMAGE PYTHON_IMAGE SCHEMA_DIR FUNCTIONS_DIR DENO_CACHE_DIR SEED_SQL"; exit 64; }
-dbimg="$1"; authimg="$2"; restimg="$3"; storageimg="$4"; edgeimg="$5"; kongimg="$6"; pyimg="$7"
-schema="$(realpath -e "$8")"; source="$(realpath -e "$9")"; cache="$(realpath -e "${10}")"; seed="$(realpath -e "${11}")"
-for img in "$dbimg" "$authimg" "$restimg" "$storageimg" "$edgeimg" "$kongimg" "$pyimg"; do docker image inspect "$img" >/dev/null; done
+[[ $# == 10 ]] || { echo "Usage: $0 DB_IMAGE AUTH_IMAGE REST_IMAGE STORAGE_IMAGE EDGE_IMAGE PYTHON_IMAGE SCHEMA_DIR FUNCTIONS_DIR DENO_CACHE_DIR SEED_SQL"; exit 64; }
+dbimg="$1"; authimg="$2"; restimg="$3"; storageimg="$4"; edgeimg="$5"; pyimg="$6"
+schema="$(realpath -e "$7")"; source="$(realpath -e "$8")"; cache="$(realpath -e "$9")"; seed="$(realpath -e "${10}")"
+for img in "$dbimg" "$authimg" "$restimg" "$storageimg" "$edgeimg" "$pyimg"; do docker image inspect "$img" >/dev/null; done
 [[ -d "$schema" && -d "$source/main" && -d "$source/minutes-attachment-upload" && -d "$cache" && -f "$seed" && -f "$schema/app-schema.dump" && -f "$schema/native-policies.sql" && -f "$schema/extensions.sql" && "$(stat -c %a "$schema")" == 700 ]] || exit 65
 # No accidental use of production cache/edge writable bind mounts. Copy reviewed source/cache to disposable staging.
 umask 077
@@ -94,27 +94,11 @@ docker exec "$pg" pg_restore -U postgres -d postgres --schema-only --exit-on-err
 docker exec -i "$pg" psql -U postgres -d postgres -X -v ON_ERROR_STOP=1 <"$schema/native-policies.sql" >/dev/null
 docker exec "$pg" psql -U postgres -d postgres -X -v ON_ERROR_STOP=1 -c "ALTER ROLE authenticator SET pgrst.db_pre_request='public.spark_assert_live_session_v1'; NOTIFY pgrst,'reload config'; NOTIFY pgrst,'reload schema';" >/dev/null
 # Populate fresh disposable DENO cache volume from a reviewed offline source (never attach live volume).
-run --rm --entrypoint python3 -v "$cache:/seed:ro" -v "$net-deno:/dest" "$pyimg" -B -c 'import shutil;shutil.copytree("/seed","/dest",dirs_exist_ok=True)'
-cat > "$work/kong.yml" <<'YAML'
-_format_version: "2.1"
-services:
-- name: auth
-  url: http://auth:9999/
-  routes: [{name: auth, paths: ["/auth/v1/"], strip_path: true}]
-- name: rest
-  url: http://rest:3000/
-  routes: [{name: rest, paths: ["/rest/v1/"], strip_path: true}]
-- name: storage
-  url: http://storage:5000/
-  routes: [{name: storage, paths: ["/storage/v1/"], strip_path: true}]
-- name: edge
-  url: http://edge:9000/
-  routes: [{name: edge, paths: ["/functions/v1/"], strip_path: true}]
-YAML
-run -d --name "$gateway" --network-alias gateway --memory 512m \
- -e KONG_DATABASE=off -e KONG_DECLARATIVE_CONFIG=/fixture/kong.yml -e KONG_PROXY_LISTEN=0.0.0.0:8000 \
- -e KONG_ADMIN_LISTEN=off -e KONG_PROXY_ACCESS_LOG=/dev/null -e KONG_NGINX_PROXY_CLIENT_MAX_BODY_SIZE=50m \
- -v "$work/kong.yml:/fixture/kong.yml:ro" "$kongimg" >/dev/null
+run --rm --user 0:0 --entrypoint python3 -v "$cache:/seed:ro" -v "$net-deno:/dest" "$pyimg" -B -c 'import shutil;shutil.copytree("/seed","/dest",dirs_exist_ok=True)'
+# Python gateway forwards real HTTP; no authorization, byte or policy emulation.
+cp -- "$(dirname "$0")/attachment_fixture_gateway.py" "$work/gateway.py"
+run -d --name "$gateway" --network-alias gateway --memory 256m --user 0:0 --cap-drop ALL --security-opt no-new-privileges --read-only \
+ -v "$work/gateway.py:/fixture_gateway.py:ro" --entrypoint python3 "$pyimg" -B /fixture_gateway.py >/dev/null
 run -d --name "$edge" --network-alias edge --memory 1g \
  -e SUPABASE_URL=http://gateway:8000 -e "SUPABASE_ANON_KEY=$anon" -e "SUPABASE_SERVICE_ROLE_KEY=$service" \
  -e "JWT_SECRET=$jwt" -e VERIFY_JWT=true -e SPARK_ALLOWED_ORIGINS=http://gateway:8000 -e DENO_DIR=/root/.cache/deno \
