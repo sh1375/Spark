@@ -54,10 +54,10 @@ export function normalizeMinutesLayoutConfig(map: Map<string, string>): MinutesL
 
 export function resolveMinutesLogoUrl(map: Map<string, string>): string {
   const minutesLogo = trimMax(map.get('minutes.minutes_logo_url'), 500);
-  if (minutesLogo) return portalAssetUrl(minutesLogo);
+  const safeMinutesLogo = portalAssetUrl(minutesLogo);
+  if (safeMinutesLogo) return safeMinutesLogo;
   const portalLogo = trimMax(map.get('appearance.logo_url'), 500);
-  if (portalLogo) return portalAssetUrl(portalLogo);
-  return FALLBACK_LOGO;
+  return portalAssetUrl(portalLogo) ?? FALLBACK_LOGO;
 }
 
 export function validateMinutesConfigValue(key: string, value: string): boolean {

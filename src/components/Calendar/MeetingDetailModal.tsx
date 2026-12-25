@@ -6,6 +6,7 @@ import { useState, useEffect, useRef } from 'react';
 import { X, Clock, MapPin, Users, User, Phone, Bell, RefreshCw, UserPlus, Share2, ExternalLink, Trash2, CreditCard as Edit2, Video, Copy, FileText, Image, CalendarDays, CircleCheck as CheckCircle2, Circle as XCircle, Circle as HelpCircle, UserCheck, ClipboardList, Loader as Loader2, CircleAlert as AlertCircle } from 'lucide-react';
 import { MeetingData, CalendarEntry } from './types';
 import { supabase } from '../../lib/supabase';
+import { safeDailyJoinUrl } from '../../lib/safeNavigationUrl';
 import { isMeetingEligibleForMinutes } from '../../lib/isMeetingEligibleForMinutes';
 import toast from 'react-hot-toast';
 import { toPng } from 'html-to-image';
@@ -717,7 +718,11 @@ const getJalaliDate = (): string => {
                       try {
                         const { data, error } = await supabase.functions.invoke('start-external-call', { body: { capability: 'conference', meetingId: m.id } });
                         if (error) throw error;
-                        if (data?.available) window.location.assign(data.joinUrl);
+                        if (data?.available) {
+                          const joinUrl = safeDailyJoinUrl(data.joinUrl);
+                          if (!joinUrl) throw new Error('Invalid conference URL');
+                          window.location.assign(joinUrl);
+                        }
                         else toast.error(data?.state === 'waiting' ? 'میزبان هنوز ویدیوکنفرانس را شروع نکرده است.' : 'سرویس ویدیوکنفرانس هنوز فعال نشده است.');
                       } catch { toast.error('ورود به ویدیوکنفرانس انجام نشد. دوباره تلاش کنید.'); }
                       finally { setJoiningConference(false); }

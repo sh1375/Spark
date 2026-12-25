@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import { supabase } from '../../../lib/supabase';
+import { safeDailyJoinUrl } from '../../../lib/safeNavigationUrl';
 import type { AppNotification } from '../types/appNotification';
 
 type Invitation = { id: string; capability: 'audio' | 'video' | 'conference'; caller_name: string; expires_at: string };
@@ -58,9 +59,9 @@ export function IncomingCallPrompt({ userId, notifications }: { userId: string; 
         throw error;
       }
       if (accept) {
-        const url = new URL(data);
-        if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Invalid join URL');
-        window.location.assign(url.href);
+        const joinUrl = safeDailyJoinUrl(data);
+        if (!joinUrl) throw new Error('Invalid join URL');
+        window.location.assign(joinUrl);
       }
       setPending(rows => rows.filter(row => row.id !== invitation.id));
     } catch {

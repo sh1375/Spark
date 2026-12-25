@@ -2,6 +2,7 @@ import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { useState, useEffect, useRef } from 'react';
 import { Loader as Loader2, MessageCircle, CircleCheck as CheckCircle2, Link2, Unlink, RefreshCw, Info } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { safeMessengerConnectUrl } from '../../lib/safeNavigationUrl';
 import toast from 'react-hot-toast';
 
 export function TelegramConnectSection() {
@@ -66,7 +67,9 @@ export function TelegramConnectSection() {
       );
       const data = await res.json();
       if (!data.ok || !data.url) throw new Error(data.error || 'خطا در تولید لینک');
-      window.open(data.url, '_blank', 'noopener,noreferrer');
+      const connectUrl = safeMessengerConnectUrl(data.url, 'telegram');
+      if (!connectUrl) throw new Error('لینک اتصال تلگرام معتبر نیست');
+      window.open(connectUrl, '_blank', 'noopener,noreferrer');
       startPolling();
     } catch (err: any) {
       toast.error(err.message || 'خطا در اتصال به تلگرام');

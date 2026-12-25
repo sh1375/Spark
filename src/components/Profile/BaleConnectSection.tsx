@@ -2,6 +2,7 @@ import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { useState, useEffect, useRef } from 'react';
 import { Loader as Loader2, MessageCircle, CircleCheck as CheckCircle2, Link2, Unlink, RefreshCw, Info } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { safeMessengerConnectUrl } from '../../lib/safeNavigationUrl';
 import toast from 'react-hot-toast';
 
 export function BaleConnectSection() {
@@ -79,10 +80,10 @@ export function BaleConnectSection() {
       );
       const data = await res.json();
       if (!data.ok || !data.url) throw new Error(data.error || 'خطا در تولید لینک');
-      const target = new URL(data.url);
-      if (target.origin !== 'https://ble.ir') throw new Error('لینک اتصال بله معتبر نیست');
-      setConnectUrl(target.href);
-      try { if (popup && !popup.closed) popup.location.replace(target.href); } catch { /* The manual link stays available. */ }
+      const target = safeMessengerConnectUrl(data.url, 'bale');
+      if (!target) throw new Error('لینک اتصال بله معتبر نیست');
+      setConnectUrl(target);
+      try { if (popup && !popup.closed) popup.location.replace(target); } catch { /* The manual link stays available. */ }
       startPolling();
     } catch (err: any) {
       try { popup?.close(); } catch { /* Window may already be closed. */ }
