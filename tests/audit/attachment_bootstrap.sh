@@ -10,11 +10,22 @@ for img in "$dbimg" "$authimg" "$restimg" "$storageimg" "$edgeimg" "$pyimg"; do 
 umask 077
 suffix="$(openssl rand -hex 6)"; net="spark-asvs-attachment-$suffix"; work="$(mktemp -d "/tmp/$net.XXXXXX")"
 pg="$net-db"; auth="$net-auth"; rest="$net-rest"; storage="$net-storage"; edge="$net-edge"; gateway="$net-gateway"
+stage=prepare
+mark(){ stage="$1"; printf 'ATTACH_STAGE=%s\n' "$stage"; }
 cleanup() {
  rc=$?
+ if (( rc != 0 )); then
+   printf 'ATTACH_FAILED_STAGE=%s EXIT=%s\n' "$stage" "$rc" >&2
+   # Only exact disposable fixture container names; no production logs or inspect env.
+   for name in "$pg" "$auth" "$rest" "$storage" "$gateway" "$edge"; do
+     [[ "$(docker inspect -f '{{index .Config.Labels "spark.asvs.fixture"}}' "$name" 2>/dev/null || true)" == 1 ]] || continue
+     docker inspect -f 'fixture={{.Name}} state={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$name" >&2 || true
+     docker logs --tail 70 "$name" 2>&1 | sed -e "s/${pw:-__unused_fixture_pw__}/[fixture-password]/g" -e "s/${jwt:-__unused_fixture_secret__}/[fixture-JWT-secret]/g" -e "s/${anon:-__unused_fixture_anon__}/[fixture-anon]/g" -e "s/${service:-__unused_fixture_service__}/[fixture-service]/g" >&2 || true
+   done
+ fi
  for name in "$gateway" "$edge" "$storage" "$rest" "$auth" "$pg"; do docker rm -f -v "$name" >/dev/null 2>&1 || true; done
  docker network rm "$net" >/dev/null 2>&1 || true
- docker volume rm "$net-db-data" "$net-storage-data" "$net-deno" >/dev/null 2>&1 || true
+ docker volume rm "$net-db-data" "$net-db-config" "$net-storage-data" "$net-deno" >/dev/null 2>&1 || true
  # Only remove the exact directory generated above.
  if [[ "$work" == /tmp/"$net".* ]]; then rm -rf -- "$work"; fi
  exit "$rc"
@@ -38,8 +49,9 @@ for cfg in deno.json deno.jsonc deno.lock import_map.json; do
  [[ ! -f "$source/$cfg" || -L "$source/$cfg" ]] || cp -- "$source/$cfg" "$work/functions/$cfg"
 done
 [[ -f "$work/functions/main/index.ts" && -f "$work/functions/minutes-attachment-upload/index.ts" ]] || exit 65
-docker network create --internal --label spark.asvs.fixture=1 "$net" >/dev/null
-for v in "$net-db-data" "$net-storage-data" "$net-deno"; do docker volume create --label spark.asvs.fixture=1 "$v" >/dev/null; done
+mark isolated_network
+ docker network create --internal --label spark.asvs.fixture=1 "$net" >/dev/null
+for v in "$net-db-data" "$net-db-config" "$net-storage-data" "$net-deno"; do docker volume create --label spark.asvs.fixture=1 "$v" >/dev/null; done
 run(){ docker run --pull=never --label spark.asvs.fixture=1 --network "$net" "$@"; }
 pw="$(openssl rand -hex 24)"; jwt="$(openssl rand -hex 32)"
 # All generated credentials belong only to the fixture. They are never printed.
@@ -55,12 +67,28 @@ PY
 unset TEST_JWT_SECRET
 anon="${keys[0]}"; service="${keys[1]}"
 # Start native Postgres in its own named data volume. Use pinned test image and fresh PGDATA.
-run -d --name "$pg" --network-alias db --memory 2g -e "POSTGRES_PASSWORD=$pw" -e "JWT_SECRET=$jwt" \
- -e PGDATA=/var/lib/postgresql/data/pgdata -v "$net-db-data:/var/lib/postgresql/data" "$dbimg" >/dev/null
-for i in $(seq 1 60); do docker exec "$pg" pg_isready -U postgres >/dev/null 2>&1 && break; sleep 2; done
-docker exec "$pg" pg_isready -U postgres >/dev/null
+mark postgres_start
+# Same environment names and explicit postgres command as upstream compose for this exact image.
+run -d --name "$pg" --network-alias db --memory 2g --shm-size 256m \
+ -e POSTGRES_HOST=/var/run/postgresql -e PGPORT=5432 -e POSTGRES_PORT=5432 \
+ -e "PGPASSWORD=$pw" -e "POSTGRES_PASSWORD=$pw" -e PGDATABASE=postgres -e POSTGRES_DB=postgres \
+ -e "JWT_SECRET=$jwt" -e JWT_EXP=3600 -e PGDATA=/var/lib/postgresql/data \
+ -v "$net-db-data:/var/lib/postgresql/data" -v "$net-db-config:/etc/postgresql-custom" \
+ "$dbimg" postgres -c config_file=/etc/postgresql/postgresql.conf -c log_min_messages=warning >/dev/null
+for i in $(seq 1 90); do
+ [[ "$(docker inspect -f '{{.State.Running}}' "$pg")" == true ]] || { echo POSTGRES_EXITED; exit 67; }
+ docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres -d postgres >/dev/null 2>&1 && break
+ sleep 2
+done
+docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres -d postgres >/dev/null
+mark postgres_roles
+db_admin=postgres
+if [[ "$(docker exec "$pg" psql -U postgres -d postgres -XAt -c "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" != t ]]; then
+ db_admin=supabase_admin
+fi
+[[ "$(docker exec "$pg" psql -U "$db_admin" -d postgres -XAt -c "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" == t ]]
 # Native Supabase role conventions. On a vendor image roles may already exist; do not overwrite privileges.
-docker exec -i "$pg" psql -U postgres -d postgres -v ON_ERROR_STOP=1 <<SQL >/dev/null
+docker exec -i "$pg" psql -U "$db_admin" -d postgres -v ON_ERROR_STOP=1 <<SQL >/dev/null
 DO \$\$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
@@ -76,11 +104,21 @@ GRANT anon,authenticated,service_role TO authenticator,supabase_storage_admin;
 CREATE SCHEMA IF NOT EXISTS auth AUTHORIZATION supabase_auth_admin;
 CREATE SCHEMA IF NOT EXISTS storage AUTHORIZATION supabase_storage_admin;
 GRANT USAGE ON SCHEMA public,auth,storage TO anon,authenticated,service_role;
-CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS \$f\$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims',true),''),'{}')::jsonb \$f\$;
-CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS \$f\$ SELECT NULLIF(auth.jwt()->>'sub','')::uuid \$f\$;
-CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS \$f\$ SELECT auth.jwt()->>'role' \$f\$;
+-- Keep native vendor auth functions unchanged. Plain PG fixture fallback only.
+DO \$block\$ BEGIN
+ IF to_regprocedure('auth.jwt()') IS NULL THEN
+   EXECUTE 'CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS \$f\$ SELECT COALESCE(NULLIF(current_setting(''request.jwt.claims'',true),''''),''{}'')::jsonb \$f\$';
+ END IF;
+ IF to_regprocedure('auth.uid()') IS NULL THEN
+   EXECUTE 'CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS \$f\$ SELECT NULLIF(auth.jwt()->>''sub'','''')::uuid \$f\$';
+ END IF;
+ IF to_regprocedure('auth.role()') IS NULL THEN
+   EXECUTE 'CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS \$f\$ SELECT auth.jwt()->>''role'' \$f\$';
+ END IF;
+END \$block\$;
 GRANT USAGE ON SCHEMA auth TO supabase_storage_admin;
 SQL
+mark auth_start
 run -d --name "$auth" --network-alias auth --memory 512m \
  -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 -e API_EXTERNAL_URL=http://gateway:8000/auth/v1 \
  -e GOTRUE_SITE_URL=http://gateway:8000 -e GOTRUE_DB_DRIVER=postgres -e GOTRUE_DB_NAMESPACE=auth \
@@ -88,39 +126,66 @@ run -d --name "$auth" --network-alias auth --memory 512m \
  -e GOTRUE_JWT_AUD=authenticated -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated -e "GOTRUE_JWT_SECRET=$jwt" -e GOTRUE_JWT_EXP=3600 \
  -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=true -e GOTRUE_PASSWORD_MIN_LENGTH=8 \
  -e GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD=true "$authimg" >/dev/null
+mark auth_ready
+run --rm --entrypoint python3 "$pyimg" -B -c 'import urllib.request,time
+for i in range(90):
+ try:
+  if urllib.request.urlopen("http://auth:9999/health",timeout=3).status==200: break
+ except Exception: time.sleep(2)
+else: raise SystemExit("Native auth not ready")'
+mark rest_start
 run -d --name "$rest" --network-alias rest --memory 512m \
  -e "PGRST_DB_URI=postgres://authenticator:$pw@db:5432/postgres" -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e "PGRST_JWT_SECRET=$jwt" "$restimg" >/dev/null
+mark rest_ready
+run --rm --entrypoint python3 "$pyimg" -B -c 'import urllib.request,time,urllib.error
+for i in range(60):
+ try:
+  if urllib.request.urlopen("http://rest:3000/",timeout=3).status==200: break
+ except urllib.error.HTTPError as e:
+  if e.code in (401,403): break
+ except Exception: pass
+ time.sleep(2)
+else: raise SystemExit("Native PostgREST not ready")'
+mark storage_start
 run -d --name "$storage" --network-alias storage --memory 1g \
- -e "ANON_KEY=$anon" -e "SERVICE_KEY=$service" -e "PGRST_JWT_SECRET=$jwt" -e POSTGREST_URL=http://rest:3000 \
+ -e "ANON_KEY=$anon" -e "SERVICE_KEY=$service" -e "PGRST_JWT_SECRET=$jwt" -e "AUTH_JWT_SECRET=$jwt" -e POSTGREST_URL=http://rest:3000 -e STORAGE_PUBLIC_URL=http://gateway:8000 -e REQUEST_ALLOW_X_FORWARDED_PATH=true \
  -e "DATABASE_URL=postgres://supabase_storage_admin:$pw@db:5432/postgres" -e STORAGE_BACKEND=file \
  -e FILE_STORAGE_BACKEND_PATH=/var/lib/storage -e FILE_SIZE_LIMIT=52428800 -e TENANT_ID=stub -e REGION=stub -e GLOBAL_S3_BUCKET=stub \
  -e ENABLE_IMAGE_TRANSFORMATION=false -v "$net-storage-data:/var/lib/storage" "$storageimg" >/dev/null
 # Let native migration histories initialize normally, then restore only application/native policy DDL.
+mark storage_ready
 run --rm --entrypoint python3 "$pyimg" -B -c 'import urllib.request,time
 for i in range(60):
  try:
   if urllib.request.urlopen("http://auth:9999/health",timeout=3).status==200 and urllib.request.urlopen("http://storage:5000/status",timeout=3).status==200: break
  except Exception: time.sleep(2)
 else: raise SystemExit("Native auth/storage not ready")'
-docker exec -i "$pg" psql -U postgres -d postgres -X -v ON_ERROR_STOP=1 <"$schema/extensions.sql" >/dev/null
+mark restore_extensions
+ docker exec -i "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 <"$schema/extensions.sql" >/dev/null
+mark restore_app_schema
 # Enforce schema-only at restore too; skip just the already-created public schema.
 docker cp "$schema/app-schema.dump" "$pg:/tmp/spark-asvs-app-schema.dump"
 docker exec "$pg" pg_restore -l /tmp/spark-asvs-app-schema.dump | sed -E '/ SCHEMA - public /d' >"$work/restore.list"
 docker cp "$work/restore.list" "$pg:/tmp/spark-asvs-restore.list"
-docker exec "$pg" pg_restore -U postgres -d postgres --schema-only --exit-on-error --use-list=/tmp/spark-asvs-restore.list /tmp/spark-asvs-app-schema.dump >/dev/null
-docker exec -i "$pg" psql -U postgres -d postgres -X -v ON_ERROR_STOP=1 <"$schema/native-policies.sql" >/dev/null
-docker exec "$pg" psql -U postgres -d postgres -X -v ON_ERROR_STOP=1 -c "ALTER ROLE authenticator SET pgrst.db_pre_request='public.spark_assert_live_session_v1'; NOTIFY pgrst,'reload config'; NOTIFY pgrst,'reload schema';" >/dev/null
+docker exec "$pg" pg_restore -U "$db_admin" -d postgres --schema-only --exit-on-error --use-list=/tmp/spark-asvs-restore.list /tmp/spark-asvs-app-schema.dump >/dev/null
+mark restore_native_policies
+ docker exec -i "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 <"$schema/native-policies.sql" >/dev/null
+docker exec "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 -c "ALTER ROLE authenticator SET pgrst.db_pre_request='public.spark_assert_live_session_v1'; NOTIFY pgrst,'reload config'; NOTIFY pgrst,'reload schema';" >/dev/null
+mark copy_deno_cache
 # Populate fresh disposable DENO cache volume from a reviewed offline source (never attach live volume).
 run --rm --user 0:0 --entrypoint python3 -v "$cache:/seed:ro" -v "$net-deno:/dest" "$pyimg" -B -c 'import shutil;shutil.copytree("/seed","/dest",dirs_exist_ok=True)'
+mark gateway_start
 # Python gateway forwards real HTTP; no authorization, byte or policy emulation.
 cp -- "$(dirname "$0")/attachment_fixture_gateway.py" "$work/gateway.py"
 run -d --name "$gateway" --network-alias gateway --memory 256m --user 0:0 --cap-drop ALL --security-opt no-new-privileges --read-only \
  -v "$work/gateway.py:/fixture_gateway.py:ro" --entrypoint python3 "$pyimg" -B /fixture_gateway.py >/dev/null
+mark edge_start
 run -d --name "$edge" --network-alias edge --memory 1g \
  -e SUPABASE_URL=http://gateway:8000 -e "SUPABASE_ANON_KEY=$anon" -e "SUPABASE_SERVICE_ROLE_KEY=$service" \
  -e "JWT_SECRET=$jwt" -e VERIFY_JWT=true -e SPARK_ALLOWED_ORIGINS=http://gateway:8000 -e DENO_DIR=/root/.cache/deno \
  -v "$work/functions:/home/deno/functions:ro" -v "$net-deno:/root/.cache/deno" \
  --entrypoint edge-runtime "$edgeimg" start --main-service /home/deno/functions/main >/dev/null
+mark signup_fixture
 # Fixture creation: auth via native GoTrue, no user credential from production.
 run --rm -i -e "FIXTURE_ANON=$anon" --entrypoint python3 "$pyimg" -B - >"$work/fixture.json" <<'PY'
 import json,os,urllib.request,time,uuid
@@ -147,6 +212,8 @@ d=json.load(open(sys.argv[1]))
 for k in ("owner_id","outsider_id","minute_id","task_id"): print(str(uuid.UUID(d[k])))
 PY
 )
-docker exec -i "$pg" psql -U postgres -d postgres -X -v ON_ERROR_STOP=1 \
+mark seed_fixture
+ docker exec -i "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 \
  -v owner_id="${ids[0]}" -v outsider_id="${ids[1]}" -v minute_id="${ids[2]}" -v task_id="${ids[3]}" <"$seed" >/dev/null
+mark native_attachment_tests
 bash "$(dirname "$0")/attachment_native.sh" "$net" gateway "$pyimg" "$work/fixture.json"
