@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { playNotificationSound, unlockNotificationSound } from './notificationSound';
+import { DEVICE_PUSH_OPT_OUT } from './sessionBoundary';
 
 export type BrowserPushStatus = 'unsupported' | 'not-installed' | 'permission-required' | 'permission-denied' | 'disabled-by-preference' | 'registering' | 'ready' | 'error';
 export interface BrowserPushState { status: BrowserPushStatus; message?: string }
@@ -11,6 +12,7 @@ let pushReady = false;
 let pending: Promise<boolean> | null = null;
 let state: BrowserPushState = { status: 'permission-required' };
 const delivered = new Set<string>();
+const desktopNotifications = new Set<Notification>();
 type PushConfig = { publicKey?: string | null; configured?: boolean };
 // These existing RPCs are absent from the repository's generated database types.
 // Keep their verified signatures local rather than broadening unrelated query types.
@@ -24,13 +26,13 @@ function installed(): boolean {
   return Boolean(window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone);
 }
 function deviceEnabled(userId: string): boolean {
-  try { return localStorage.getItem(`spark-browser-notifications:${userId}`) !== 'off'; } catch { return true; }
+  try { return localStorage.getItem(DEVICE_PUSH_OPT_OUT) !== 'off' && localStorage.getItem(`spark-browser-notifications:${userId}`) !== 'off'; } catch { return true; }
 }
 export function isBrowserNotificationPreferenceEnabled(userId: string | null = activeUserId): boolean {
   return !userId || deviceEnabled(userId); // Enabled by default; preserve explicit opt-outs.
 }
 function devicePreference(userId: string, enabled: boolean) {
-  try { localStorage.setItem(`spark-browser-notifications:${userId}`, enabled ? 'on' : 'off'); } catch { /* private browsing */ }
+  try { if (enabled) localStorage.removeItem(DEVICE_PUSH_OPT_OUT); else localStorage.setItem(DEVICE_PUSH_OPT_OUT, 'off'); localStorage.removeItem(`spark-browser-notifications:${userId}`); } catch { /* private browsing */ }
 }
 function emit(status: BrowserPushStatus, message?: string) {
   state = { status, message };
@@ -77,6 +79,7 @@ async function ensurePushSubscription(userId: string): Promise<boolean> {
     try {
       const worker = await registration();
       if (!current()) return false;
+      worker.active?.postMessage({type:'SPARK_SESSION_STARTED', userId});
       if (!worker.pushManager) throw new Error('Push در این مرورگر در دسترس نیست؛ اعلان هنگام بازبودن برنامه فعال است.');
       let { data, error } = await withTimeout(pushClient.rpc('get_my_pwa_push_config'));
       if (!current()) return false;
@@ -156,7 +159,7 @@ export function startPwaNotificationBridge(userId: string, enabled: boolean): ()
     if (event.data?.type === 'SPARK_NOTIFICATION_SHOWN' && eligible(userId) && document.visibilityState === 'visible') playNotificationSound();
   };
   const storage = (event: StorageEvent) => {
-    if (event.key === `spark-browser-notifications:${userId}`) { pushReady = false; retry(); }
+    if (event.key === DEVICE_PUSH_OPT_OUT || event.key === `spark-browser-notifications:${userId}`) { pushReady = false; retry(); }
   };
   window.addEventListener('focus', retry); window.addEventListener('online', retry);
   window.addEventListener('spark-browser-notifications-retry', retry);
@@ -171,7 +174,8 @@ export function startPwaNotificationBridge(userId: string, enabled: boolean): ()
     window.removeEventListener('storage', storage);
     navigator.serviceWorker?.removeEventListener('message', sound);
     if (generation === version) {
-      activeUserId = null; pushReady = false; pending = null;
+      activeUserId = null; pushReady = false; pending = null; delivered.clear();
+      desktopNotifications.forEach(notification => notification.close()); desktopNotifications.clear();
       // StrictMode/effect restarts reuse the endpoint; real logout retires it.
       queueMicrotask(() => { if (generation === version && !activeUserId) void unsubscribeDevice(() => generation === version && !activeUserId); });
     }
@@ -204,7 +208,7 @@ export async function notifyBrowser(row: NotificationRow, userId: string): Promi
     if (!eligible(userId)) return;
     if (!worker.active) throw new Error('Service worker is inactive');
     worker.active.postMessage({ type: 'SPARK_REALTIME_NOTIFICATION', payload: {
-      notificationId: row.id || crypto.randomUUID(), title: 'اسپارک',
+      notificationId: row.id || crypto.randomUUID(), title: 'اسپارک', userId,
       body: subject, actionUrl: row.action_url || '/',
     } });
     if (row.id) delivered.add(row.id);
@@ -214,6 +218,8 @@ export async function notifyBrowser(row: NotificationRow, userId: string): Promi
     if (!eligible(userId)) return;
     try {
       const notification = new Notification('اسپارک', { body: subject, tag: row.id, icon: '/icons/icon-192x192.png', silent: document.visibilityState === 'visible' });
+      desktopNotifications.add(notification);
+      notification.onclose = () => { desktopNotifications.delete(notification); };
       notification.onclick = () => { window.focus(); notification.close(); const url = new URL(row.action_url || '/', window.location.origin); if (url.origin === window.location.origin) window.location.assign(url.href); };
       if (document.visibilityState === 'visible') playNotificationSound();
       if (row.id) delivered.add(row.id);

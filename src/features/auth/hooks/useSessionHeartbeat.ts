@@ -1,6 +1,6 @@
 import { collectClientHints } from '../services/clientHints';
 import { useEffect } from 'react';
-import { supabase } from '../../../lib/supabase';
+import { supabase, signOutSpark } from '../../../lib/supabase';
 import { readSessionHeartbeatError, sessionHeartbeatRetrySeconds } from './sessionHeartbeatErrors';
 
 const DEFAULT_HEARTBEAT_SECONDS = 300;
@@ -51,7 +51,7 @@ export function useSessionHeartbeat(enabled: boolean): void {
         const errorCode = await readSessionHeartbeatError(data, error);
         if (cancelled) return;
         if ((!data?.ok || error) && errorCode && FATAL_SESSION_ERRORS.has(errorCode)) {
-          await supabase.auth.signOut({ scope: 'local' });
+          await signOutSpark('local');
           return;
         }
 

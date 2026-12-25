@@ -131,6 +131,7 @@ Deno.serve(async (req: Request) => {
         ? row.payload.title.trim() : "یک اعلان جدید در اسپارک دارید.",
       actionUrl: typeof row.payload?.actionUrl === "string" ? row.payload.actionUrl : "/",
       notificationId: row.notification_id,
+      userId: row.user_id,
     });
 
     for (const subscription of activeSubscriptions) {

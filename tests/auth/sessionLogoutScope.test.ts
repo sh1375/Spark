@@ -55,12 +55,16 @@ test('all frontend logout calls declare scope; global logout is confined to revo
   for (const file of walk('src')) {
     const source = readFileSync(file, 'utf8');
     assert.doesNotMatch(source, /\.auth\.signOut\(\s*\)/, file);
-    if (/\.auth\.signOut\(\{ scope: 'global' \}\)/.test(source)) {
+    if (/\.auth\.signOut\(/.test(source)) {
+      assert.equal(file, join('src','lib','supabase.ts'));
+      assert.match(source, /\.auth\.signOut\(\{ scope \}\)/);
+    }
+    if (/signOutSpark\('global'\)/.test(source)) {
       assert.equal(file, join('src', 'features', 'auth', 'components', 'SessionManagementPanel.tsx'));
       const revokeAll = source.slice(source.indexOf('const revokeAll ='), source.indexOf('const visibleSessions'));
       assert.match(revokeAll, /mode: 'revoke_all'/);
-      assert.match(revokeAll, /scope: 'global'/);
-      assert.equal((source.match(/scope: 'global'/g) ?? []).length, 1);
+      assert.match(revokeAll, /signOutSpark\('global'\)/);
+      assert.equal((source.match(/signOutSpark\('global'\)/g) ?? []).length, 1);
     }
   }
 });

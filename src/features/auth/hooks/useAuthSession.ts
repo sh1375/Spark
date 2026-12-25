@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { supabase } from '../../../lib/supabase';
+import { supabase, signOutSpark } from '../../../lib/supabase';
 import type { AuthSessionState, AuthAccessState, AccessLevel, ReasonCode, NextStep } from '../types/authSession';
 import { collectClientHints } from '../services/clientHints';
 import { createSessionContextRecorder } from '../services/sessionEventContext';
@@ -101,8 +101,7 @@ export function useAuthSession(): AuthSessionState {
           setAccessLevel('BLOCKED');
           setReasonCode('ACCESS_CHECK_FAILED');
         } else {
-          try { localStorage.removeItem('meeting-manager-auth'); } catch { /* ignore */ }
-          await supabase.auth.signOut({ scope: 'local' });
+          await signOutSpark('local');
           if (gen !== generationRef.current) return;
           resetSessionState('login');
           setAccessLevel('BLOCKED');
@@ -114,8 +113,7 @@ export function useAuthSession(): AuthSessionState {
       const state = data as AuthAccessState;
 
       if (!state.has_session && state.next_step === 'login') {
-        try { localStorage.removeItem('meeting-manager-auth'); } catch { /* ignore */ }
-        await supabase.auth.signOut({ scope: 'local' });
+        await signOutSpark('local');
         if (gen === generationRef.current) {
           resetSessionState('login');
           setAccessLevel(state.access_level);

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ShieldAlert, RefreshCw, LogOut } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { supabase, signOutSpark } from '../lib/supabase';
 import type { ReasonCode } from '../features/auth/types/authSession';
 import { TotpEnrollmentGate } from '../features/auth/components/TotpEnrollmentGate';
 import { TotpChallengeGate } from '../features/auth/components/TotpChallengeGate';
@@ -87,7 +87,7 @@ export function RestrictedAccessPage({ reasonCode, nextStep, onRefresh, onSignOu
 
   const handleSignOut = async () => {
     if (isSessionError) {
-      await supabase.auth.signOut({ scope: 'local' });
+      await signOutSpark('local');
     }
     onSignOut();
   };

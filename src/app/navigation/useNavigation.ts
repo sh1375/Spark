@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
+import { navigationScope } from '../../lib/sessionBoundary';
 import type { UserPreferences } from '../../features/user-preferences';
 import {
   type SparkEntry, readRouteContext, readSparkEntry, routeUrl, sameRoute, stateWithEntry,
@@ -39,8 +40,10 @@ export function useNavigation(
   isAuthenticated: boolean,
   prefsLoading: boolean,
   defaultLandingPage: UserPreferences['default_landing_page'],
-  user: string,
+  identity: string,
 ) {
+  // History stores an opaque per-session scope, not the authenticated user ID.
+  const user = identity ? navigationScope() : '';
   const [route, setRoute] = useState<{ page: PageId; key: string }>({ page: 'calendar', key: 'initial' });
   const current = useRef<SparkEntry<PageId> | null>(null);
   const restoring = useRef(false);
@@ -130,7 +133,13 @@ export function useNavigation(
     const handlePop = (event: PopStateEvent) => {
       const source = current.current;
       let next = readSparkEntry(event.state, pages, user);
-      if (!next || !source || next.flow !== source.flow) return;
+      if (!next || !source || next.flow !== source.flow) {
+        if (source && event.state?.sparkNavigationV1) {
+          window.history.replaceState(stateWithEntry(null, source), '', routeUrl(window.location.href, source.context, source.page));
+          syncMinute(source);
+        }
+        return;
+      }
       if (restoring.current) { restoring.current = false; return; }
       const leavingOverlay = source.kind === 'overlay' && source.overlay !== next.overlay;
       const allowed = leavingOverlay && sameRoute(source, next)

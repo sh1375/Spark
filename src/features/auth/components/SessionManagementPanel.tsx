@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { LogOut, MonitorSmartphone, ShieldX, Trash2, RefreshCw, X, History } from 'lucide-react';
-import { supabase } from '../../../lib/supabase';
+import { supabase, signOutSpark } from '../../../lib/supabase';
 
 import { describeUserAgent } from '../../../components/UserGroups/eventClientContext';
 import { type SessionInfo, sessionDate, elapsed, sessionPresence, sessionEndReason } from './sessionPresentation';
@@ -55,7 +55,7 @@ export function SessionManagementPanel() {
         body: { mode: 'revoke_one', session_id: sessionId },
       });
       if (fnError || !data?.ok) throw new Error(data?.error ?? 'REVOKE_FAILED');
-      if (sessionId === currentSessionId) await supabase.auth.signOut({ scope: 'local' });
+      if (sessionId === currentSessionId) await signOutSpark('local');
       else await loadSessions();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'REVOKE_FAILED');
@@ -105,7 +105,7 @@ export function SessionManagementPanel() {
         body: { mode: 'revoke_all' },
       });
       if (fnError || !data?.ok) throw new Error(data?.error ?? 'REVOKE_FAILED');
-      await supabase.auth.signOut({ scope: 'global' });
+      await signOutSpark('global');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'REVOKE_FAILED');
     } finally {
