@@ -64,7 +64,10 @@ function upgrade(req:Request,url:URL,origin:string|null):Response{
     if(closed)return;
     let frame=bytes(value);if(frame===null){close();return;}
     if(frameSize(frame)>FRAME_MAX){close(1009);return;}
-    // Canonicalize client JSON before checking and forwarding: eliminate duplicate-key\n    // parser discrepancies between Deno and the Phoenix serializer.\n    if(direction==="in"&&typeof frame==="string"){try{frame=JSON.stringify(JSON.parse(frame));}catch{close();return;}}\n    const size=frameSize(frame);if(size>FRAME_MAX){close(1009);return;}
+    // Canonicalize client JSON before checking and forwarding: eliminate duplicate-key
+    // parser discrepancies between Deno and the Phoenix serializer.
+    if(direction==="in"&&typeof frame==="string"){try{frame=JSON.stringify(JSON.parse(frame));}catch{close();return;}}
+    const size=frameSize(frame);if(size>FRAME_MAX){close(1009);return;}
     const now=Date.now();if(now-windowStart>=1000){windowStart=now;rate=0;}
     if(++rate>240||count>=MAX_QUEUED||queuedBytes+size>MAX_QUEUED_BYTES){close(1013);return;}
     count++;queuedBytes+=size;
