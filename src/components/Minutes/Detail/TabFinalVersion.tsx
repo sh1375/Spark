@@ -121,7 +121,7 @@ export function TabFinalVersion({ minuteId, revisionNumber, canManage, docData, 
       const a = document.createElement('a');
       a.href = url;
       a.download = filename;
-      a.click();
+      try { a.click(); } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'دانلود ناموفق بود.');
     } finally {

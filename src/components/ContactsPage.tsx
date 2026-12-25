@@ -199,7 +199,7 @@ export function ContactsPage({ currentUserId: propUserId }: { currentUserId?: st
 
   const fetchContacts = async () => {
     try {
-      const { data, error } = await supabase.from('contacts_email').select('*').order('name');
+      const { data, error } = await supabase.from('contacts_email').select('id,name,email,phone,company,position,user_id,created_at').order('name');
       if (error) throw error;
       setContacts(data || []);
     } catch {

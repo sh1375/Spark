@@ -301,7 +301,21 @@ server {
         client_max_body_size 50m;
         proxy_request_buffering off;
         proxy_buffering off;
-        proxy_set_header X-Spark-Client-IP \$remote_addr;
+        proxy_set_header X-Spark-Client-IP $remote_addr;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $spark_forwarded_host;
+        proxy_set_header X-Forwarded-Proto $spark_forwarded_proto;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location = /functions/v1/minutes-attachment-upload {
+        proxy_read_timeout 130s;
+        client_max_body_size 21m;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_set_header X-Spark-Client-IP $remote_addr;
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -346,6 +360,12 @@ server {
         proxy_set_header X-Forwarded-Host $spark_forwarded_host;
         proxy_set_header X-Forwarded-Proto $spark_forwarded_proto;
     }
+
+    # ASVS V14.2.1: prevent creation or reuse of minutes URL bearer capabilities.
+    location = /storage/v1/object/sign/minutes-attachments { return 403; }
+    location ^~ /storage/v1/object/sign/minutes-attachments/ { return 403; }
+    location = /storage/v1/object/upload/sign/minutes-attachments { return 403; }
+    location ^~ /storage/v1/object/upload/sign/minutes-attachments/ { return 403; }
 
     location ^~ /storage/v1/ {
         client_max_body_size 50m;

@@ -82,7 +82,7 @@ export function ReportsTab() {
     if (!liveRefreshRef.current) setLoading(true);
     let q = supabase
       .from('sms_dispatch_logs')
-      .select('*', { count: 'exact' })
+      .select('id,created_at,target_user_id,target_phone,category,event_type,message,provider_id,provider_name,status,error_text,pack_id,cost,provider_message_id,delivery_status,delivery_code,delivery_checked_at', { count: 'exact' })
       .order('created_at', { ascending: false })
       .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
 

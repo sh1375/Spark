@@ -63,13 +63,13 @@ export function PortalConfigPage({ currentUserId }: Props) {
     const [nonSecurityResult, securityResult] = await Promise.all([
       supabase
         .from('system_config')
-        .select('*')
+        .select('id,section,key,value,value_type,label,description')
         .neq('section', 'security')
         .order('section')
         .order('key'),
       supabase
         .from('system_config')
-        .select('*')
+        .select('id,section,key,value,value_type,label,description')
         .eq('section', 'security')
         .in('key', securityKeys)
         .order('key'),

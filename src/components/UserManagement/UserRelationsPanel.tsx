@@ -23,7 +23,7 @@ function UserRelationsPanel({ user, onBack, allProfiles }: { user: AdminProfile;
     if (!liveRefreshRef.current) setLoading(true);
     const { data } = await supabase
       .from('user_access_relations')
-      .select('*')
+      .select('id,user_id,related_user_id,relation_type,note,created_at')
       .or(`user_id.eq.${user.user_id},related_user_id.eq.${user.user_id}`)
       .order('created_at', { ascending: false });
     setRelations((data || []) as Relation[]);

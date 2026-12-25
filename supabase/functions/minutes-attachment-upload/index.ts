@@ -11,7 +11,7 @@ const corsHeaders = {
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
 }
 
@@ -29,6 +29,46 @@ Deno.serve(withCors(async (req: Request) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
+  // Bound multipart input even if Content-Length is absent or misleading.
+  const MAX_FILE = 20 * 1024 * 1024;
+  const MAX_BODY = MAX_FILE + 128 * 1024;
+  const mediaType = req.headers.get("content-type") ?? "";
+  if (!/^multipart\/form-data;\s*boundary=/i.test(mediaType)) {
+    return json({ error: "INVALID_INPUT" }, 415);
+  }
+  const claimed = req.headers.get("content-length");
+  if (claimed !== null && (!/^\d+$/.test(claimed) || Number(claimed) > MAX_BODY)) {
+    return json({ error: "INVALID_SIZE" }, 413);
+  }
+  let form: FormData;
+  try {
+    if (!req.body) return json({ error: "INVALID_INPUT" }, 400);
+    const reader = req.body.getReader();
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BODY) {
+        await reader.cancel();
+        return json({ error: "INVALID_SIZE" }, 413);
+      }
+      chunks.push(new Uint8Array(value));
+    }
+    form = await new Response(new Blob(chunks), {
+      headers: { "Content-Type": mediaType },
+    }).formData();
+  } catch {
+    return json({ error: "INVALID_INPUT" }, 400);
+  }
+  const metadata = form.get("metadata");
+  const file = form.get("file");
+  if (form.getAll("metadata").length !== 1 || form.getAll("file").length !== 1 ||
+      typeof metadata !== "string" || metadata.length > 32 * 1024 || !(file instanceof File)) {
+    return json({ error: "INVALID_INPUT" }, 400);
+  }
+  if (file.size < 1 || file.size > MAX_FILE) return json({ error: "INVALID_SIZE" }, 413);
   let body: {
     minute_id: string;
     agenda_result_id?: string | null;
@@ -40,16 +80,14 @@ Deno.serve(withCors(async (req: Request) => {
     attachment_kind?: string;
     revision_number?: number | null;
   };
-  try {
-    body = await req.json();
-  } catch {
-    return json({ error: "Invalid JSON" }, 400);
+  try { body = JSON.parse(metadata); } catch { return json({ error: "INVALID_INPUT" }, 400); }
+  if (!body || typeof body !== "object" || typeof body.minute_id !== "string" ||
+      typeof body.original_filename !== "string" || typeof body.mime_type !== "string" ||
+      body.original_filename !== file.name || body.size_bytes !== file.size) {
+    return json({ error: "INVALID_INPUT" }, 400);
   }
-  if (!body.minute_id || !body.original_filename || !body.mime_type || !body.size_bytes) {
-    return json({ error: "Missing required fields" }, 400);
-  }
-
-  // Admin client creates signed upload URL with service role (bypasses RLS)
+  // Existing begin RPC validates the owner/target, publication state, extension and MIME,
+  // and derives the trusted storage path. No caller-supplied path is accepted.
   const adminClient = createClient(supabaseUrl, serviceRoleKey);
 
   // Run begin RPC as the user (via authResult.userClient) so auth.uid() resolves correctly
@@ -75,22 +113,18 @@ Deno.serve(withCors(async (req: Request) => {
     storage_path: string;
   };
 
-  // Create signed upload URL server-side with service role (bypasses RLS)
-  const { data: sUp, error: upErr } = await adminClient.storage
-    .from("minutes-attachments")
-    .createSignedUploadUrl(storage_path);
-  if (upErr || !sUp?.signedUrl || !sUp?.token) {
-    // Best-effort: delete the pending record so it doesn't linger
-    try {
-      await adminClient.from("minutes_attachments").delete().eq("id", attachment_id);
-    } catch { /* ignore */ }
-    return json({ error: "signed_url_failed" }, 500);
+  // Use only the server-generated path and server credentials in headers; deny overwrite.
+  // Leave pending row/object to the existing stale cleanup process on ambiguity.
+  if (typeof attachment_id !== "string" || typeof storage_path !== "string" || !storage_path) {
+    return json({ error: "begin_failed" }, 500);
   }
-
-  return json({
-    attachment_id,
-    storage_path,
-    signed_url: sUp.signedUrl,
-    upload_token: sUp.token,
-  }, 200);
+  const { error: upErr } = await adminClient.storage
+    .from("minutes-attachments")
+    .upload(storage_path, file, {
+      contentType: body.mime_type,
+      cacheControl: "0",
+      upsert: false,
+    });
+  if (upErr) return json({ error: "upload_failed" }, 503);
+  return json({ attachment_id }, 200);
 }));

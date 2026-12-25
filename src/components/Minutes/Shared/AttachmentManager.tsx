@@ -67,8 +67,10 @@ export function AttachmentManager({ minuteId, canManage, revisionNumber, exclude
       link.href = url;
       link.download = a.original_filename;
       document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      try { link.click(); } finally {
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'دانلود ناموفق بود.');
     } finally { setDownloading(null); }

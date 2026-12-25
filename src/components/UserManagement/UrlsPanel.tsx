@@ -13,7 +13,7 @@ function UrlsPanel({ user, onBack }: { user: AdminProfile; onBack: () => void })
 
   useLiveData(LIVE_DATA.audit, async () => {
     const target = user.user_id;
-    const { data, error } = await supabase.from('audit_log').select('*').eq('user_id', user.user_id)
+    const { data, error } = await supabase.from('audit_log').select('id,module,action,created_at').eq('user_id', user.user_id)
       .not('module', 'is', null).order('created_at', { ascending: false }).limit(200);
     if (target !== targetUser.current) return;
     if (!error) setLogs((data || []) as AuditRow[]);

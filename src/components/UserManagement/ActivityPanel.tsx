@@ -12,7 +12,7 @@ function ActivityPanel({ user, onBack }: { user: AdminProfile; onBack: () => voi
   const [search, setSearch] = useState('');
 
   useEffect(() => {
-    supabase.from('audit_log').select('*').eq('user_id', user.user_id).order('created_at', { ascending: false }).limit(200)
+    supabase.from('audit_log').select('id,action,created_at,module,severity,ip_address,details').eq('user_id', user.user_id).order('created_at', { ascending: false }).limit(200)
       .then(({ data }) => { setLogs((data || []) as AuditRow[]); setLoading(false); });
   }, [user.user_id, liveRevision]);
 

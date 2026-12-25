@@ -9,7 +9,7 @@ export async function fetchUserPreferencesRow(
 ): Promise<UserPreferencesRow | null> {
   const { data } = await supabase
     .from('user_preferences')
-    .select('*')
+    .select('default_calendar_view,default_landing_page,reminder_minutes,show_past_meetings,show_cancelled_meetings,compact_cards,notifications_enabled,theme,accent_color,hide_offhours,work_start_time,work_end_time')
     .eq('user_id', userId)
     .maybeSingle();
 

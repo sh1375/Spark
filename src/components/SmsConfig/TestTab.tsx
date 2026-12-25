@@ -7,7 +7,7 @@ import type { SmsProvider, TestStatus, RahyabTestCard } from './types';
 import { inp, RAHYAB_TESTS, RAHYAB_REST_TESTS, DELIVERY_STATUS } from './types';
 
 export function TestTab() {
-  const [providers, setProviders] = useState<SmsProvider[]>([]);
+  const [providers, setProviders] = useState<Pick<SmsProvider, 'id' | 'title' | 'provider_type' | 'is_default' | 'line_number'>[]>([]);
   const [selectedProvider, setSelectedProvider] = useState<string>('');
   const [testPhone, setTestPhone] = useState('');
   const [testMessage, setTestMessage] = useState('این یک پیامک آزمایشی از سامانه است.');
@@ -37,9 +37,9 @@ export function TestTab() {
   const isRahyabRestProvider = selectedProviderObj?.provider_type === 'rahyab_rest';
 
   useEffect(() => {
-    supabase.from('sms_providers').select('*').eq('is_active', true).order('created_at')
+    supabase.from('sms_providers').select('id,title,provider_type,is_default,line_number').eq('is_active', true).order('created_at')
       .then(({ data }) => {
-        const list = (data || []) as SmsProvider[];
+        const list = data || [];
         setProviders(list);
         const def = list.find(p => p.is_default) || list[0];
         if (def) setSelectedProvider(def.id);

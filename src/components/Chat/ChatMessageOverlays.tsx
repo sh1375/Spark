@@ -225,7 +225,7 @@ export function TagModal({ messageId, currentTags, currentUserId, onClose, onCha
 
   useEffect(() => {
     let cancelled = false;
-    supabase.from('chat_tags').select('*').eq('user_id', currentUserId).then(({ data, error }) => {
+    supabase.from('chat_tags').select('id,name,color,user_id').eq('user_id', currentUserId).then(({ data, error }) => {
       if (cancelled) return;
       setAllTags(data || []);
       setLoadingTags(false);
