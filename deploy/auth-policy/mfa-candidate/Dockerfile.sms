@@ -10,7 +10,7 @@ COPY ./Makefile ./go.* ./
 COPY ./internal/forks/godotenv ./internal/forks/godotenv
 RUN make deps
 COPY . .
-RUN go test ./internal/api -run '^TestSpark(CommonPasswordList|AuthenticationGeneration|SmsExchangeProof)$' -count=1
+RUN go test ./internal/api -run '^TestSpark(CommonPasswordList|AuthenticationGeneration|SmsExchangeProof|SmsExchangeProofJSON)$' -count=1
 RUN RELEASE_VERSION=2.198.0-spark-policy3-mfa-exchange-candidate make build
 FROM ${RUNTIME_IMAGE}
 COPY --from=build /go/src/github.com/supabase/auth/auth /usr/local/bin/auth

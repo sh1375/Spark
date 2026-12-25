@@ -3,6 +3,8 @@ package api
 import (
   "crypto/sha256"
   "encoding/hex"
+  "encoding/json"
+  "io"
   "net/http"
   "strings"
 
@@ -29,16 +31,23 @@ func sparkSmsExchangeProofHash(proof string) (string, bool) {
   return hex.EncodeToString(digest[:]), true
 }
 
+// Use a dedicated strict parser instead of expanding GoTrue's generic
+// RequestParams union. Endpoint accepts a single bounded JSON object only.
+func sparkReadSmsExchangeProof(r io.Reader) (string, bool) {
+  var params sparkSmsExchangeParams
+  decoder := json.NewDecoder(r)
+  decoder.DisallowUnknownFields()
+  if err := decoder.Decode(&params); err != nil { return "", false }
+  if err := decoder.Decode(&struct{}{}); err != io.EOF { return "", false }
+  return sparkSmsExchangeProofHash(params.Proof)
+}
+
 func (a *API) SparkSmsMfaExchange(w http.ResponseWriter, r *http.Request) error {
   w.Header().Set("Cache-Control", "no-store")
   w.Header().Set("Pragma", "no-cache")
   w.Header().Set("X-Content-Type-Options", "nosniff")
   r.Body = http.MaxBytesReader(w, r.Body, 2048)
-  params := &sparkSmsExchangeParams{}
-  if err := retrieveRequestParams(r, params); err != nil {
-    return apierrors.NewBadRequestError(apierrors.ErrorCodeValidationFailed, "Invalid MFA exchange request")
-  }
-  proofHash, ok := sparkSmsExchangeProofHash(params.Proof)
+  proofHash, ok := sparkReadSmsExchangeProof(r.Body)
   if !ok {
     return apierrors.NewBadRequestError(apierrors.ErrorCodeValidationFailed, "Invalid MFA exchange request")
   }
@@ -98,8 +107,14 @@ func (a *API) SparkSmsMfaExchange(w http.ResponseWriter, r *http.Request) error 
     if terr != nil {
       return apierrors.NewInternalServerError("Failed to issue MFA session")
     }
+    // GenerateAccessToken returns the actual (possibly low-AAL-shortened)
+    // Unix expiry as int64. Convert only after checking against configured int TTL.
+    expiresIn := expiresAt-a.Now().Unix()
+    if expiresIn <= 0 || expiresIn > int64(a.config.JWT.Exp) {
+      return apierrors.NewInternalServerError("Invalid MFA session expiry")
+    }
     response = &tokens.AccessTokenResponse{
-      Token: signed, TokenType: "bearer", ExpiresIn: expiresAt-a.Now().Unix(),
+      Token: signed, TokenType: "bearer", ExpiresIn: int(expiresIn),
       ExpiresAt: expiresAt, RefreshToken: issuedRefresh, User: user,
     }
     return nil
