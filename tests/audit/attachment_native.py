@@ -109,6 +109,46 @@ denied(obj("task-attachments",task_path,"outsider"),"outsider task read")
 foreign=req("GET","/rest/v1/task_attachments?select=id&id=eq."+task_attachment,"outsider")
 assert foreign[0] in (401,403,404) or (foreign[0]==200 and json.loads(foreign[1])==[])
 print("TASK_NATIVE_PASS")
+# Optional policy-specific evidence, detected from actual native bucket metadata.
+# No source rows are inspected; fixture owner/service and synthetic paths only.
+def bucket_settings(name):
+    return json.loads(ok(req("GET","/storage/v1/bucket/"+name,"service"),"fixture bucket metadata"))
+mb=bucket_settings("minutes-attachments")
+tb=bucket_settings("task-attachments")
+if mb.get("file_size_limit")==20*1024*1024 and tb.get("file_size_limit")==50*1024*1024:
+    assert "text/plain" in mb["allowed_mime_types"] and "application/pdf" in mb["allowed_mime_types"]
+    assert "text/plain" in tb["allowed_mime_types"] and "application/pdf" in tb["allowed_mime_types"]
+    assert "application/octet-stream" not in mb["allowed_mime_types"]+tb["allowed_mime_types"]
+    task_bad=f"{owner}/{task}/{uuid.uuid4()}-unsupported.bin"
+    task_bad_path="/storage/v1/object/task-attachments/"+urllib.parse.quote(task_bad,safe="/")
+    denied(req("POST",task_bad_path,"owner",b"synthetic type rejection",{"Content-Type":"application/octet-stream","x-upsert":"false"}),"task disallowed declared MIME")
+    denied(obj("task-attachments",task_bad,"service"),"no object from rejected task upload")
+    task_large=f"{owner}/{task}/{uuid.uuid4()}-oversize.txt"
+    task_large_path="/storage/v1/object/task-attachments/"+urllib.parse.quote(task_large,safe="/")
+    denied(req("POST",task_large_path,"owner",b"x"*(50*1024*1024+1),headers),"task upload size limit")
+    denied(obj("task-attachments",task_large,"service"),"no object from oversized task upload")
+    # Service-role transport still goes through native storage limits. This proves
+    # bucket-level limit independent of minute Edge body validation.
+    minute_large=f"fixture-size-{uuid.uuid4()}.txt"
+    minute_large_path="/storage/v1/object/minutes-attachments/"+minute_large
+    denied(req("POST",minute_large_path,"service",b"x"*(20*1024*1024+1),headers),"minutes Storage size limit")
+    denied(obj("minutes-attachments",minute_large,"service"),"no object from oversized minute upload")
+    # Deliberately benign non-text bytes demonstrate a remaining direct content
+    # admission gap rather than claim that declared MIME detects content.
+    task_mismatch=f"{owner}/{task}/{uuid.uuid4()}-mismatch.txt"
+    task_mismatch_path="/storage/v1/object/task-attachments/"+urllib.parse.quote(task_mismatch,safe="/")
+    fake=b"\x00fixture-not-text"
+    mismatch=req("POST",task_mismatch_path,"owner",fake,headers)
+    if 200<=mismatch[0]<300:
+        assert ok(obj("task-attachments",task_mismatch,"service"),"direct task content mismatch diagnostic")==fake
+        ok(req("DELETE","/storage/v1/object/task-attachments","service",{"prefixes":[task_mismatch]}),"fixture mismatch cleanup")
+        print("TASK_DIRECT_MIME_CONTENT_GAP_CONFIRMED (not content PASS)")
+    else:
+        denied(mismatch,"direct task content mismatch result")
+        print("TASK_DIRECT_MIME_CONTENT_REJECTED (investigate actual cause)")
+    print("ATTACHMENT_BUCKET_LIMITS_NATIVE_PASS")
+else:
+    print("ATTACHMENT_BUCKET_LIMITS_NOT_CONFIGURED (not policy PASS)")
 # Run the potentially aborting large unauthorized transport diagnostic only
 # after the real authenticated byte transfer tests; do not mask their result.
 before_rows,before_objects=minute_inventory()

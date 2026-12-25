@@ -47,3 +47,11 @@ test("minutes rejects fake MIME and unsafe content before pending row",()=>{
   assert.ok(edge.indexOf("if (!validateMinutesPayload")<edge.indexOf('"begin_minutes_attachment_upload"'));
   assert.ok(edge.indexOf("if (!validateMinutesPayload")<edge.indexOf(".upload(storage_path, file"));
 });
+
+import { taskFileMetadata } from "../../src/lib/taskAttachmentValidation.ts";
+test("task client selects canonical supported types and caps size",()=>{
+  assert.deepEqual(taskFileMetadata({name:"fixture.zip",type:"application/x-zip-compressed",size:9}),{ok:true,mime:"application/zip"});
+  assert.deepEqual(taskFileMetadata({name:"fixture.xlsx",type:"",size:9}),{ok:true,mime:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  assert.equal(taskFileMetadata({name:"fixture.exe",type:"application/octet-stream",size:9}).ok,false);
+  assert.equal(taskFileMetadata({name:"fixture.pdf",type:"application/pdf",size:50*1024*1024+1}).ok,false);
+});
