@@ -50,6 +50,25 @@ def protect_upload(match):
         return route
     return route.replace('client_max_body_size 50m;', 'client_max_body_size 50m;\n        proxy_request_buffering off;\n        proxy_buffering off;\n        proxy_set_header X-Spark-Client-IP $remote_addr;')
 text = re.sub(r'(?ms)^    location = /functions/v1/chat-attachment-upload \{.*?^    }', protect_upload, text)
+# Online only: this topology has an actual local TLS listener. Do not infer
+# HTTPS from a user-controlled header on an HTTP-only WAF/Airgap origin.
+if re.search(r'(?m)^\s*listen\s+(?:[^\s;]*:)?443\s+[^;]*\bssl\b[^;]*;', text):
+    rt = re.compile(r'(?m)^([ \t]*)location[ \t]+\^~[ \t]+/realtime/v1/[ \t]*\{[ \t]*$')
+    def require_wss(match):
+        end = re.search(r'(?m)^[ \t]*}[ \t]*$', text[match.end():])
+        if not end:
+            raise SystemExit("Unclosed Realtime location")
+        body = text[match.end():match.end()+end.start()]
+        gate_set = "set $spark_realtime_transport \"$scheme:$uri\";"
+        gate_if = "if ($spark_realtime_transport ~ \"^http:/realtime/v1/websocket(?:/|$)\") { return 403; }"
+        lines = [line.strip() for line in body.splitlines()]
+        if lines.count(gate_set)==1 and lines.count(gate_if)==1 and lines.index(gate_set)<lines.index(gate_if):
+            return match.group(0)
+        if '$spark_realtime_transport' in body:
+            raise SystemExit("Unrecognized Realtime transport policy")
+        indent = match.group(1) + '    '
+        return match.group(0) + '\n' + indent + gate_set + '\n' + indent + gate_if
+    text = rt.sub(require_wss, text)
 if marker in text or os.environ['UPLOAD_ONLY']=='1':
     path.write_text(text, encoding='utf-8')
     raise SystemExit(0)
@@ -92,6 +111,8 @@ routes = r'''
     # Browser clients use window.location.origin. Keep Supabase APIs on the
     # same public hostname as the frontend while Kong remains loopback-only.
     location ^~ /realtime/v1/ {
+        set $spark_realtime_transport "$scheme:$uri";
+        if ($spark_realtime_transport ~ "^http:/realtime/v1/websocket(?:/|$)") { return 403; }
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
