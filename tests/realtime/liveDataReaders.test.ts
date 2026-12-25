@@ -33,14 +33,33 @@ test('runtime flags follow authoritative shared snapshots, including deleted fla
 });
 
 test('forward target invalidation only reads destinations and never recreates Saved Messages',async()=>{
- let creations=0,reads=0;
- const client={rpc:async()=>{creations++;return{data:'saved'};},from:()=>({select:()=>({or:()=>({order:async()=>{reads++;return{data:[],error:null};}})})})};
- const path='/src/components/Chat/ForwardModal.tsx';const f=await liveReaderHarness([hook,path],client);
+ let creations=0,reads=0,policyCalls=0,activeTimers=0;
+ const client={
+  rpc:async(name:string,args:any)=>{assert.equal(name,'find_or_create_direct_conversation');assert.deepEqual(args,{user_a:'me',user_b:'me'});creations++;return{data:'saved'};},
+  from:(table:string)=>{assert.equal(table,'chat_conversations');return {select:()=>({or:()=>({order:async()=>{reads++;return{data:[],error:null};}})})};},
+  functions:{invoke:async()=>{policyCalls++;throw Error('Unexpected attachment policy request without destination');}},
+ };
+ const path='/src/components/Chat/ForwardModal.tsx';const attachment='/src/lib/attachmentAccess.ts';
+ const originalWindow=Object.getOwnPropertyDescriptor(globalThis,'window');
+ const originalDocument=Object.getOwnPropertyDescriptor(globalThis,'document');
+ const windowFixture=Object.assign(new EventTarget(),{setInterval(){activeTimers++;return 1;},clearInterval(){activeTimers--;}});
+ const documentFixture=Object.assign(new EventTarget(),{hidden:false});
+ Object.defineProperty(globalThis,'window',{value:windowFixture,configurable:true});
+ Object.defineProperty(globalThis,'document',{value:documentFixture,configurable:true});
+ let f:Awaited<ReturnType<typeof liveReaderHarness>>|undefined;
  try{
+  // Exercise the real added attachment-policy hook inside the same renderer,
+  // not a fake allow-policy; a text-only forward has no selected destination.
+  f=await liveReaderHarness([hook,path,attachment],client);
   const {ForwardModal}=await f.load(path);const props={body:'draft',fileUrl:null,currentUserId:'me',allUsers:[],senderName:'Me',onClose(){}};
   f.render(()=>ForwardModal(props));await Promise.resolve();f.render(()=>ForwardModal(props));
   const active=f.watches.findLast((w:any)=>!w.disposed && w.tables.includes('chat_conversations'));
   assert.ok(active);await active.refresh();await active.refresh();await active.refresh();
-  assert.equal(creations,1);assert.ok(reads>=3);
- }finally{await f.close();}
+  assert.equal(creations,1);assert.ok(reads>=3);assert.equal(policyCalls,0);assert.equal(activeTimers,1);
+ }finally{
+  await f?.close();
+  if(originalWindow)Object.defineProperty(globalThis,'window',originalWindow);else delete (globalThis as any).window;
+  if(originalDocument)Object.defineProperty(globalThis,'document',originalDocument);else delete (globalThis as any).document;
+ }
+ assert.equal(activeTimers,0);
 });

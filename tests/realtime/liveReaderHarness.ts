@@ -19,10 +19,10 @@ export async function liveReaderHarness(targets: string[], client: any = {}) {
   const server=await createServer({configFile:false,server:{middlewareMode:true},appType:'custom',ssr:{noExternal:['react-hot-toast']},plugins:[react(),{
     name:'live-reader-harness',enforce:'pre',
     transform(code,id){if(targets.some(target=>id.endsWith(target)))return code.replace(/from ['"]react['"]/g,"from 'virtual:reader-hooks'");},
-    resolveId(source){
+    resolveId(source,importer){
       if(source==='virtual:reader-hooks')return '\0reader-hooks';
       if(source.endsWith('/liveDataBus')||source==='./liveDataBus')return '\0reader-bus';
-      if(source.endsWith('/lib/supabase'))return '\0reader-client';
+      if(source.endsWith('/lib/supabase') || (source==='./supabase' && /\/src\/lib\/(?:attachmentAccess|chatAttachments)\.ts(?:\?|$)/.test(importer || '')))return '\0reader-client';
       if(source==='react-hot-toast')return '\0reader-toast';
       if(source==='./ChatConversationItem')return '\0reader-avatar';
     },
