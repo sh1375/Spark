@@ -263,11 +263,14 @@ cp -- "$(dirname "$0")/attachment_fixture_gateway.py" "$work/gateway.py"
 run -d --name "$gateway" --network-alias gateway --memory 256m --user 0:0 --cap-drop ALL --security-opt no-new-privileges --read-only \
  -v "$work/gateway.py:/fixture_gateway.py:ro" --entrypoint python3 "$pyimg" -B /fixture_gateway.py >/dev/null
 mark edge_start
+# Spark offline-safe router explicitly rejects VERIFY_JWT=true. Match its real
+# supported config; workers still verify authorization via requireFullAuthAccess
+# and the test requires both anonymous denial and outsider denial.
 run -d --name "$edge" --network-alias edge --memory 1g \
- -e SUPABASE_URL=http://gateway:8000 -e "SUPABASE_ANON_KEY=$anon" -e "SUPABASE_SERVICE_ROLE_KEY=$service" \
- -e "JWT_SECRET=$jwt" -e VERIFY_JWT=true -e SPARK_ALLOWED_ORIGINS=http://gateway:8000 -e DENO_DIR=/root/.cache/deno \
+ -e SUPABASE_URL=http://gateway:8000 -e SUPABASE_PUBLIC_URL=http://gateway:8000 -e "SUPABASE_DB_URL=postgres://postgres:$pw@db:5432/postgres" -e "SUPABASE_ANON_KEY=$anon" -e "SUPABASE_SERVICE_ROLE_KEY=$service" \
+ -e "JWT_SECRET=$jwt" -e VERIFY_JWT=false -e SPARK_ALLOWED_ORIGINS=http://gateway:8000 -e DENO_DIR=/root/.cache/deno \
  -v "$work/functions:/home/deno/functions:ro" -v "$net-deno:/root/.cache/deno" \
- --entrypoint edge-runtime "$edgeimg" start --main-service /home/deno/functions/main >/dev/null
+ --entrypoint edge-runtime "$edgeimg" start --user-worker-request-idle-timeout 150000 --main-service /home/deno/functions/main >/dev/null
 mark edge_readiness
 cp -- "$(dirname "$0")/attachment_edge_readiness.py" "$work/edge_readiness.py"
 run --rm -e "FIXTURE_ANON=$anon" --user 0:0 --cap-drop ALL --security-opt no-new-privileges --read-only \
