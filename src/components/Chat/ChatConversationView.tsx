@@ -264,7 +264,7 @@ export function ChatConversationView({
     const shouldScroll = !scroll || scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 100;
     const { data: msgs, error: msgsError } = await supabase
       .from('chat_messages')
-      .select('*')
+      .select('id,conversation_id,sender_id,body,message_type,status,reply_to_id,file_url,file_name,file_type,file_size,voice_url,voice_duration,is_edited,is_pinned,is_forwarded,forwarded_from_name,deleted_for_sender,deleted_for_receiver,deleted_for_all,read_by,mentioned_user_ids,created_at,updated_at')
       .eq('conversation_id', conversation.id)
       .eq('deleted_for_all', false)
       .or(`and(sender_id.eq.${currentUserId},deleted_for_sender.eq.false),and(sender_id.neq.${currentUserId},deleted_for_receiver.eq.false)`)
@@ -475,8 +475,11 @@ export function ChatConversationView({
     // Message not in DOM — fetch it from DB and inject into messages list
     const { data: msg } = await supabase
       .from('chat_messages')
-      .select('*')
+      .select('id,conversation_id,sender_id,body,message_type,status,reply_to_id,file_url,file_name,file_type,file_size,voice_url,voice_duration,is_edited,is_pinned,is_forwarded,forwarded_from_name,deleted_for_sender,deleted_for_receiver,deleted_for_all,read_by,mentioned_user_ids,created_at,updated_at')
       .eq('id', messageId)
+      .eq('conversation_id', conversation.id)
+      .eq('deleted_for_all', false)
+      .or(`and(sender_id.eq.${currentUserId},deleted_for_sender.eq.false),and(sender_id.neq.${currentUserId},deleted_for_receiver.eq.false)`)
       .maybeSingle();
     if (!msg) return;
 

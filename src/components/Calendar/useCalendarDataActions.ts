@@ -150,7 +150,7 @@ export function useCalendarDataActions(scope: Record<string, any>) {
   useEffect(() => { fetchMeetingsRef.current = () => fetchMeetings(); }, [fetchMeetings]);
 
   const fetchAllDayEvents = useCallback(async () => {
-    const { data } = await supabase.from('all_day_events').select('*');
+    const { data } = await supabase.from('all_day_events').select('id,title,type,date_jy,date_jm,date_jd,user_id');
     if (data) setAllDayEvents(data as any);
   }, []);
 
@@ -194,12 +194,12 @@ export function useCalendarDataActions(scope: Record<string, any>) {
     try {
       const userId = currentUserId ?? providedUserId;
       if (!userId) return;
-      const { data: own } = await supabase.from('calendars').select('*').eq('user_id', userId).order('created_at', { ascending: false });
+      const { data: own } = await supabase.from('calendars').select('id,name,type,description,is_active,enable_reminder,enable_overlap,color,created_at,user_id,is_occasions,is_personal_public').eq('user_id', userId).order('created_at', { ascending: false });
       const ownCals = (own || []) as CalendarEntry[];
       setCalendars(ownCals);
       const occasionsCalendar = ownCals.find((calendar) => calendar.is_occasions);
       if (occasionsCalendar) setOccasionsEnabled(occasionsCalendar.is_active);
-      const { data: subs } = await supabase.from('calendar_subscriptions').select('calendar_id, calendars(*)').eq('user_id', userId);
+      const { data: subs } = await supabase.from('calendar_subscriptions').select('calendar_id, calendars(id,name,type,description,is_active,enable_reminder,enable_overlap,color,created_at,user_id,is_occasions,is_personal_public)').eq('user_id', userId);
       const subCals = subs ? (subs.map((s: any) => s.calendars).filter(Boolean) as CalendarEntry[]) : [];
       setSubscribedCalendars(subCals);
       const newEnabledIds = new Set([...ownCals.map(c => c.id), ...subCals.map(c => c.id)]);

@@ -46,7 +46,7 @@ export function OrgStructurePage() {
     if (!liveRefreshRef.current) setLoading(true);
     try {
       const [{ data: orgData }, { data: u }, { data: p }, { data: m }, { data: pr }, { data: ld }, { data: hc, error: hcError }] = await Promise.all([
-        supabase.from('org_organizations').select('*').maybeSingle(),
+        supabase.from('org_organizations').select('id,name,short_name,description,logo_url,website').maybeSingle(),
         supabase.from('org_units').select('id,name,code,parent_id,manager_user_id,sort_order,created_at').order('sort_order').order('name'),
         supabase.from('org_positions').select('id,unit_id,title,level,parent_position_id,sort_order,color,icon,created_at').order('level').order('sort_order').order('title'),
         supabase.from('org_position_members').select('id,position_id,user_id,is_primary,assigned_at').order('is_primary', { ascending: false }),
