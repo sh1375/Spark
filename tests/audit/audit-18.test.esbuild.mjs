@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 
 const hookSource = new URL('../../src/features/auth/hooks/useAuthSession.ts', import.meta.url);
 
-function mountHook(supabase, localStorage, recordedSessions) {
+function mountHook(supabase, signOutSpark, recordedSessions) {
   const slots = [];
   const effects = [];
   let cursor = 0;
@@ -41,7 +41,7 @@ function mountHook(supabase, localStorage, recordedSessions) {
   };
   const mocks = new Map([
     ['react', react],
-    ['../../../lib/supabase', { supabase }],
+    ['../../../lib/supabase', { supabase, signOutSpark }],
     ['../services/clientHints', { collectClientHints: async () => ({}) }],
     ['../services/sessionEventContext', {
       createSessionContextRecorder: () => state => {
@@ -54,7 +54,6 @@ function mountHook(supabase, localStorage, recordedSessions) {
   const module = { exports };
   runInNewContext(outputText, {
     exports, module,
-    localStorage,
     require(id) {
       assert.ok(mocks.has(id), `Unexpected hook import: ${id}`);
       return mocks.get(id);
@@ -141,6 +140,7 @@ const invalidState = {
   hasVerifiedTotp: false,
   currentAal: null,
   isAdmin: false,
+  isSecurityAdmin: false,
   userPermissions: undefined,
 };
 
@@ -160,23 +160,23 @@ const newerState = {
   hasVerifiedTotp: true,
   currentAal: 'aal2',
   isAdmin: true,
+  isSecurityAdmin: false,
   userPermissions: { meetings: true },
 };
 
-test('a stale invalid bootstrap preserves the newer account after local sign-out resolves', { timeout: 3000 }, async () => {
-  const currentLogout = deferred();
-  const staleLogout = deferred();
-  const logoutGates = [currentLogout, staleLogout];
-  const bootstrapResults = [invalidBootstrap, invalidBootstrap, newerBootstrap];
-  const logoutOptions = [];
-  const removedKeys = [];
+// The hook no longer owns storage mutation; signOutSpark owns bounded revoke,
+// local cleanup and document replacement. These tests verify the hook's own
+// state and generation boundary. Storage/SDK behavior is tested separately by
+// sessionBoundary.test.ts and sessionLogoutScope.test.ts; neither is a native
+// browser or Auth service acceptance test.
+function fixture(bootstrapResults, initialSession = { user: { id: 'old-user' } }) {
+  const logoutGates = [];
+  const logoutScopes = [];
   const rpcCalls = [];
   const recordedSessions = [];
-  const authKey = 'meeting-manager-auth';
-  const storage = new Map([[authKey, 'synthetic-old-session']]);
-  let session = { user: { id: 'old-user' } };
-  let sessionReads = 0;
+  let session = initialSession;
   let subscriptions = 0;
+  let sessionReads = 0;
   const supabase = {
     auth: {
       async getSession() {
@@ -187,66 +187,102 @@ test('a stale invalid bootstrap preserves the newer account after local sign-out
         subscriptions++;
         return { data: { subscription: { unsubscribe() { subscriptions--; } } } };
       },
-      signOut(options) {
-        const gate = logoutGates[logoutOptions.length];
-        logoutOptions.push(options && { ...options });
-        assert.ok(gate, 'Unexpected sign-out');
-        return gate.promise;
-      },
     },
     async rpc(name) {
       const result = bootstrapResults[rpcCalls.length];
       rpcCalls.push(name);
       assert.equal(name, 'get_my_app_bootstrap_v1');
       assert.ok(result, 'Unexpected bootstrap call');
-      return result;
+      return await result;
+    },
+    from(table) {
+      assert.equal(table, 'profiles');
+      return {
+        select(columns) {
+          assert.equal(columns, 'is_security_admin, account_status');
+          return {
+            eq(key, value) {
+              assert.equal(key, 'user_id');
+              assert.equal(value, 'new-user');
+              return { async maybeSingle() { return { data: { is_security_admin: false, account_status: 'ACTIVE' } }; } };
+            },
+          };
+        },
+      };
     },
   };
-  const hook = mountHook(supabase, {
-    removeItem(key) {
-      removedKeys.push(key);
-      storage.delete(key);
-    },
-  }, recordedSessions);
+  const signOutSpark = scope => {
+    logoutScopes.push(scope);
+    const gate = deferred();
+    logoutGates.push(gate);
+    return gate.promise;
+  };
+  const hook = mountHook(supabase, signOutSpark, recordedSessions);
+  return {
+    hook, logoutScopes, logoutGates, rpcCalls, recordedSessions,
+    oldAccount() { session = { user: { id: 'old-user' } }; },
+    switchAccount() { session = { user: { id: 'new-user' } }; },
+    get subscriptions() { return subscriptions; },
+    get sessionReads() { return sessionReads; },
+    cleanup() { for (const gate of logoutGates) gate.resolve(false); hook.cleanup(); },
+  };
+}
 
+test('invalid bootstrap delegates local logout and fails closed even when server revoke is unconfirmed', { timeout: 3000 }, async () => {
+  const f = fixture([invalidBootstrap]);
   try {
-    const initial = hook.render();
-    assert.equal(initial.loading, true);
-    await until(() => logoutOptions.length === 1, 'initial local sign-out');
-    assert.deepEqual(logoutOptions, [{ scope: 'local' }]);
-    assert.deepEqual(removedKeys, [authKey]);
-    assert.equal(storage.has(authKey), false);
-    currentLogout.resolve({ error: null });
-    await until(() => !hook.render().loading, 'current invalid session to fail closed');
-    assert.deepEqual(snapshot(hook.render()), invalidState);
+    assert.equal(f.hook.render().loading, true);
+    await until(() => f.logoutScopes.length === 1, 'local logout delegate');
+    assert.deepEqual(f.logoutScopes, ['local']);
+    assert.equal(f.hook.render().isFullyAuthorized, false);
+    f.logoutGates[0].resolve(false);
+    await until(() => !f.hook.render().loading, 'invalid session to fail closed');
+    assert.deepEqual(snapshot(f.hook.render()), invalidState);
+    assert.deepEqual(f.recordedSessions, []);
+    assert.deepEqual(f.rpcCalls, ['get_my_app_bootstrap_v1']);
+  } finally { f.cleanup(); }
+});
 
-    storage.set(authKey, 'synthetic-old-session');
-    const staleRefresh = hook.render().refreshAccessState();
-    await until(() => logoutOptions.length === 2, 'stale refresh to reach local sign-out');
-    assert.deepEqual(logoutOptions, [{ scope: 'local' }, { scope: 'local' }]);
-    assert.deepEqual(removedKeys, [authKey, authKey]);
-    assert.equal(storage.has(authKey), false);
-    assert.deepEqual(snapshot(hook.render()), invalidState);
+test('a stale invalid bootstrap preserves the newer account state after local logout resolves', { timeout: 3000 }, async () => {
+  const f = fixture([invalidBootstrap, newerBootstrap], null);
+  try {
+    f.hook.render();
+    await until(() => !f.hook.render().loading, 'initial no-session bootstrap');
+    f.oldAccount();
+    const stale = f.hook.render().refreshAccessState();
+    await until(() => f.logoutScopes.length === 1, 'stale local logout delegate');
+    assert.equal(f.hook.render().isFullyAuthorized, false);
+    f.switchAccount();
+    await completed(f.hook.render().refreshAccessState(), 'new account refresh');
+    assert.deepEqual(snapshot(f.hook.render()), newerState);
+    assert.deepEqual(f.recordedSessions, ['new-session']);
+    f.logoutGates[0].resolve(true);
+    await completed(stale, 'stale local logout continuation');
+    // No storage behavior is mocked as a PASS.
+    assert.equal(f.sessionReads, 3);
+    assert.equal(f.subscriptions, 1);
+    assert.deepEqual(f.logoutScopes, ['local']);
+    assert.deepEqual(f.rpcCalls, Array(2).fill('get_my_app_bootstrap_v1'));
+    assert.deepEqual(snapshot(f.hook.render()), newerState);
+  } finally { f.cleanup(); }
+});
 
-    session = { user: { id: 'new-user' } };
-    storage.set(authKey, 'synthetic-new-session');
-    await completed(hook.render().refreshAccessState(), 'new account refresh');
-    assert.deepEqual(snapshot(hook.render()), newerState);
-    assert.deepEqual(recordedSessions, ['new-session']);
-
-    staleLogout.resolve({ error: null });
-    await completed(staleRefresh, 'stale refresh after local sign-out');
-    assert.equal(sessionReads, 3);
-    assert.deepEqual(rpcCalls, Array(3).fill('get_my_app_bootstrap_v1'));
-    assert.equal(subscriptions, 1);
-    assert.deepEqual(logoutOptions, [{ scope: 'local' }, { scope: 'local' }]);
-    assert.deepEqual(removedKeys, [authKey, authKey]);
-    assert.equal(storage.get(authKey), 'synthetic-new-session');
-    assert.deepEqual(snapshot(hook.render()), newerState,
-      'the stale bootstrap must preserve the newer account after local sign-out resolves');
-  } finally {
-    currentLogout.resolve({ error: null });
-    staleLogout.resolve({ error: null });
-    hook.cleanup();
-  }
+test('a delayed invalid bootstrap from a previous generation cannot start logout of a newer account', { timeout: 3000 }, async () => {
+  const old = deferred();
+  const f = fixture([old.promise, newerBootstrap], null);
+  try {
+    f.hook.render();
+    await until(() => !f.hook.render().loading, 'initial no-session bootstrap');
+    f.oldAccount();
+    const stale = f.hook.render().refreshAccessState();
+    await until(() => f.rpcCalls.length === 1, 'old bootstrap request');
+    f.switchAccount();
+    await completed(f.hook.render().refreshAccessState(), 'new account refresh');
+    assert.deepEqual(snapshot(f.hook.render()), newerState);
+    old.resolve(invalidBootstrap);
+    await completed(stale, 'delayed stale bootstrap continuation');
+    assert.deepEqual(f.logoutScopes, []);
+    assert.deepEqual(f.recordedSessions, ['new-session']);
+    assert.deepEqual(snapshot(f.hook.render()), newerState);
+  } finally { old.resolve(invalidBootstrap); f.cleanup(); }
 });
