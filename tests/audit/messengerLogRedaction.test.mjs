@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {transform} from 'esbuild';
 import {webcrypto,createHash} from 'node:crypto';
+import {telegramBotApiUrl} from '../../supabase/functions/_shared/telegramUrls.ts';
 const secret='fixture-webhook-secret';
 const proof=createHash('sha256').update('spark:bale:gateway:v2:'+secret).digest('hex');
 
@@ -13,7 +14,7 @@ async function load(name, client, fakeFetch, logs) {
   const {code}=await transform(src,{loader:'ts'});
   let handler;
   vm.runInNewContext(code,{
-    Request,Response,URL,TextEncoder,crypto:webcrypto,
+    Request,Response,URL,TextEncoder,crypto:webcrypto,telegramBotApiUrl,
     Deno:{serve(fn){handler=fn;},env:{get(k){return {BALE_VERIFIED_GATEWAY:'true',SUPABASE_URL:'https://db.example.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture-service-role',BALE_BOT_TOKEN:'fixture-bot'}[k];}}},
     createClient(){return name==="bale-webhook" ? {...client,from(){const q={select(){return q;},eq(){return q;},async maybeSingle(){return {data:{is_active:true,webhook_secret:secret,bot_token:"fixture-bot"},error:null};}};return q;}} : client;},fetch:fakeFetch,
     console:Object.fromEntries(['log','warn','error'].map(k=>[k,(...args)=>logs.push(args.map(String).join(' '))]))
@@ -29,7 +30,7 @@ test('Telegram audit does not persist link nonce or arbitrary message text; toke
  const client={async rpc(name,args){assert.equal(name,"consume_telegram_link_token_service");lookups.push(args.p_token);return {data:{ok:false},error:null};},from(table){
   if(table==='audit_logs')return {async insert(row){audit.push(row);return {error:null};}};
   const q={select(){return q;},eq(key,value){if(table==='telegram_link_tokens'&&key==='token')lookups.push(value);return q;},gt(){return q;},
-   async maybeSingle(){return table==='social_channel_configs'?{data:{is_active:true,bot_token:'fixture-bot',webhook_secret:secret}}:{data:null,error:null};}};
+   async maybeSingle(){return table==='social_channel_configs'?{data:{is_active:true,bot_token:'123456789:synthetic_token_not_a_real_secret',webhook_secret:secret}}:{data:null,error:null};}};
   return q;
  }};
  let sends=0;
