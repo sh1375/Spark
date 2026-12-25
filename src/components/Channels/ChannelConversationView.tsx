@@ -8,7 +8,7 @@ import toast from 'react-hot-toast';
 import { Users } from 'lucide-react';
 import moment from 'moment-jalaali';
 import {
-  Channel, ChannelMessage, ChannelMember, ChannelProfile,
+  Channel, ChannelMessage, ChannelMember, ChannelProfile, ChannelPinnedPreview,
   MessageWithMeta, MemberRole, GroupTask, GroupTaskAssignment,
 } from './types';
 import { ChannelMessageItem } from './ChannelMessageItem';
@@ -115,8 +115,8 @@ export function ChannelConversationView({ channel, currentUserId, allProfiles, o
   const [_stars, setStars] = useState<{ message_id: string }[]>([]);
   const [members, setMembers] = useState<MemberWithProfile[]>([]);
   const [myRole, setMyRole] = useState<MemberRole | null>(null);
-  const [pinnedMsgs, setPinnedMsgs] = useState<ChannelMessage[]>([]);
-  const [privatePins, setPrivatePins] = useState<ChannelMessage[]>([]);
+  const [pinnedMsgs, setPinnedMsgs] = useState<ChannelPinnedPreview[]>([]);
+  const [privatePins, setPrivatePins] = useState<ChannelPinnedPreview[]>([]);
   const [groupTasks, setGroupTasks] = useState<GroupTask[]>([]);
   const [replyTarget, setReplyTarget] = useState<ChannelMessage | null>(null);
   const [editTarget, setEditTarget] = useState<MessageWithMeta | null>(null);
@@ -154,7 +154,7 @@ export function ChannelConversationView({ channel, currentUserId, allProfiles, o
   const fetchTags = useCallback(async () => {
     if (!currentUserId || channel.type !== 'group') return;
     const { data, error } = await supabase.from('channel_message_tag_assignments')
-      .select('message_id, chat_tags(*), channel_messages!inner(channel_id)').eq('user_id', currentUserId)
+      .select('message_id, chat_tags(id,name,color,user_id), channel_messages!inner(channel_id)').eq('user_id', currentUserId)
       .eq('channel_messages.channel_id', channel.id);
     if (error) return;
     const grouped: Record<string, ChatTag[]> = {};
@@ -168,8 +168,9 @@ export function ChannelConversationView({ channel, currentUserId, allProfiles, o
 
   const fetchMessages = useCallback(async () => {
     const { data: msgs } = await supabase
-      .from('channel_messages').select('*')
+      .from('channel_messages').select('id,channel_id,sender_id,body,message_type,reply_to_id,is_pinned,pinned_by,is_edited,deleted_for_all,read_by,mentioned_user_ids,file_url,file_name,file_type,file_size,voice_url,voice_duration,created_at,updated_at')
       .eq('channel_id', channel.id)
+      .eq('deleted_for_all', false)
       .order('created_at', { ascending: false });
 
     const msgIds = (msgs || []).map(m => m.id);
@@ -218,7 +219,7 @@ export function ChannelConversationView({ channel, currentUserId, allProfiles, o
   }, [channel.id, currentUserId]);
 
   const fetchPinned = useCallback(async () => {
-    const { data: adminPinned } = await supabase.from('channel_messages').select('*')
+    const { data: adminPinned } = await supabase.from('channel_messages').select('id,body,pinned_by,message_type')
       .eq('channel_id', channel.id).eq('is_pinned', true).eq('deleted_for_all', false)
       .order('created_at', { ascending: false });
     setPinnedMsgs(adminPinned || []);
@@ -230,8 +231,8 @@ export function ChannelConversationView({ channel, currentUserId, allProfiles, o
         .eq('user_id', currentUserId);
       if (myPins && myPins.length > 0) {
         const ids = myPins.map((p: any) => p.message_id);
-        const { data: privateMsgs } = await supabase.from('channel_messages').select('*')
-          .in('id', ids).eq('deleted_for_all', false);
+        const { data: privateMsgs } = await supabase.from('channel_messages').select('id,body,pinned_by,message_type')
+          .eq('channel_id', channel.id).in('id', ids).eq('deleted_for_all', false);
         setPrivatePins(privateMsgs || []);
       } else {
         setPrivatePins([]);

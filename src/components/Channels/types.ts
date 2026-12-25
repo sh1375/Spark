@@ -48,6 +48,8 @@ export interface ChannelMessage {
   updated_at: string;
 }
 
+export type ChannelPinnedPreview = Pick<ChannelMessage, 'id' | 'body' | 'pinned_by' | 'message_type'>;
+
 export interface ChannelMessageReaction {
   id: string;
   message_id: string;

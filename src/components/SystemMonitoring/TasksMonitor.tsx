@@ -38,7 +38,7 @@ function TasksMonitor({ profiles }: { profiles: Profile[] }) {
     if (error) { toast.error('خطا در بارگذاری اقدامات'); setLoading(false); return; }
 
     const rows = await Promise.all((data || []).map(async (t: any) => {
-      const { data: wf } = await supabase.from('task_workflow').select('*').eq('task_id', t.id).order('created_at');
+      const { data: wf } = await supabase.from('task_workflow_steps').select('id,task_id,actor_id,action,from_user_id,to_user_id,note,created_at').eq('task_id', t.id).order('created_at');
       const steps: TaskWorkflowStep[] = (wf || []).map((s: any) => ({
         ...s,
         actor_name: profiles.find(p => p.user_id === s.actor_id)?.full_name || null,

@@ -1,9 +1,10 @@
 import { Pin, Star, X, AtSign } from 'lucide-react';
-import type { ChannelMessage, ChannelProfile, MessageWithMeta } from '../types';
+import { safeMessagePreview } from '../../../features/messaging/confidentialPreview';
+import type { ChannelPinnedPreview, ChannelProfile, MessageWithMeta } from '../types';
 
 export function PinnedPopup({ pinnedMsgs, privatePins, profiles, onScrollTo, onClose }: {
-  pinnedMsgs: ChannelMessage[];
-  privatePins: ChannelMessage[];
+  pinnedMsgs: ChannelPinnedPreview[];
+  privatePins: ChannelPinnedPreview[];
   profiles: ChannelProfile[];
   onScrollTo: (id: string) => void;
   onClose: () => void;
@@ -36,7 +37,7 @@ export function PinnedPopup({ pinnedMsgs, privatePins, profiles, onScrollTo, onC
                   <Pin className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-amber-500" />
                   <div className="min-w-0 flex-1">
                     {pinner && <p className="mb-0.5 text-[9px] text-amber-600 dark:text-amber-300">پین شده توسط {pinner.full_name || pinner.email}</p>}
-                    <p className="truncate text-[11px] text-slate-700 dark:text-slate-300">{m.body || '📎 فایل'}</p>
+                    <p className="truncate text-[11px] text-slate-700 dark:text-slate-300">{safeMessagePreview(m.message_type, m.body || '📎 فایل')}</p>
                   </div>
                 </button>
               );
@@ -47,7 +48,7 @@ export function PinnedPopup({ pinnedMsgs, privatePins, profiles, onScrollTo, onC
                 <Pin className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-indigo-500" />
                 <div className="min-w-0 flex-1">
                   <p className="mb-0.5 text-[9px] text-indigo-600 dark:text-indigo-300">پین خصوصی</p>
-                  <p className="truncate text-[11px] text-slate-700 dark:text-slate-300">{m.body || '📎 فایل'}</p>
+                  <p className="truncate text-[11px] text-slate-700 dark:text-slate-300">{safeMessagePreview(m.message_type, m.body || '📎 فایل')}</p>
                 </div>
               </button>
             ))}
@@ -91,7 +92,7 @@ export function StarredPanel({ starredMsgs, onScrollTo, onClose }: {
                 <Star className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 fill-yellow-400 text-yellow-400" />
                 <div className="min-w-0 flex-1">
                   <p className="mb-0.5 text-[9px] text-slate-400">{m.senderProfile?.full_name || m.senderProfile?.email || 'کاربر'}</p>
-                  <p className="truncate text-xs text-slate-700 dark:text-slate-300">{m.body || '📎 فایل'}</p>
+                  <p className="truncate text-xs text-slate-700 dark:text-slate-300">{safeMessagePreview(m.message_type, m.body || '📎 فایل')}</p>
                 </div>
               </button>
             ))
