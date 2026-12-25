@@ -1,9 +1,9 @@
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { MessageSquare, ListFilter as Filter, Search, EllipsisVertical as MoreVertical, Trash2, GitBranch, X, Loader as Loader2, RefreshCw, Lock, Eye, Hash as ChannelIcon } from 'lucide-react';
+import { MessageSquare, ListFilter as Filter, Search, EllipsisVertical as MoreVertical, Trash2, GitBranch, X, Loader as Loader2, RefreshCw, Lock, Hash as ChannelIcon } from 'lucide-react';
 import { type ChatConversation, type ChatMessage, type ChannelRow, type ChannelMsgRow, type Profile } from './types';
-import { toJalaliTime, toJalali, jalaliToGregorian, SEL, SUPERADMIN_CODE } from './utils';
-import { Badge2, DataField, maskConfidential } from './DisplayComponents';
+import { toJalaliTime, toJalali, jalaliToGregorian, SEL } from './utils';
+import { Badge2, DataField } from './DisplayComponents';
 import { JalaliInput } from './JalaliInput';
 import { ChatFlowModal } from './ChatFlowModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
@@ -25,37 +25,29 @@ function ChatMonitor({ profiles }: { profiles: Profile[] }) {
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
   const [flowConv, setFlowConv] = useState<ChatConversation | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [superAdminCode, setSuperAdminCode] = useState('');
-  const [superAdminVerified, setSuperAdminVerified] = useState(false);
-  const [showCodeInput, setShowCodeInput] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const loadConvs = useCallback(async () => {
     if (!liveRefreshRef.current) setLoading(true);
-    const { data, error } = await supabase.from('chat_conversations').select('*').order('created_at', { ascending: false });
+    const { data, error } = await supabase.from('chat_conversations').select('id,participant_a,participant_b,created_by,created_at').order('created_at', { ascending: false });
     if (error) { toast.error('خطا در بارگذاری چت'); setLoading(false); return; }
 
     const rows = await Promise.all((data || []).map(async (c: any) => {
       const { count } = await supabase.from('chat_messages').select('id', { count: 'exact', head: true }).eq('conversation_id', c.id);
-      const { data: msgs } = await supabase
-        .from('chat_messages')
-        .select('id, conversation_id, sender_id, body, message_type, created_at')
-        .eq('conversation_id', c.id)
-        .order('created_at', { ascending: false })
-        .limit(5);
+      const { data: msgs } = await (supabase as any).rpc('spark_monitor_chat_preview_v1', { p_conversation_id: c.id });
 
       const lastMsgAt = msgs && msgs.length > 0 ? msgs[0].created_at : null;
 
       const messages: ChatMessage[] = (msgs || []).reverse().map((msg: any) => ({
         ...msg,
-        content: msg.body || msg.content || '',
+        content: msg.message_type === 'confidential' ? 'پیام محرمانه' : (msg.body || ''),
         message_type: msg.message_type || null,
         sender_name: profiles.find(p => p.user_id === msg.sender_id)?.full_name || null,
       }));
 
       return {
-        ...c,
-        creator_name: profiles.find(p => p.user_id === c.creator_id)?.full_name || null,
+        id: c.id, type: 'direct', name: null, creator_id: c.created_by, participant_ids: [...new Set([c.participant_a,c.participant_b])], created_at: c.created_at,
+        creator_name: profiles.find(p => p.user_id === c.created_by)?.full_name || null,
         message_count: count ?? 0,
         last_message_at: lastMsgAt,
         messages,
@@ -67,20 +59,16 @@ function ChatMonitor({ profiles }: { profiles: Profile[] }) {
 
   const loadChannels = useCallback(async () => {
     if (!liveRefreshRef.current) setLoading(true);
-    const { data, error } = await supabase.from('channels').select('*').order('created_at', { ascending: false });
+    const { data, error } = await supabase.from('channels').select('id,name,type,is_private,created_by,created_at,member_count,last_message_at').order('created_at', { ascending: false });
     if (error) { toast.error('خطا در بارگذاری کانال‌ها'); setLoading(false); return; }
 
     const rows = await Promise.all((data || []).map(async (ch: any) => {
       const { count } = await supabase.from('channel_messages').select('id', { count: 'exact', head: true }).eq('channel_id', ch.id);
-      const { data: msgs } = await supabase
-        .from('channel_messages')
-        .select('id, channel_id, sender_id, body, message_type, created_at')
-        .eq('channel_id', ch.id)
-        .order('created_at', { ascending: false })
-        .limit(5);
+      const { data: msgs } = await (supabase as any).rpc('spark_monitor_channel_preview_v1', { p_channel_id: ch.id });
 
       const messages: ChannelMsgRow[] = (msgs || []).reverse().map((msg: any) => ({
         ...msg,
+        body: msg.message_type === 'confidential' ? 'پیام محرمانه' : (msg.body || ''),
         sender_name: profiles.find(p => p.user_id === msg.sender_id)?.full_name || null,
       }));
 
@@ -201,27 +189,10 @@ function ChatMonitor({ profiles }: { profiles: Profile[] }) {
         )}
       </div>
 
-      {/* Superadmin code for confidential messages */}
+      {/* Confidential content is never exposed by the monitoring endpoint. */}
       <div className="flex items-center gap-3 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-700 rounded-xl px-4 py-3">
         <Lock className="w-4 h-4 text-orange-500 flex-shrink-0" />
-        <span className="text-xs text-orange-700 dark:text-orange-300 flex-1">پیام‌های محرمانه نیاز به کد سوپرادمین دارند</span>
-        {superAdminVerified ? (
-          <span className="flex items-center gap-1 text-xs text-green-600 dark:text-green-400 font-medium">
-            <Eye className="w-3.5 h-3.5" />دسترسی فعال است
-          </span>
-        ) : showCodeInput ? (
-          <div className="flex items-center gap-2">
-            <input type="password" value={superAdminCode} onChange={e => setSuperAdminCode(e.target.value)}
-              placeholder="کد سوپرادمین" className="px-3 py-1.5 text-sm border border-orange-300 dark:border-orange-600 rounded-lg bg-white dark:bg-gray-700 text-gray-800 dark:text-white w-36 focus:outline-none focus:ring-2 focus:ring-orange-500" dir="ltr" />
-            <button onClick={() => {
-              if (superAdminCode === SUPERADMIN_CODE) { setSuperAdminVerified(true); toast.success('دسترسی محرمانه فعال شد'); }
-              else { toast.error('کد اشتباه است'); setSuperAdminCode(''); }
-              setShowCodeInput(false);
-            }} className="px-3 py-1.5 bg-orange-500 text-white text-xs rounded-lg hover:bg-orange-600">تایید</button>
-          </div>
-        ) : (
-          <button onClick={() => setShowCodeInput(true)} className="px-3 py-1.5 bg-orange-100 dark:bg-orange-800 text-orange-700 dark:text-orange-300 text-xs rounded-lg hover:bg-orange-200 dark:hover:bg-orange-700">وارد کردن کد</button>
-        )}
+        <span className="text-xs text-orange-700 dark:text-orange-300 flex-1">محتوای پیام‌های محرمانه در بخش مانیتورینگ نمایش داده نمی‌شود.</span>
       </div>
 
       {loading ? (
@@ -265,7 +236,7 @@ function ChatMonitor({ profiles }: { profiles: Profile[] }) {
                             <div className="flex-1 min-w-0">
                               <span className="text-xs font-medium text-gray-600 dark:text-gray-300 ml-1">{msg.sender_name || '—'}</span>
                               <span className="text-xs text-gray-300 dark:text-gray-600 ml-1">{toJalaliTime(msg.created_at)}</span>
-                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{maskConfidential(msg.content || msg.body || '', msg.message_type, superAdminVerified)}</p>
+                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{msg.content}</p>
                             </div>
                           </div>
                         ))}
@@ -320,7 +291,7 @@ function ChatMonitor({ profiles }: { profiles: Profile[] }) {
                         <div className="flex-1 min-w-0">
                           <span className="text-xs font-medium text-gray-600 dark:text-gray-300 ml-1">{msg.sender_name || '—'}</span>
                           <span className="text-xs text-gray-300 dark:text-gray-600 ml-1">{toJalaliTime(msg.created_at)}</span>
-                          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{maskConfidential(msg.body || '', msg.message_type, superAdminVerified)}</p>
+                          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{msg.body}</p>
                         </div>
                       </div>
                     ))}
