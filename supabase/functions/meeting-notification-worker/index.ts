@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.112.3';
 import { requireFullAuthAccess } from '../_shared/requireFullAuthAccess.ts';
 import { runMeetingNotificationBatch } from '../_shared/recurringDelivery.ts';
+import { boundedBusinessJson } from '../_shared/boundedBusinessJson.ts';
 
 const cors = { 'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Info, Apikey, X-Meeting-Worker-Token' };
@@ -22,10 +23,14 @@ Deno.serve(async req => {
     const auth = await requireFullAuthAccess(req);
     if (!auth.ok || !auth.userId) return json({ error: 'AUTH_ACCESS_RESTRICTED' }, auth.error?.status ?? 403);
     actorId = auth.userId;
-    let body: any;
-    try { body = await req.json(); } catch { return json({ error: 'invalid_body' }, 400); }
-    if (typeof body?.seriesId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.seriesId)) return json({ error: 'series_id_required' }, 400);
-    seriesId = body.seriesId;
+    const parsed = await boundedBusinessJson(req);
+    if (parsed.ok === false) return json({ error: parsed.error }, parsed.status);
+    const requestedSeries = parsed.value.seriesId;
+    if (Object.keys(parsed.value).some(key => key !== 'seriesId') ||
+        typeof requestedSeries !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedSeries)) {
+      return json({ error: 'series_id_required' }, 400);
+    }
+    seriesId = requestedSeries;
   }
   try { return json(await runMeetingNotificationBatch(client, key, actorId, seriesId)); }
   catch { return json({ error: 'delivery_unavailable' }, 503); }

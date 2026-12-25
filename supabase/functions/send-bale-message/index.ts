@@ -1,5 +1,6 @@
 import { withCors } from "../_shared/cors.ts";
 import { deliverBaleNotification } from '../_shared/baleDelivery.ts';
+import { boundedBusinessJson } from '../_shared/boundedBusinessJson.ts';
 import { createClient } from "npm:@supabase/supabase-js@2.111.0";
 import {
   requireFullAuthAccess,
@@ -29,16 +30,17 @@ Deno.serve(withCors(async (req: Request) => {
 
   const callerUserId = authResult.userId!;
 
-  let body: { userId?: string; text?: string };
-  try {
-    body = await req.json();
-  } catch {
+  // Notification text can be multibyte; allow a larger but finite byte budget.
+  const parsed = await boundedBusinessJson(req, 64 * 1024);
+  if (parsed.ok === false) return json({ ok: false, error: parsed.error }, parsed.status);
+  if (Object.keys(parsed.value).some(key => key !== 'userId' && key !== 'text')) {
     return json({ ok: false, error: "بدنه درخواست نامعتبر" }, 400);
   }
-
-  const { userId, text } = body;
-  if (!userId || typeof userId !== "string") return json({ ok: false, error: "userId لازم است" }, 400);
-  if (!text || typeof text !== "string") return json({ ok: false, error: "text لازم است" }, 400);
+  const { userId, text } = parsed.value;
+  if (typeof userId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(userId)) {
+    return json({ ok: false, error: "userId نامعتبر است" }, 400);
+  }
+  if (typeof text !== "string" || !text.trim()) return json({ ok: false, error: "text لازم است" }, 400);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;

@@ -2,6 +2,7 @@ import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2.111.0";
 import { deniedResponse, requireFullAuthAccess } from "../_shared/requireFullAuthAccess.ts";
+import { dashboardDecisions, dashboardSummary } from "./response.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -67,7 +68,7 @@ Deno.serve(withCors(async (req: Request) => {
       });
     }
 
-    return new Response(JSON.stringify({ ok: true, data }), { status: 200, headers: corsHeaders });
+    return new Response(JSON.stringify({ ok: true, data: dashboardDecisions(data) }), { status: 200, headers: corsHeaders });
   }
 
   const { data, error } = await service.rpc("get_management_dashboard_for_user_v1", {
@@ -82,5 +83,5 @@ Deno.serve(withCors(async (req: Request) => {
     });
   }
 
-  return new Response(JSON.stringify({ ok: true, data }), { status: 200, headers: corsHeaders });
+  return new Response(JSON.stringify({ ok: true, data: dashboardSummary(data) }), { status: 200, headers: corsHeaders });
 }));

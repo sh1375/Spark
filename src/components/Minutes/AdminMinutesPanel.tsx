@@ -1,6 +1,7 @@
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import { literalContainsFilter } from '../../lib/postgrestLiteralSearch';
 import { usePermissions } from '../../context/PermissionsContext';
 import { ADMIN_MINUTES_STATUSES } from './AdminMinutesControls';
 import type { MinutesStatus } from './types';
@@ -27,7 +28,7 @@ export function AdminMinutesPanel() {
       setLoading(true); setError('');
       let query = supabase.from('minutes').select('id,meeting_title_snapshot,meeting_date_snapshot,status')
         .order('updated_at', { ascending: false }).order('id').range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-      if (search.trim()) query = query.ilike('meeting_title_snapshot', `%${search.trim().replace(/[\\%_]/g, '\\$&')}%`);
+      if (search.trim()) query = query.filter('meeting_title_snapshot', ...literalContainsFilter(search.trim()));
       void query.then(({ data, error: loadError }) => {
         if (!active) return;
         if (loadError) { setError('بارگذاری اسناد ناموفق بود. دوباره تلاش کنید.'); setRows([]); }

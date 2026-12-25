@@ -2,6 +2,7 @@ import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Search, SlidersHorizontal, X, ChevronDown, Star, GitFork } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { literalContainsFilter } from '../../lib/postgrestLiteralSearch';
 import moment from 'moment-jalaali';
 import type { ChannelProfile, GroupTask } from './types';
 import { MultiToggleFilterOption, SingleSelectFilterOption } from '../../shared/ui/ActionFilterOptions';
@@ -127,7 +128,7 @@ export function ChannelActionsPanel({ currentUserId, channelId, channelName, all
         .limit(60);
 
       if (channelId) q = q.eq('channel_id', channelId);
-      if (query.trim()) q = q.ilike('body', `%${query.trim()}%`);
+      if (query.trim()) q = q.filter('body', ...literalContainsFilter(query.trim()));
       if (fromDate) q = q.gte('created_at', fromDate);
 
       const msgTypeFilters: string[] = [];

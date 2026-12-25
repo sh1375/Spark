@@ -1,5 +1,6 @@
 import moment from 'moment-jalaali';
 import { supabase } from '../../lib/supabase';
+import { literalContainsFilter } from '../../lib/postgrestLiteralSearch';
 import { meetingLocalDate } from '../../features/meetings/meetingLocalDate';
 import { jalaliDayRange, jalaliToGregorianIso } from '../../lib/sparkDateUtils';
 import type {
@@ -8,15 +9,25 @@ import type {
   SparkMeetingPrefill,
 } from './SparkAssistantTypes';
 
+function requiredLookupText(value: unknown, message: string): string {
+  if (typeof value !== 'string') throw new Error(message);
+  const text = value.trim();
+  if (!text || text.length > 512 || /[\u0000-\u001f\u007f]/.test(text)) throw new Error(message);
+  return text;
+}
+
 async function execSendMessage(cmd: ParsedCommand, userId: string): Promise<string> {
-  if (!cmd.targetUser) throw new Error('نام گیرنده مشخص نیست');
+  const target = requiredLookupText(cmd.targetUser, 'نام گیرنده مشخص یا معتبر نیست');
   if (!cmd.messageBody?.trim()) throw new Error('متن پیام مشخص نیست');
 
   const resolvedBody = cmd.messageBody.trim();
   const messageType = cmd.messageImportance === 'urgent' ? 'urgent' : cmd.messageImportance === 'important' ? 'important' : 'normal';
   const label = messageType === 'urgent' ? ' اورژانسی' : messageType === 'important' ? ' مهم' : '';
 
-  const { data: profiles } = await supabase.from('profiles_public').select('user_id, full_name').ilike('full_name', `%${cmd.targetUser}%`).limit(5);
+  const { data: profiles, error: profileError } = await supabase.from('profiles_public').select('user_id, full_name')
+    .filter('full_name', ...literalContainsFilter(target)).limit(2);
+  if (profileError) throw new Error('جستجوی گیرنده ناموفق بود');
+  if (profiles && profiles.length > 1) throw new Error('چند گیرنده با این نام وجود دارند؛ نام دقیق‌تری وارد کنید');
   if (profiles?.length) {
     const recipient = profiles[0];
     const { data: conversationId, error: conversationError } = await supabase.rpc('find_or_create_direct_conversation', { user_a: userId, user_b: recipient.user_id });
@@ -26,8 +37,12 @@ async function execSendMessage(cmd: ParsedCommand, userId: string): Promise<stri
     return `✅ پیام${label} به ${recipient.full_name} ارسال شد.`;
   }
 
-  const channelQuery = cmd.targetUser.replace(/^گروه\s*/i, '').trim();
-  const { data: channels } = await supabase.from('channels').select('id, name, type').ilike('name', `%${channelQuery}%`).limit(3);
+  const channelQuery = target.replace(/^گروه\s*/i, '').trim();
+  if (!channelQuery) throw new Error('نام گروه مشخص نیست');
+  const { data: channels, error: channelError } = await supabase.from('channels').select('id, name, type')
+    .filter('name', ...literalContainsFilter(channelQuery)).limit(2);
+  if (channelError) throw new Error('جستجوی گروه ناموفق بود');
+  if (channels && channels.length > 1) throw new Error('چند گروه با این نام وجود دارند؛ نام دقیق‌تری وارد کنید');
   if (channels?.length) {
     const channel = channels[0];
     const { data: member } = await supabase.from('channel_members').select('id').eq('channel_id', channel.id).eq('user_id', userId).maybeSingle();
@@ -51,13 +66,15 @@ async function execCreateTask(cmd: ParsedCommand, userId: string): Promise<strin
   let assigneeId = userId;
   let assigneeName = myProfile?.full_name || 'من';
   if (cmd.taskAssigneeName) {
-    const { data: assigneeProfile } = await supabase.from('profiles_public').select('user_id, full_name').ilike('full_name', `%${cmd.taskAssigneeName}%`).limit(1).maybeSingle();
-    if (assigneeProfile) {
-      assigneeId = assigneeProfile.user_id;
-      assigneeName = assigneeProfile.full_name || cmd.taskAssigneeName;
-    } else {
-      assigneeName = cmd.taskAssigneeName;
-    }
+    const target = requiredLookupText(cmd.taskAssigneeName, 'نام مسئول اقدام معتبر نیست');
+    const { data: assignees, error: assigneeError } = await supabase.from('profiles_public').select('user_id, full_name')
+      .filter('full_name', ...literalContainsFilter(target)).limit(2);
+    if (assigneeError) throw new Error('جستجوی مسئول اقدام ناموفق بود');
+    if (!assignees?.length) throw new Error('مسئول اقدام یافت نشد؛ نام دقیق را وارد کنید');
+    if (assignees.length > 1) throw new Error('چند مسئول با این نام وجود دارند؛ نام دقیق‌تری وارد کنید');
+    const assigneeProfile = assignees[0];
+    assigneeId = assigneeProfile.user_id;
+    assigneeName = assigneeProfile.full_name || target;
   }
 
   const { error } = await supabase.from('tasks').insert({
@@ -129,13 +146,15 @@ async function execListMeetingsOnDate(cmd: ParsedCommand, userId: string): Promi
 }
 
 async function execRescheduleMeeting(cmd: ParsedCommand, userId: string): Promise<string> {
-  if (!cmd.meetingSubjectQuery) throw new Error('موضوع جلسه مشخص نشده');
+  const subject = requiredLookupText(cmd.meetingSubjectQuery, 'موضوع جلسه مشخص یا معتبر نیست');
   if (cmd.timeDeltaMinutes === undefined || cmd.timeDeltaMinutes === 0) throw new Error('مقدار جابجایی زمانی مشخص نشده');
-  const { data: meetings } = await supabase.from('meetings')
+  const { data: meetings, error: lookupError } = await supabase.from('meetings')
     .select('id, subject, start_time, end_time, user_id, participant_user_ids, notify_users')
-    .ilike('subject', `%${cmd.meetingSubjectQuery}%`)
+    .filter('subject', ...literalContainsFilter(subject))
     .or(`user_id.eq.${userId},participant_user_ids.cs.{"${userId}"}`)
-    .limit(1);
+    .limit(2);
+  if (lookupError) throw new Error('جستجوی جلسه ناموفق بود');
+  if (meetings && meetings.length > 1) throw new Error('چند جلسه با این موضوع وجود دارند؛ موضوع دقیق‌تری وارد کنید');
   if (!meetings?.length) return `❌ جلسه‌ای با موضوع "${cmd.meetingSubjectQuery}" یافت نشد.`;
   const meeting = meetings[0];
   if (!meeting.start_time) return `⚠️ جلسه "${meeting.subject}" زمان ثبت‌شده‌ای ندارد.`;
@@ -160,12 +179,14 @@ async function execRescheduleMeeting(cmd: ParsedCommand, userId: string): Promis
 }
 
 async function execCancelMeeting(cmd: ParsedCommand, userId: string): Promise<string> {
-  if (!cmd.meetingSubjectQuery) throw new Error('موضوع جلسه مشخص نشده');
-  const { data: meetings } = await supabase.from('meetings')
+  const subject = requiredLookupText(cmd.meetingSubjectQuery, 'موضوع جلسه مشخص یا معتبر نیست');
+  const { data: meetings, error: lookupError } = await supabase.from('meetings')
     .select('id, subject, start_time, user_id, participant_user_ids, notify_users')
-    .ilike('subject', `%${cmd.meetingSubjectQuery}%`)
+    .filter('subject', ...literalContainsFilter(subject))
     .or(`user_id.eq.${userId},participant_user_ids.cs.{"${userId}"}`)
-    .limit(1);
+    .limit(2);
+  if (lookupError) throw new Error('جستجوی جلسه ناموفق بود');
+  if (meetings && meetings.length > 1) throw new Error('چند جلسه با این موضوع وجود دارند؛ موضوع دقیق‌تری وارد کنید');
   if (!meetings?.length) return `❌ جلسه‌ای با موضوع "${cmd.meetingSubjectQuery}" یافت نشد.`;
   const meeting = meetings[0];
   const { error } = await supabase.from('meetings').update({ status_type: 'cancelled', status: 'لغو شد' }).eq('id', meeting.id);

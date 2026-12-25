@@ -3,8 +3,7 @@ export type BusinessJsonResult =
   | { ok: true; value: Record<string, unknown> }
   | { ok: false; status: 400 | 413 | 415; error: string };
 
-export async function boundedBusinessJson(req: Request): Promise<BusinessJsonResult> {
-  const maxBytes = 4096;
+export async function boundedBusinessJson(req: Request, maxBytes = 4096): Promise<BusinessJsonResult> {
   const type = (req.headers.get("content-type") ?? "").split(";", 1)[0].trim().toLowerCase();
   if (type !== "application/json") return { ok: false, status: 415, error: "unsupported_media_type" };
   const declared = req.headers.get("content-length");
