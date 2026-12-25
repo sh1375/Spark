@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# No production network, volumes, user records or secrets are used.
+set -euo pipefail
+[[ $# == 5 ]] || { echo "Usage: $0 AUTH_IMAGE POSTGRES_IMAGE POSTGREST_IMAGE REALTIME_IMAGE STORAGE_IMAGE"; exit 64; }
+auth="$1"; db="$2"; restimg="$3"; rtimg="$4"; storageimg="$5"
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+docker image inspect "$auth" "$db" "$restimg" "$rtimg" "$storageimg" spark-scanner-local:v3 >/dev/null
+suffix="$(openssl rand -hex 5)"
+net="spark-session-check-$suffix"; pg="$net-db"; api="$net-api"; rest="$net-rest"; rt="$net-rt"; storage="$net-storage"
+cleanup() {
+  rc=$?; if test "$rc" != 0; then docker logs --tail 8 "$api" 2>&1 || true; docker logs --tail 15 "$rt" 2>&1 || true; docker logs --tail 15 "$storage" 2>&1 || true; fi
+  docker rm -f -v "$rt" "$storage" "$rest" "$api" "$pg" >/dev/null 2>&1 || true
+  docker network rm "$net" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+docker network create --internal "$net" >/dev/null
+pw="$(openssl rand -hex 24)"
+jwt="$(openssl rand -hex 32)"
+docker run -d --name "$pg" --network "$net" --network-alias db --memory 1g \
+  -e "POSTGRES_PASSWORD=$pw" "$db" -c wal_level=logical >/dev/null
+for i in $(seq 1 60); do docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break; sleep 2; done
+docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null
+docker exec "$pg" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA IF NOT EXISTS auth; ALTER ROLE postgres SET search_path TO auth, public;' >/dev/null
+docker run -d --name "$api" --network "$net" --network-alias api --memory 1g \
+  -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 -e API_EXTERNAL_URL=http://api:9999 \
+  -e GOTRUE_SITE_URL=http://api:9999 -e GOTRUE_DB_DRIVER=postgres \
+  -e "GOTRUE_DB_DATABASE_URL=postgres://postgres:$pw@db:5432/postgres?sslmode=disable" \
+  -e GOTRUE_JWT_AUD=authenticated -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated -e GOTRUE_DB_NAMESPACE=auth -e "GOTRUE_JWT_SECRET=$jwt" -e GOTRUE_JWT_EXP=3600 \
+  -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=true \
+  -e GOTRUE_PASSWORD_MIN_LENGTH=8 -e GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD=true \
+  "$auth" >/dev/null
+
+# Wait for migrations in the isolated GoTrue instance. No production service is touched.
+for i in $(seq 1 60); do
+  if docker exec "$pg" psql -U postgres -Atc "select to_regclass('auth.sessions') is not null and to_regclass('auth.refresh_tokens') is not null" | grep -qx t; then break; fi
+  sleep 2
+done
+docker run --rm --network "$net" --entrypoint python3 spark-scanner-local:v3 -B -c 'import urllib.request,time
+for i in range(60):
+ try:
+  if urllib.request.urlopen("http://api:9999/health",timeout=3).status==200: break
+ except Exception: time.sleep(2)
+else: raise SystemExit("Auth startup failed")'
+# Native auth and refresh token tables are real; small Spark fixtures model the production contract.
+docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+CREATE ROLE anon NOLOGIN;
+CREATE ROLE authenticated NOLOGIN;
+CREATE ROLE service_role NOLOGIN BYPASSRLS;
+CREATE ROLE authenticator NOINHERIT LOGIN;
+GRANT anon, authenticated, service_role TO authenticator;
+CREATE SCHEMA storage;
+CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE SQL STABLE AS $f$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims',true),''),'{}')::jsonb $f$;
+CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE SQL STABLE AS $f$ SELECT NULLIF(auth.jwt()->>'sub','')::uuid $f$;
+GRANT USAGE ON SCHEMA public,auth,storage TO anon,authenticated,service_role;
+CREATE TABLE public.profiles(user_id uuid PRIMARY KEY,full_name text,account_status text,is_active boolean,profile_completion_status text,registration_source text,auth_epoch bigint DEFAULT 0,is_admin boolean DEFAULT false,is_security_admin boolean DEFAULT false);
+CREATE TABLE public.session_security_state(session_id uuid PRIMARY KEY,user_id uuid,auth_epoch bigint,idle_expiry_at timestamptz,absolute_expiry_at timestamptz,revoked_at timestamptz,revoke_reason text);
+CREATE TABLE public.security_audit_events(actor_user_id uuid,target_user_id uuid,event_type text,event_category text,severity text,result text,metadata jsonb);
+CREATE TABLE public.session_probe(id int PRIMARY KEY);
+INSERT INTO public.session_probe VALUES(1);
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.session_security_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.session_probe ENABLE ROW LEVEL SECURITY;
+GRANT SELECT ON public.session_probe TO authenticated;
+GRANT INSERT,SELECT ON public.session_probe TO service_role;
+CREATE PUBLICATION supabase_realtime FOR TABLE public.session_probe;
+CREATE SCHEMA _realtime;
+CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE SQL STABLE AS $f$ SELECT auth.jwt()->>'role' $f$;
+GRANT ALL ON public.profiles TO service_role;
+CREATE POLICY probe_read ON public.session_probe TO authenticated USING(true);
+
+CREATE OR REPLACE FUNCTION public.revoke_all_sessions(p_user_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE v_count int;
+BEGIN
+ IF p_user_id IS NULL THEN RETURN jsonb_build_object('ok',false,'error','INVALID_PARAMS'); END IF;
+ UPDATE public.session_security_state SET revoked_at=now(), revoke_reason='all_sessions' WHERE user_id=p_user_id AND revoked_at IS NULL;
+ GET DIAGNOSTICS v_count=ROW_COUNT;
+ RETURN jsonb_build_object('ok',true,'revoked_count',v_count);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.revoke_all_sessions(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.revoke_all_sessions(uuid) TO service_role;
+CREATE FUNCTION public.revoke_session_security_state(p_session_id uuid,p_user_id uuid,p_reason text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE v_updated int; BEGIN
+ IF p_session_id IS NULL OR p_user_id IS NULL THEN RETURN jsonb_build_object('ok',false,'error','INVALID_PARAMS'); END IF;
+ UPDATE public.session_security_state SET revoked_at=now(), revoke_reason=COALESCE(p_reason,'user_revoke') WHERE session_id=p_session_id AND user_id=p_user_id AND revoked_at IS NULL RETURNING 1 INTO v_updated;
+ IF v_updated IS NULL THEN RETURN jsonb_build_object('ok',false,'error','NOT_FOUND'); END IF;
+ RETURN jsonb_build_object('ok',true);
+END;
+$function$;
+CREATE FUNCTION public.revoke_other_sessions(p_user_id uuid,p_keep_session_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE v_count int; BEGIN
+ IF p_user_id IS NULL THEN RETURN jsonb_build_object('ok',false,'error','INVALID_PARAMS'); END IF;
+ UPDATE public.session_security_state SET revoked_at=now(), revoke_reason='other_sessions' WHERE user_id=p_user_id AND revoked_at IS NULL AND (p_keep_session_id IS NULL OR session_id <> p_keep_session_id);
+ GET DIAGNOSTICS v_count=ROW_COUNT;
+ RETURN jsonb_build_object('ok',true,'revoked_count',v_count);
+END;
+$function$;
+CREATE FUNCTION public.admin_revoke_user_session(p_admin_user_id uuid,p_target_user_id uuid,p_session_id uuid,p_reason text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE v_updated integer;
+BEGIN
+ IF p_admin_user_id IS NULL OR p_target_user_id IS NULL OR p_session_id IS NULL THEN RETURN jsonb_build_object('ok',false,'error','INVALID_PARAMS'); END IF;
+ IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE user_id = p_admin_user_id AND is_security_admin IS TRUE AND is_active IS TRUE AND account_status = 'ACTIVE') THEN RETURN jsonb_build_object('ok',false,'error','ADMIN_ROLE_REQUIRED'); END IF;
+ UPDATE public.session_security_state SET revoked_at = now(), revoke_reason = COALESCE(p_reason,'admin_revoke') WHERE session_id = p_session_id AND user_id = p_target_user_id AND revoked_at IS NULL RETURNING 1 INTO v_updated;
+ IF v_updated IS NULL THEN RETURN jsonb_build_object('ok',false,'error','SESSION_NOT_FOUND_OR_ALREADY_REVOKED'); END IF;
+ INSERT INTO public.security_audit_events(actor_user_id,target_user_id,event_type,event_category,severity,result,metadata)
+ VALUES(p_admin_user_id,p_target_user_id,'admin_session_revoke','session','warning','success',jsonb_build_object('session_id',p_session_id,'reason',p_reason));
+ RETURN jsonb_build_object('ok',true);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.revoke_session_security_state(uuid,uuid,text),public.revoke_other_sessions(uuid,uuid),public.admin_revoke_user_session(uuid,uuid,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.revoke_session_security_state(uuid,uuid,text),public.revoke_other_sessions(uuid,uuid),public.admin_revoke_user_session(uuid,uuid,uuid,text) TO service_role;
+SQL
+docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE authenticator PASSWORD '$pw';" >/dev/null
+# Create actual storage runtime before applying restrictive RLS, not dummy tables.
+mint() {
+  docker run --rm --network "$net" -e "TEST_JWT_SECRET=$jwt" -e "TEST_ROLE=$1" --entrypoint python3 spark-scanner-local:v3 -B -c 'import json,base64,hmac,hashlib,time,os
+def enc(b): return base64.urlsafe_b64encode(b).rstrip(b"=")
+a=enc(json.dumps({"alg":"HS256","typ":"JWT"}).encode())+b"."+enc(json.dumps({"role":os.environ["TEST_ROLE"],"aud":"authenticated","exp":int(time.time())+1800}).encode())
+print((a+b"."+enc(hmac.new(os.environ["TEST_JWT_SECRET"].encode(),a,hashlib.sha256).digest())).decode())'
+}
+anon="$(mint anon)"; service="$(mint service_role)"
+docker run -d --name "$storage" --network "$net" --network-alias storage --memory 1g \
+ -e "ANON_KEY=$anon" -e "SERVICE_KEY=$service" -e "AUTH_JWT_SECRET=$jwt" -e "PGRST_JWT_SECRET=$jwt" \
+ -e "DATABASE_URL=postgres://postgres:$pw@db:5432/postgres" -e POSTGREST_URL=http://rest:3000 \
+ -e STORAGE_PUBLIC_URL=http://storage:5000 -e FILE_SIZE_LIMIT=52428800 -e STORAGE_BACKEND=file \
+ -e FILE_STORAGE_BACKEND_PATH=/tmp/spark-test-storage -e TENANT_ID=stub -e REGION=stub -e GLOBAL_S3_BUCKET=stub \
+ -e IS_MULTITENANT=false -e ENABLE_IMAGE_TRANSFORMATION=false "$storageimg" >/dev/null
+for i in $(seq 1 60); do
+  if docker exec "$pg" psql -U postgres -Atc "select to_regclass('storage.objects') is not null and to_regclass('storage.buckets') is not null" | grep -qx t; then break; fi
+  sleep 2
+done
+docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE storage.buckets ENABLE ROW LEVEL SECURITY;
+GRANT USAGE ON SCHEMA storage TO authenticated,service_role;
+GRANT SELECT ON storage.objects,storage.buckets TO authenticated;
+GRANT ALL ON storage.objects,storage.buckets TO service_role;
+CREATE POLICY probe_storage_read ON storage.objects TO authenticated USING(true);
+CREATE POLICY probe_buckets_read ON storage.buckets TO authenticated USING(true);
+SQL
+for m in 20261225080000_asvs_live_session_guard 20261225080001_asvs_revoke_native_sessions 20261225080002_asvs_targeted_native_revoke; do
+  docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$root/supabase/migrations/$m.sql" >/dev/null
+done
+# Native tables and targeted revocation checks with synthetic data, rolled back.
+docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <"$root/tests/database/asvsTargetedNativeRevoke.sql" >/dev/null
+echo TARGETED_NATIVE_SQL_PASS
+# Prove the actual PostgREST hook from the DB role setting, not a mock gateway.
+docker run -d --name "$rest" --network "$net" --network-alias rest --memory 512m \
+  -e "PGRST_DB_URI=postgres://authenticator:$pw@db:5432/postgres" \
+  -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e "PGRST_JWT_SECRET=$jwt" \
+  "$restimg" >/dev/null
+# Start actual pinned Realtime on an isolated local tenant and a logical replication database.
+docker run -d --name "$rt" --network "$net" --network-alias realtime-dev.supabase-realtime --memory 1g \
+ -e PORT=4000 -e DB_HOST=db -e DB_PORT=5432 -e DB_USER=postgres -e "DB_PASSWORD=$pw" -e DB_NAME=postgres \
+ -e 'DB_AFTER_CONNECT_QUERY=SET search_path TO _realtime' -e DB_ENC_KEY=supabaserealtime \
+ -e "API_JWT_SECRET=$jwt" -e "METRICS_JWT_SECRET=$jwt" -e "SECRET_KEY_BASE=$(openssl rand -hex 64)" \
+ -e ERL_AFLAGS='-proto_dist inet_tcp' -e APP_NAME=realtime -e SEED_SELF_HOST=true -e RUN_JANITOR=true \
+ -e CLUSTER_STRATEGIES='' -e GEN_RPC_SOCKET_IP=127.0.0.1 -e RLIMIT_NOFILE=10000 \
+ "$rtimg" >/dev/null
+# Health requests activate tenant migrations; no external host ports or data.
+docker run --rm -i --network "$net" -e "TEST_SERVICE=$service" --entrypoint python3 spark-scanner-local:v3 -B - <<'PY'
+import os,time,urllib.request
+url="http://realtime-dev.supabase-realtime:4000/api/tenants/realtime-dev/health"
+for i in range(90):
+    try:
+        if urllib.request.urlopen(urllib.request.Request(url,headers={"Authorization":"Bearer "+os.environ["TEST_SERVICE"]}),timeout=3).status==200: break
+    except Exception: time.sleep(2)
+else: raise SystemExit("Realtime tenant startup failed")
+PY
+for i in $(seq 1 60); do
+  if docker exec "$pg" psql -U postgres -Atc "select to_regclass('realtime.messages') is not null" | grep -qx t; then break; fi
+  sleep 2
+done
+docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+-- Model a permissive topic policy constrained by the exact production live-session helper.
+ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
+GRANT USAGE ON SCHEMA realtime TO authenticated;
+GRANT SELECT,INSERT ON realtime.messages TO authenticated;
+CREATE POLICY isolated_rt_probe_read ON realtime.messages TO authenticated FOR SELECT USING (public.spark_session_is_live_v1());
+CREATE POLICY isolated_rt_probe_write ON realtime.messages TO authenticated FOR INSERT WITH CHECK (public.spark_session_is_live_v1());
+SQL
+docker run --rm -i --network "$net" -e "TEST_ANON=$anon" -e "TEST_SERVICE=$service" --entrypoint python3 spark-scanner-local:v3 -B - < "$root/deploy/auth-policy/realtime_session_probe.py"

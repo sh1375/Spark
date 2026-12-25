@@ -1,0 +1,12 @@
+# Realtime session termination acceptance
+The official Realtime authorization documentation explicitly says Broadcast/Presence privileges are cached until a fresh JWT or expiry: https://supabase.com/docs/guides/realtime/authorization . PostgreSQL Changes checks each event against RLS. Frontend logout/removal or token refresh timers cannot enforce revocation against an intentionally stale client.
+
+Run on a disposable Docker network with exact reviewed images already installed (no pull, port publish, production secrets, volume mounts or user data):
+```sh
+bash deploy/auth-policy/test_realtime_runtime.sh spark-gotrue:2.198.0-policy1 postgres:17 postgrest/postgrest:v14.18 REALTIME_IMAGE STORAGE_IMAGE
+```
+The fixture uses GoTrue-native sessions and refresh tokens, real PostgREST hook, real Storage API and real Realtime. It first establishes successful reads, writes and socket delivery. It then invokes native revoke-all while the old socket remains open, replays bearer/refresh tokens, reads real stored bytes, separately verifies private Broadcast read/write and Postgres Changes after revocation, and rejects new private channel login with a stale JWT. A failed startup or missing pre-revoke positive control is not a PASS. The script is intentionally not an automatic production deployment.
+
+Practical remediation if cached Broadcast is confirmed: introduce a dedicated internal WebSocket guard in front of ALL Realtime routes, and restrict direct Kong/Realtime access. Require the exact signed session JWT in each Phoenix join, reject absent/invalid/foreign-session JWT, validate the full authorization state via the trusted PostgREST RPC before forwarding EVERY authenticated inbound and outbound application frame, and close both sockets on authorization failure; no stale allow cache. Validate token rotations for same session, preserve Phoenix heartbeat/control, enforce exact Origin and bounded frame size/queue/rate/timeouts. Public topics must be reviewed separately; no unauthenticated access to private topics. Test existing and new socket replay including presence, broadcast and database changes, plus all application call/meeting and notification features. Do not deploy this proxy until tested with the pinned Realtime runtime and a rollback plan. Alternatively rebuild pinned Realtime with per-session backend revocation signal and verify fastlane output cannot bypass it; upstream tenant-wide disconnect is not a targeted solution.
+
+No runtime result is claimed by this document.
