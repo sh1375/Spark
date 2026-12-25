@@ -180,7 +180,7 @@ docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
 ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA realtime TO authenticated;
 GRANT SELECT,INSERT ON realtime.messages TO authenticated;
-CREATE POLICY isolated_rt_probe_read ON realtime.messages TO authenticated FOR SELECT USING (public.spark_session_is_live_v1());
-CREATE POLICY isolated_rt_probe_write ON realtime.messages TO authenticated FOR INSERT WITH CHECK (public.spark_session_is_live_v1());
+CREATE POLICY isolated_rt_probe_read ON realtime.messages FOR SELECT TO authenticated USING (public.spark_session_is_live_v1());
+CREATE POLICY isolated_rt_probe_write ON realtime.messages FOR INSERT TO authenticated WITH CHECK (public.spark_session_is_live_v1());
 SQL
 docker run --rm -i --network "$net" -e "TEST_ANON=$anon" -e "TEST_SERVICE=$service" --entrypoint python3 spark-scanner-local:v3 -B - < "$root/deploy/auth-policy/realtime_session_probe.py"
