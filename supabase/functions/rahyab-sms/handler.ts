@@ -1,3 +1,4 @@
+import { publicRahyabSettings, rahyabSecretsPatch, redactProviderText } from "./settingsPolicy.ts";
 import { smsFetch, secureEndpoint } from "../_shared/smsTransport.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
@@ -48,11 +49,7 @@ function extractResult(xml: string, action: string): string {
     .trim();
 }
 
-function maskSensitive(value: string): string {
-  if (!value) return '';
-  if (value.length <= 4) return '***';
-  return '***' + value.slice(-4);
-}
+function maskSensitive(_value: string): string { return "[redacted]"; }
 
 function maskXml(xml: string, keysToMask: string[]): string {
   let result = xml;
@@ -239,37 +236,33 @@ export async function handleRahyab(req: Request): Promise<Response> {
     // ── load_settings (admin only — not for internal service calls) ──────────
     if (action === "load_settings") {
       if (callerType !== "admin") return json({ ok: false, error: "Forbidden" }, 403);
-      const { data } = await supabase.from("rahyab_settings").select("*").limit(1).maybeSingle();
-      return json({ ok: true, settings: data, warning: data && !secureEndpoint(data.soap_url) ? "SMS_HTTPS_REQUIRED" : null });
+      const { data, error } = await supabase.from("rahyab_settings").select("short_code,soap_url,is_active,username,password,token").limit(1).maybeSingle();
+      if (error) return json({ ok: false, error: "SETTINGS_UNAVAILABLE" }, 503);
+      return json({ ok: true, settings: publicRahyabSettings(data), warning: data && !secureEndpoint(data.soap_url) ? "SMS_HTTPS_REQUIRED" : null });
     }
 
-    // ── save_settings (admin only) ───────────────────────────────────────────
+    // ── save_settings (admin only): blanks preserve; explicit clear required.
     if (action === "save_settings") {
       if (callerType !== "admin") return json({ ok: false, error: "Forbidden" }, 403);
-      const s = body.settings ?? {};
-      if (!secureEndpoint(s.soap_url)) return json({ ok: false, error: "SMS_HTTPS_REQUIRED" }, 400);
-      const existing = await supabase.from("rahyab_settings").select("id").limit(1).maybeSingle();
-      if (existing.data?.id) {
-        await supabase.from("rahyab_settings").update({
-          username: s.username ?? "",
-          password: s.password ?? "",
-          short_code: s.short_code ?? "",
-          token: s.token ?? "",
-          soap_url: s.soap_url || "",
-          is_active: s.is_active ?? false,
-          updated_at: new Date().toISOString(),
-        }).eq("id", existing.data.id);
-      } else {
-        await supabase.from("rahyab_settings").insert([{
-          username: s.username ?? "",
-          password: s.password ?? "",
-          short_code: s.short_code ?? "",
-          token: s.token ?? "",
-          soap_url: s.soap_url || "",
-          is_active: s.is_active ?? false,
-        }]);
+      const s = body.settings;
+      if (!s || typeof s !== "object" || typeof s.soap_url !== "string" || typeof s.short_code !== "string" || typeof s.is_active !== "boolean") {
+        return json({ ok: false, error: "INVALID_SETTINGS" }, 400);
       }
-      return json({ ok: true });
+      if (!secureEndpoint(s.soap_url)) return json({ ok: false, error: "SMS_HTTPS_REQUIRED" }, 400);
+      const existing = await supabase.from("rahyab_settings").select("id,username,password,token").limit(1).maybeSingle();
+      if (existing.error) return json({ ok: false, error: "SETTINGS_UNAVAILABLE" }, 503);
+      let secrets;
+      try { secrets = rahyabSecretsPatch(s, existing.data); }
+      catch { return json({ ok: false, error: "INVALID_CREDENTIAL_SETTINGS" }, 400); }
+      const fields = {
+        ...secrets, short_code: s.short_code, soap_url: s.soap_url, is_active: s.is_active,
+      };
+      // Never return credential values, even from a successful mutation.
+      const saved = existing.data?.id
+        ? await supabase.from("rahyab_settings").update({ ...fields, updated_at: new Date().toISOString() }).eq("id", existing.data.id).select("short_code,soap_url,is_active,username,password,token").single()
+        : await supabase.from("rahyab_settings").insert([fields]).select("short_code,soap_url,is_active,username,password,token").single();
+      if (saved.error || !saved.data) return json({ ok: false, error: "SETTINGS_SAVE_FAILED" }, 503);
+      return json({ ok: true, settings: publicRahyabSettings(saved.data) });
     }
 
     // ── inbox (admin only) ───────────────────────────────────────────────────
@@ -277,7 +270,7 @@ export async function handleRahyab(req: Request): Promise<Response> {
       if (callerType !== "admin") return json({ ok: false, error: "Forbidden" }, 403);
       const { data } = await supabase
         .from("rahyab_inbox")
-        .select("*")
+        .select("id,row_id,sender,receiver,message,received_at,is_read")
         .order("received_at", { ascending: false })
         .limit(200);
       return json({ ok: true, messages: data ?? [] });
@@ -299,7 +292,7 @@ export async function handleRahyab(req: Request): Promise<Response> {
     } else {
       const { data: settings } = await supabase
         .from("rahyab_settings")
-        .select("*")
+        .select("soap_url,token,username,password,short_code")
         .limit(1)
         .maybeSingle();
 
@@ -326,21 +319,18 @@ export async function handleRahyab(req: Request): Promise<Response> {
       const soap = await callSoap(req.signal, soapUrl, "doGetInfo", soapParams);
       const debugEntry = debugMode ? {
         soapAction: "doGetInfo",
-        url: soapUrl,
+        url: soapUrl.split(/[?#]/, 1)[0],
         requestHeaders,
-        requestBody: maskXml(soapBody, ["uPassword"]),
+        requestBody: maskXml(soapBody, ["uUsername", "uPassword"]),
         requestTimestamp: soap.requestTimestamp,
         durationMs: soap.durationMs,
         responseStatus: soap.responseStatus,
-        responseHeaders: soap.responseHeaders,
-        responseBody: soap.rawXml,
-        parsedResult: soap.result || undefined,
-        error: soap.error,
+        error: redactProviderText(soap.error, [uUsername, uPassword]),
       } : null;
       const dbg = debugEntry ? { debug: [debugEntry] } : {};
-      if (!soap.ok) return json({ ok: false, error: soap.error ?? "خطای SOAP", ...dbg });
+      if (!soap.ok) return json({ ok: false, error: redactProviderText(soap.error, [uUsername, uPassword]) ?? "خطای SOAP", ...dbg });
       const info = parseGetInfo(soap.result);
-      if (!info.ok) return json({ ok: false, error: info.error ?? "احراز هویت ناموفق", ...dbg });
+      if (!info.ok) return json({ ok: false, error: redactProviderText(info.error, [uUsername, uPassword]) ?? "احراز هویت ناموفق", ...dbg });
       return json({ ok: true, credit: info.credit, expireDate: info.expireDate, ...dbg });
     }
 
@@ -396,22 +386,19 @@ export async function handleRahyab(req: Request): Promise<Response> {
         if (debugMode) {
           debugLogs.push({
             soapAction: "doSendSMS",
-            url: soapUrl,
+            url: soapUrl.split(/[?#]/, 1)[0],
             requestHeaders,
-            requestBody: maskXml(soapBody, ["uPassword"]),
+            requestBody: maskXml(soapBody, ["uUsername", "uPassword"]),
             requestTimestamp: soap.requestTimestamp,
             durationMs: soap.durationMs,
             responseStatus: soap.responseStatus,
-            responseHeaders: soap.responseHeaders,
-            responseBody: soap.rawXml,
-            parsedResult: soap.result,
-            error: soap.error,
+            error: redactProviderText(soap.error, [uUsername, uPassword]),
           });
         }
 
-        if (!soap.ok) { errors.push(soap.error ?? "خطای SOAP"); continue; }
+        if (!soap.ok) { errors.push(redactProviderText(soap.error, [uUsername, uPassword]) ?? "خطای SOAP"); continue; }
         const parsed = parseSendOk(soap.result);
-        if (!parsed.ok) { errors.push(parsed.error ?? "ارسال ناموفق"); continue; }
+        if (!parsed.ok) { errors.push(redactProviderText(parsed.error, [uUsername, uPassword]) ?? "ارسال ناموفق"); continue; }
         allIds.push(...parsed.returnIds);
 
         if (i + CHUNK < mobiles.length) {
@@ -435,7 +422,7 @@ export async function handleRahyab(req: Request): Promise<Response> {
       const soap = await callSoap(req.signal, soapUrl, "doReceiveSMS", {
         uUsername, uPassword, uLastRowID: String(lastRowId),
       });
-      if (!soap.ok) return json({ ok: false, error: soap.error });
+      if (!soap.ok) return json({ ok: false, error: redactProviderText(soap.error, [uUsername, uPassword]) });
 
       const messages = parseReceiveXml(soap.result || soap.rawXml || "");
 
@@ -466,20 +453,17 @@ export async function handleRahyab(req: Request): Promise<Response> {
       const soap = await callSoap(req.signal, soapUrl, "HelloWorld", soapParams);
       const debugEntry = debugMode ? {
         soapAction: "HelloWorld",
-        url: soapUrl,
+        url: soapUrl.split(/[?#]/, 1)[0],
         requestHeaders,
-        requestBody: soapBody,
+        requestBody: maskXml(soapBody, ["uUsername", "uPassword"]),
         requestTimestamp: soap.requestTimestamp,
         durationMs: soap.durationMs,
         responseStatus: soap.responseStatus,
-        responseHeaders: soap.responseHeaders,
-        responseBody: soap.rawXml,
-        parsedResult: soap.result || undefined,
-        error: soap.error,
+        error: redactProviderText(soap.error, [uUsername, uPassword]),
       } : null;
       const dbg = debugEntry ? { debug: [debugEntry] } : {};
-      if (!soap.ok) return json({ ok: false, error: soap.error ?? "خطای SOAP", ...dbg });
-      return json({ ok: true, result: soap.result, ...dbg });
+      if (!soap.ok) return json({ ok: false, error: redactProviderText(soap.error, [uUsername, uPassword]) ?? "خطای SOAP", ...dbg });
+      return json({ ok: true, result: redactProviderText(soap.result, [uUsername, uPassword]), ...dbg });
     }
 
     // ── receive_by_flag ───────────────────────────────────────────────────────
@@ -494,19 +478,16 @@ export async function handleRahyab(req: Request): Promise<Response> {
       const soap = await callSoap(req.signal, soapUrl, "doReceiveSMSByFlag", soapParams);
       const debugEntry = debugMode ? {
         soapAction: "doReceiveSMSByFlag",
-        url: soapUrl,
+        url: soapUrl.split(/[?#]/, 1)[0],
         requestHeaders,
-        requestBody: maskXml(soapBody, ["uPassword"]),
+        requestBody: maskXml(soapBody, ["uUsername", "uPassword"]),
         requestTimestamp: soap.requestTimestamp,
         durationMs: soap.durationMs,
         responseStatus: soap.responseStatus,
-        responseHeaders: soap.responseHeaders,
-        responseBody: soap.rawXml,
-        parsedResult: soap.result || undefined,
-        error: soap.error,
+        error: redactProviderText(soap.error, [uUsername, uPassword]),
       } : null;
       const dbg = debugEntry ? { debug: [debugEntry] } : {};
-      if (!soap.ok) return json({ ok: false, error: soap.error, ...dbg });
+      if (!soap.ok) return json({ ok: false, error: redactProviderText(soap.error, [uUsername, uPassword]), ...dbg });
       const messages = parseReceiveXml(soap.result || soap.rawXml || "");
       return json({ ok: true, count: messages.length, messages, ...dbg });
     }
@@ -523,20 +504,17 @@ export async function handleRahyab(req: Request): Promise<Response> {
       const soap = await callSoap(req.signal, soapUrl, "getInfoXML", soapParams);
       const debugEntry = debugMode ? {
         soapAction: "getInfoXML",
-        url: soapUrl,
+        url: soapUrl.split(/[?#]/, 1)[0],
         requestHeaders,
-        requestBody: maskXml(soapBody, ["uPassword"]),
+        requestBody: maskXml(soapBody, ["uUsername", "uPassword"]),
         requestTimestamp: soap.requestTimestamp,
         durationMs: soap.durationMs,
         responseStatus: soap.responseStatus,
-        responseHeaders: soap.responseHeaders,
-        responseBody: soap.rawXml,
-        parsedResult: soap.result || undefined,
-        error: soap.error,
+        error: redactProviderText(soap.error, [uUsername, uPassword]),
       } : null;
       const dbg = debugEntry ? { debug: [debugEntry] } : {};
-      if (!soap.ok) return json({ ok: false, error: soap.error ?? "خطای SOAP", ...dbg });
-      return json({ ok: true, rawXml: soap.rawXml, result: soap.result, ...dbg });
+      if (!soap.ok) return json({ ok: false, error: redactProviderText(soap.error, [uUsername, uPassword]) ?? "خطای SOAP", ...dbg });
+      return json({ ok: true, rawXml: redactProviderText(soap.rawXml, [uUsername, uPassword]), result: redactProviderText(soap.result, [uUsername, uPassword]), ...dbg });
     }
 
     // ── get_delivery ──────────────────────────────────────────────────────────
@@ -573,16 +551,13 @@ export async function handleRahyab(req: Request): Promise<Response> {
         if (debugMode) {
           debugLogs.push({
             soapAction: "doGetDelivery",
-            url: soapUrl,
+            url: soapUrl.split(/[?#]/, 1)[0],
             requestHeaders,
-            requestBody: soapBody,
+            requestBody: maskXml(soapBody, ["uUsername", "uPassword"]),
             requestTimestamp: soap.requestTimestamp,
             durationMs: soap.durationMs,
             responseStatus: soap.responseStatus,
-            responseHeaders: soap.responseHeaders,
-            responseBody: soap.rawXml,
-            parsedResult: soap.result || undefined,
-            error: soap.error,
+            error: redactProviderText(soap.error, [uUsername, uPassword]),
           });
         }
         if (soap.ok) Object.assign(deliveryMap, parseDelivery(chunk, soap.result));
@@ -599,6 +574,6 @@ export async function handleRahyab(req: Request): Promise<Response> {
     return json({ ok: false, error: `عملیات ناشناخته: ${action}` }, 400);
 
   } catch (err: any) {
-    return json({ ok: false, error: err?.message ?? "خطای داخلی سرور" }, 500);
+    return json({ ok: false, error: "خطای داخلی سرور" }, 500);
   }
 }

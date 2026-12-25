@@ -1,11 +1,16 @@
 export interface RahyabSettings {
-  id?: string;
   username: string;
   password: string;
   short_code: string;
   token: string;
   soap_url: string;
   is_active: boolean;
+  username_configured?: boolean;
+  password_configured?: boolean;
+  token_configured?: boolean;
+  clear_username?: boolean;
+  clear_password?: boolean;
+  clear_token?: boolean;
 }
 
 export interface InboxMessage {
