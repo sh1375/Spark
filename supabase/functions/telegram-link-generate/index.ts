@@ -1,3 +1,4 @@
+import { telegramConnectUrl } from "../_shared/telegramUrls.ts";
 import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2.111.0";
@@ -38,10 +39,10 @@ Deno.serve(withCors(async (req: Request) => {
     .eq("channel", "telegram")
     .maybeSingle();
 
-  if (cfgErr) return json({ ok: false, error: "خطا در خواندن تنظیمات: " + cfgErr.message }, 500);
+  if (cfgErr) return json({ ok: false, error: "خطا در خواندن تنظیمات" }, 500);
   if (!channelCfg?.is_active) return json({ ok: false, error: "اتصال تلگرام در حال حاضر غیرفعال است" }, 403);
 
-  const botUsername = (channelCfg.bot_username ?? "").replace(/^@/, "").trim();
+  const botUsername = (channelCfg.bot_username ?? "").trim().replace(/^@/, "");
   if (!/^[a-zA-Z0-9_]{3,32}$/.test(botUsername)) {
     return json({ ok: false, error: "bot_username نامعتبر است" }, 500);
   }
@@ -59,7 +60,7 @@ Deno.serve(withCors(async (req: Request) => {
     .limit(1)
     .maybeSingle();
 
-  if (selErr) return json({ ok: false, error: "خطا در بررسی توکن: " + selErr.message }, 500);
+  if (selErr) return json({ ok: false, error: "خطا در بررسی توکن" }, 500);
 
   let token: string;
   let expiresAt: string;
@@ -80,9 +81,10 @@ Deno.serve(withCors(async (req: Request) => {
       user_id: user.id,
       expires_at: expiresAt,
     });
-    if (insertErr) return json({ ok: false, error: "خطا در تولید توکن: " + insertErr.message }, 500);
+    if (insertErr) return json({ ok: false, error: "خطا در تولید توکن" }, 500);
   }
 
-  const url = `https://t.me/${botUsername}?start=${encodeURIComponent(token)}`;
+  const url = telegramConnectUrl(botUsername, token);
+  if (!url) return json({ ok: false, error: "لینک اتصال نامعتبر است؛ پس از انقضای آن دوباره تلاش کنید" }, 500);
   return json({ ok: true, url, token, expires_at: expiresAt });
 }));

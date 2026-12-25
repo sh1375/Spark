@@ -1,3 +1,4 @@
+import { telegramBotApiUrl } from "../_shared/telegramUrls.ts";
 import { withCors } from "../_shared/cors.ts";
 // supabase/functions/messenger-proxy/index.ts
 // پراکسی امن برای تلگرام و بله — توکن هرگز به فرانت ارسال نمی‌شود
@@ -222,7 +223,7 @@ Deno.serve(withCors(async (req) => {
     if (profileErr) {
       return json({
         ok: false,
-        description: 'خطا در بررسی نقش: ' + profileErr.message,
+        description: 'خطا در بررسی نقش',
       }, 500);
     }
 
@@ -242,7 +243,7 @@ Deno.serve(withCors(async (req) => {
     if (cfgErr) {
       return json({
         ok: false,
-        description: 'خطا در خواندن تنظیمات: ' + cfgErr.message,
+        description: 'خطا در خواندن تنظیمات',
       }, 500);
     }
 
@@ -361,7 +362,10 @@ Deno.serve(withCors(async (req) => {
     }
 
     const baseUrl = BASE_URLS[channel];
-    const upstreamUrl = `${baseUrl}/bot${token}/${method}`;
+    const upstreamUrl = channel === 'telegram'
+      ? telegramBotApiUrl(cfg?.bot_token, method)
+      : `${baseUrl}/bot${token}/${method}`;
+    if (!upstreamUrl) return json({ ok: false, description: 'توکن بات تلگرام نامعتبر است' }, 400);
 
     const hasBody =
       params &&
@@ -424,6 +428,10 @@ Deno.serve(withCors(async (req) => {
           last_error_date: info.last_error_date, has_custom_certificate: info.has_custom_certificate } });
       }
       return json({ ok: false, description: "WEBHOOK_INFO_INVALID" }, 502);
+    }
+    if (channel === 'telegram' && (!upstream.ok || !upstreamData ||
+        typeof upstreamData !== 'object' || (upstreamData as { ok?: boolean }).ok !== true)) {
+      return json({ ok: false, description: 'خطا از API تلگرام', upstream_status: upstream.status }, 502);
     }
     if (!upstream.ok) {
       return json({

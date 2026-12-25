@@ -1,3 +1,4 @@
+import { telegramBotApiUrl } from "../_shared/telegramUrls.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2.111.0";
 
@@ -109,7 +110,10 @@ Deno.serve(async (req: Request) => {
 
 async function sendTelegramMessage(token: string, chatId: string | number, text: string) {
   try {
-    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    const upstreamUrl = telegramBotApiUrl(token, "sendMessage");
+    if (!upstreamUrl) return;
+    await fetch(upstreamUrl, {
+      redirect: "error",
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: chatId, text }),

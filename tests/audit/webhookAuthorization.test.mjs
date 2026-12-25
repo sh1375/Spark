@@ -4,14 +4,15 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { transform } from 'esbuild';
 import { webcrypto, createHash } from 'node:crypto';
+import { telegramBotApiUrl } from '../../supabase/functions/_shared/telegramUrls.ts';
 const secret='fixture-secret-32-character-long';
 const derived=createHash('sha256').update('spark:bale:gateway:v2:'+secret).digest('hex');
-async function invoke(channel, {active=true, configured=secret, credential, envToken='', chatType='private', edited=false,query=false,slash=false}={}) {
+async function invoke(channel, {active=true, configured=secret, credential, envToken='', chatType='private', edited=false,query=false,slash=false,botToken}={}) {
   const src=readFileSync('supabase/functions/'+channel+'-webhook/index.ts','utf8').replace(/^import.*$/gm,'');
   const {code}=await transform(src,{loader:'ts'});
   let handler, writes=0, sends=0;
-  const q={select(){return q;},eq(){return q;},async maybeSingle(){return {data:{is_active:active,bot_token:'fixture-bot',webhook_secret:configured},error:null};}};
-  vm.runInNewContext(code,{Request,Response,URL,TextEncoder,crypto:webcrypto,console,
+  const q={select(){return q;},eq(){return q;},async maybeSingle(){return {data:{is_active:active,bot_token:botToken??(channel==='telegram'?'123456789:synthetic_token_not_a_real_secret':'fixture-bot'),webhook_secret:configured},error:null};}};
+  vm.runInNewContext(code,{Request,Response,URL,TextEncoder,crypto:webcrypto,console,telegramBotApiUrl,
     Deno:{serve(fn){handler=fn;},env:{get(k){return {BALE_VERIFIED_GATEWAY:'true',SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture-key',BALE_BOT_TOKEN:envToken}[k];}}},
     createClient(){return {from(t){return t==='audit_logs'?{async insert(){writes++;}}:q;},async rpc(){writes++;return {data:{ok:true},error:null};}};},
     async fetch(){sends++;return new Response('{}');}});
@@ -62,4 +63,10 @@ test('Bale authenticates trailing slash callbacks identically',async()=>{
     assert.equal((await invoke('bale',{slash,credential:derived})).writes>0,true);
     assert.deepEqual(await invoke('bale',{slash,credential:'wrong'}),{status:401,writes:0,sends:0});
   }
+});
+
+
+test('Telegram refuses to fetch malformed stored bot token even for authenticated webhook',async()=>{
+  const result=await invoke('telegram',{credential:secret,botToken:'123456789:synthetic_token_not_a_real_secret/../getMe'});
+  assert.equal(result.status,200);assert.equal(result.sends,0);
 });
