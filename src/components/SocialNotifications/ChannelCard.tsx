@@ -505,7 +505,7 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
 
       <div className="p-5 space-y-5">
         <SetupGuide channel={channel} />
-        {config.id && <p className="text-xs text-gray-500">مقادیر محرمانه ثبت‌شده نمایش داده نمی‌شوند. فیلد خالی مقدار قبلی را حفظ می‌کند؛ برای حذف پارامتر اختیاری، گزینه پاک کردن را انتخاب کنید.</p>
+        {config.id && <p className="text-xs text-gray-500">مقادیر محرمانه ثبت‌شده نمایش داده نمی‌شوند. فیلد خالی مقدار قبلی را حفظ می‌کند؛ برای حذف پارامتر اختیاری، گزینه پاک کردن را انتخاب کنید.</p>}
 
         {/* ── REQUIRED ── */}
         <SectionHeader icon={<Key className="w-3.5 h-3.5 text-gray-500" />} title="پارامترهای الزامی" />
