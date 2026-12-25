@@ -4,6 +4,9 @@ Hardcoded internal Docker host names prevent accidental production requests.
 """
 import base64,concurrent.futures,hashlib,hmac,json,os,time,urllib.request,urllib.error
 SERVICE=os.environ["TEST_SERVICE"]
+GRANT_ONLY=os.environ.get("TEST_SMS_GRANT_ONLY")=="1"
+ALLOW_LEVEL="GRANTED" if GRANT_ONLY else "FULL"
+DENY_LEVEL="NOT_GRANTED" if GRANT_ONLY else "BLOCKED"
 def req(host,path,token=None,data=None,method=None):
     hd={"Content-Type":"application/json"}
     if token:hd["Authorization"]="Bearer "+token
@@ -32,6 +35,10 @@ def seed(session,expired=False):
     return raw.hex()
 def exchange(session,proof):return auth("/spark/sms-mfa-exchange",session["access_token"],{"proof":proof})
 def canonical(token):
+    if GRANT_ONLY:
+        c=claims(token)
+        status,result=rest("/rpc/has_active_login_sms_mfa_grant",token,{"p_user_id":c["sub"],"p_session_id":c["session_id"]})
+        return status,"GRANTED" if result is True else ("NOT_GRANTED" if result is False else "INVALID")
     status,result=rest("/rpc/spark_realtime_authorize_v1",token,{})
     return status,result.get("access_level")
 def deny(status,label):assert 400<=status<500,(label,status)
@@ -45,24 +52,24 @@ def positive_new(old,issued):
     assert generation(issued["access_token"])==1 and claims(issued["access_token"]).get("aal")=="aal1","native SMS generation/assurance mismatch"
     assert claims(issued["access_token"])["session_id"]==claims(old["access_token"])["session_id"],"unexpected native sid replacement"
     assert auth("/user",issued["access_token"])[0]==200,"new native access denied"
-    assert canonical(issued["access_token"])==(200,"FULL"),"new generation canonical FULL denied"
+    assert canonical(issued["access_token"])==(200,ALLOW_LEVEL),"new generation authorization denied"
 
 a=signup("one");b=signup("peer-expired");c=signup("concurrent")
 proof=seed(a)
-assert auth("/user",a["access_token"])[0]==200 and canonical(a["access_token"])==(200,"BLOCKED"),"OTP consume alone gave FULL or removed restricted session"
+expired=seed(b,True)
+assert auth("/user",a["access_token"])[0]==200 and canonical(a["access_token"])==(200,DENY_LEVEL),"OTP consume alone authorized or removed restricted session"
 deny(exchange(a,"0"*64)[0],"wrong proof")
 deny(exchange(b,proof)[0],"foreign proof")
-assert canonical(a["access_token"])==(200,"BLOCKED"),"failed exchange changed canonical access"
+assert canonical(a["access_token"])==(200,DENY_LEVEL),"failed exchange changed canonical access"
 status,issued=exchange(a,proof);assert status==200,("legitimate exchange",status)
 positive_new(a,issued);old_denied(a)
 deny(exchange(issued,proof)[0],"consumed proof replay")
 status,renewed=auth("/token?grant_type=refresh_token",data={"refresh_token":issued["refresh_token"]})
-assert status==200 and generation(renewed["access_token"])==1 and canonical(renewed["access_token"])==(200,"FULL"),"legitimate refresh lost generation grant"
+assert status==200 and generation(renewed["access_token"])==1 and canonical(renewed["access_token"])==(200,ALLOW_LEVEL),"legitimate refresh lost generation grant"
 print("SMS_MFA_NATIVE_PROOF_REPLAY_BARRIER_PASS")
 
-expired=seed(b,True)
 deny(exchange(b,expired)[0],"expired proof")
-assert auth("/user",b["access_token"])[0]==200 and canonical(b["access_token"])==(200,"BLOCKED"),"expired proof changed account"
+assert auth("/user",b["access_token"])[0]==200 and canonical(b["access_token"])==(200,DENY_LEVEL),"expired proof changed account"
 proof2=seed(c)
 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
     results=list(pool.map(lambda _:exchange(c,proof2),range(2)))
@@ -70,6 +77,6 @@ success=[item for status,item in results if status==200]
 failed=[status for status,_ in results if status!=200]
 assert len(success)==1 and len(failed)==1 and 400<=failed[0]<500,("concurrent proof outcomes",[status for status,_ in results])
 positive_new(c,success[0]);old_denied(c)
-assert canonical(renewed["access_token"])==(200,"FULL"),"unrelated session affected"
+assert canonical(renewed["access_token"])==(200,ALLOW_LEVEL),"unrelated session affected"
 print("SMS_MFA_NATIVE_CONCURRENT_PROOF_PASS")
-print("SMS_MFA_NATIVE_EXCHANGE_CANDIDATE_PASS")
+print("SMS_MFA_NATIVE_EXCHANGE_GRANT_PREDICATE_PASS" if GRANT_ONLY else "SMS_MFA_NATIVE_EXCHANGE_CANDIDATE_PASS")

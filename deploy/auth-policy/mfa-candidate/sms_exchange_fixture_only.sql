@@ -29,6 +29,14 @@ BEGIN
  ON CONFLICT DO NOTHING;
  v_challenge:=public.create_sms_mfa_challenge_v3(p_user_id,p_session_id,v_otp,v_phone,'login');
  IF v_challenge->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Fixture challenge failed'; END IF;
+ -- Exercise actual OTP negative path first on this disposable pending challenge.
+ v_result:=public.spark_consume_sms_mfa_exchange_v1(p_user_id,p_session_id,(v_challenge->>'challenge_id')::uuid,repeat('0',64),0,p_proof_hash);
+ IF v_result->>'ok' IS DISTINCT FROM 'false' OR v_result->>'error' IS DISTINCT FROM 'INVALID_CODE'
+ OR (SELECT attempt_count FROM public.custom_mfa_challenges WHERE id=(v_challenge->>'challenge_id')::uuid) IS DISTINCT FROM 1
+ OR EXISTS(SELECT 1 FROM private.spark_sms_mfa_exchange_proofs WHERE proof_hash=p_proof_hash)
+ THEN RAISE EXCEPTION 'Fixture wrong OTP behavior failed'; END IF;
+ v_challenge:=public.create_sms_mfa_challenge_v3(p_user_id,p_session_id,v_otp,v_phone,'login');
+ IF v_challenge->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Fixture fresh challenge failed'; END IF;
  v_result:=public.spark_consume_sms_mfa_exchange_v1(p_user_id,p_session_id,(v_challenge->>'challenge_id')::uuid,v_otp,0,p_proof_hash);
  IF v_result->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Fixture consume failed'; END IF;
  IF p_expired THEN UPDATE private.spark_sms_mfa_exchange_proofs SET expires_at=now()-interval '1 second'
