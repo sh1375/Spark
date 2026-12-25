@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { safeChatLink } from '../../lib/safeNavigationUrl';
 import type { UserProfile } from './types';
 import { FALLBACK_NAME } from '../../lib/useOrgUsers';
 
@@ -84,11 +85,13 @@ function renderInline(
         return <s key={key} className="line-through opacity-75">{token.content}</s>;
       case 'code':
         return <code key={key} className="bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200 px-1.5 py-0.5 rounded text-[0.85em] font-mono">{token.content}</code>;
-      case 'link':
+      case 'link': {
+        const safeUrl = safeChatLink(token.url);
+        if (!safeUrl) return <span key={key}>{token.text}</span>;
         return (
           <a
             key={key}
-            href={token.url}
+            href={safeUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="text-blue-500 dark:text-blue-400 hover:underline break-all"
@@ -97,6 +100,7 @@ function renderInline(
             {token.text}
           </a>
         );
+      }
       case 'mention': {
         const isMe = token.user.user_id === currentUserId;
         const name = token.user.full_name || FALLBACK_NAME;

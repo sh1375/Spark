@@ -2,6 +2,7 @@ import { useMessageUnreadCounts } from '../../features/messaging/messageUnreadCo
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
+import { safeDailyJoinUrl } from '../../lib/safeNavigationUrl';
 import { MessageCircle, Plus, Loader as Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -41,7 +42,11 @@ export function ChatPage({ currentUserId: providedCurrentUserId = null, onNaviga
       for (let attempt = 0; attempt < 46 && !controller.signal.aborted; attempt++) {
         const { data: decision, error: decisionError } = await (supabase as any).rpc('get_my_outgoing_call_decision', { p_id: data.invitation });
         if (controller.signal.aborted) return;
-        if (!decisionError && decision === 'accepted') { window.location.assign(data.joinUrl); return; }
+        if (!decisionError && decision === 'accepted') {
+          const joinUrl = safeDailyJoinUrl(data.joinUrl);
+          if (!joinUrl) throw new Error('Invalid call URL');
+          window.location.assign(joinUrl); return;
+        }
         if (decision === 'declined') { toast.error('مخاطب تماس را رد کرد', { id: message }); return; }
         if (!decisionError && decision !== 'pending') break;
         await new Promise(resolve => setTimeout(resolve, 2000));

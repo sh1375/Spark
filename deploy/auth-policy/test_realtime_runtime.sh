@@ -357,3 +357,10 @@ SQL
  guarded=1
 fi
 docker run --rm -i --network "$net" -e "TEST_ANON=$anon" -e "TEST_SERVICE=$service" -e "TEST_RT_GUARDED=$guarded" --entrypoint python3 spark-scanner-local:v3 -B - < "$root/deploy/auth-policy/realtime_session_probe.py"
+
+# Optional actual Storage and Realtime JWT verification against the same isolated pinned runtime.
+if [[ "${SPARK_TEST_JWT:-0}" == 1 ]]; then
+ docker run --rm -i --network "$net" --network-alias jwt-key-sink \
+   -e "TEST_JWT_SECRET=$jwt" -e "TEST_ANON=$anon" -e "TEST_SERVICE=$service" -e "TEST_RT_GUARDED=$guarded" -e TEST_JWT_FULL=1 \
+   --entrypoint python3 spark-scanner-local:v3 -B - < "$root/deploy/auth-policy/jwt_native_probe.py"
+fi
