@@ -188,7 +188,21 @@ def execute_step(name, argv, cwd, env, outdir, timeout=600):
     return {"name":name,"status":status,"exit_code":code,"elapsed_seconds":round(time.monotonic()-start,2),
             "log":log.name,"counts":counts,"error":error}
 
-def isolated_prefix(work):
+SYNTHETIC_NSS = {
+    "passwd": "root:x:0:0:Synthetic root:/home/synthetic:/usr/sbin/nologin\nnobody:x:65534:65534:Synthetic nobody:/nonexistent:/usr/sbin/nologin\n",
+    "group": "root:x:0:\nnogroup:x:65534:\nnobody:x:65534:\n",
+    "nsswitch.conf": "passwd: files\ngroup: files\nshadow: files\nhosts: files\nnetworks: files\nservices: files\n",
+}
+
+def create_synthetic_nss(directory):
+    directory.mkdir(mode=0o700,exist_ok=False)
+    for name,value in SYNTHETIC_NSS.items():
+        path=directory/name
+        private_write(path,value)
+        # Fixed, non-secret identities only; readable by an isolated worker.
+        path.chmod(0o644)
+
+def isolated_prefix(work, nss):
     # No host root bind, home, Docker socket, database sockets, /etc/spark,
     # credentials or host network. A dedicated network namespace may have
     # loopback for local synthetic fixtures only. No fallback to host execution.
@@ -200,6 +214,9 @@ def isolated_prefix(work):
     for path in ("/bin","/sbin","/lib","/lib64","/etc/ld.so.cache"):
         if Path(path).exists():
             args.extend(["--ro-bind",path,path])
+    # Synthetic local identity lookups for nginx, never host account records.
+    for name in SYNTHETIC_NSS:
+        args.extend(["--ro-bind",str(nss/name),"/etc/"+name])
     args.extend(["--clearenv","--setenv","PATH",OFFLINE_PATH,
                  "--setenv","HOME","/home/synthetic","--setenv","TMPDIR","/tmp",
                  "--setenv","CI","1","--setenv","VITE_SUPABASE_URL","https://spark.invalid",
@@ -246,8 +263,9 @@ def main():
             # Private copy allows Vite/tsx to create caches without changing
             # original dependencies. Reflinks are used where supported.
             subprocess.run(["cp","-a","--reflink=auto",str(deps),str(work/"node_modules")],env=env,check=True)
-            prefix=isolated_prefix(work)
-            preflight=execute_step("sandbox-preflight",prefix+["python3","-B","-c","import os; assert not os.path.exists('/var/run/docker.sock'); assert not os.path.exists('/etc/spark'); assert {line.split(':',1)[0].strip() for line in open('/proc/net/dev').read().splitlines()[2:]} <= {'lo'}"],ROOT,env,out,30)
+            nss=Path(directory)/'synthetic-nss';create_synthetic_nss(nss)
+            prefix=isolated_prefix(work,nss)
+            preflight=execute_step("sandbox-preflight",prefix+["python3","-B","-c","import os,pwd,grp; assert pwd.getpwnam('nobody').pw_uid == 65534; assert grp.getgrnam('nogroup').gr_gid == 65534; assert not os.path.exists('/var/run/docker.sock'); assert not os.path.exists('/etc/spark'); assert {line.split(':',1)[0].strip() for line in open('/proc/net/dev').read().splitlines()[2:]} <= {'lo'}"],ROOT,env,out,30)
             steps.append(preflight)
             if preflight["status"]!="PASS": raise RuntimeError("isolated sandbox readiness failed")
             commands=[("node-audit",[*NODE_AUDIT_ARGS,*NODE_TESTS])]

@@ -21,10 +21,30 @@ class EvidenceGate(unittest.TestCase):
     def test_explicit_tap_and_official_nginx_path(self):
         self.assertIn("--test-reporter=tap",runner.NODE_AUDIT_ARGS)
         self.assertIn("/usr/sbin",runner.clean_environment()["PATH"].split(":"))
-        prefix=runner.isolated_prefix(pathlib.Path("/synthetic/work"))
+        prefix=runner.isolated_prefix(pathlib.Path("/synthetic/work"),pathlib.Path("/synthetic/nss"))
         self.assertIn("--unshare-all",prefix)
         self.assertIn("--clearenv",prefix)
         self.assertIn("/usr/local/bin:/usr/bin:/bin:/usr/sbin",prefix)
+
+    def test_synthetic_nss_read_only_and_no_host_account_bind(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            nss=pathlib.Path(tmp)/"nss"
+            runner.create_synthetic_nss(nss)
+            self.assertEqual(nss.stat().st_mode & 0o777,0o700)
+            self.assertEqual(set(x.name for x in nss.iterdir()),set(runner.SYNTHETIC_NSS))
+            self.assertEqual((nss/"passwd").read_text().splitlines(),[
+                "root:x:0:0:Synthetic root:/home/synthetic:/usr/sbin/nologin",
+                "nobody:x:65534:65534:Synthetic nobody:/nonexistent:/usr/sbin/nologin"])
+            self.assertIn("nogroup:x:65534:",(nss/"group").read_text())
+            self.assertIn("passwd: files",(nss/"nsswitch.conf").read_text())
+            prefix=runner.isolated_prefix(pathlib.Path("/synthetic/work"),nss)
+            for name in runner.SYNTHETIC_NSS:
+                index=prefix.index("/etc/"+name)
+                self.assertEqual(prefix[index-2:index+1],["--ro-bind",str(nss/name),"/etc/"+name])
+                self.assertEqual(prefix.count("/etc/"+name),1)
+            self.assertNotIn("/etc/shadow",prefix)
+            self.assertIn("--unshare-all",prefix)
+            self.assertIn("--clearenv",prefix)
 
     def test_exact_complete_fixture_can_pass(self):
         self.assertEqual(len(runner.EXPECTED_IDS),70)
