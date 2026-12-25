@@ -151,9 +151,9 @@ export type Database = Omit<BaseDatabase, 'public'> & {
         Relationships: [];
       };
       task_attachments: {
-        Row: { id: string; task_id: string; file_name: string; file_path: string; file_size: number | null; mime_type: string | null; uploaded_by: string; created_at: string };
-        Insert: { id?: string; task_id: string; file_name: string; file_path: string; file_size?: number | null; mime_type?: string | null; uploaded_by?: string; created_at?: string };
-        Update: { id?: string; task_id?: string; file_name?: string; file_path?: string; file_size?: number | null; mime_type?: string | null; uploaded_by?: string; created_at?: string };
+        Row: { id: string; task_id: string; file_name: string; file_path: string; file_size: number; file_type: string | null; uploaded_by: string; created_at: string };
+        Insert: { id?: string; task_id: string; file_name: string; file_path: string; file_size: number; file_type?: string | null; uploaded_by: string; created_at?: string };
+        Update: { id?: string; task_id?: string; file_name?: string; file_path?: string; file_size?: number | null; file_type?: string | null; uploaded_by?: string; created_at?: string };
         Relationships: [];
       };
       task_dependencies: {

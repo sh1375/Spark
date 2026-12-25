@@ -7,7 +7,7 @@ import { JalaliDateInput } from './JalaliDateInput';
 import { type ActionTask } from './TaskCard';
 
 interface ChecklistItem { id: string; task_id: string; title: string; is_completed: boolean; sort_order: number; }
-interface Attachment { id: string; task_id: string; file_name: string; file_path: string; file_size: number | null; mime_type: string | null; created_at: string; }
+interface Attachment { id: string; task_id: string; file_name: string; file_path: string; file_size: number; file_type: string | null; created_at: string; }
 interface ProjectOption { id: string; name: string; code: string; }
 interface TaskOption { id: string; title: string; }
 
@@ -43,7 +43,7 @@ export function ActionCapabilitiesPanel({ task, onTaskChanged }: { task: Capabil
   const load = async () => {
     const [checkRes, fileRes, projectRes, taskRes, depRes] = await Promise.all([
       supabase.from('task_checklist_items').select('*').eq('task_id', task.id).order('sort_order').order('created_at'),
-      supabase.from('task_attachments').select('*').eq('task_id', task.id).order('created_at', { ascending: false }),
+      supabase.from('task_attachments').select('id,task_id,file_name,file_path,file_size,file_type,created_at').eq('task_id', task.id).order('created_at', { ascending: false }),
       supabase.from('projects').select('id,name,code').order('name'),
       supabase.from('tasks').select('id,title').neq('id', task.id).order('created_at', { ascending: false }).limit(200),
       supabase.from('task_dependencies').select('depends_on_task_id').eq('task_id', task.id),
@@ -100,7 +100,7 @@ export function ActionCapabilitiesPanel({ task, onTaskChanged }: { task: Capabil
       const path = `${uid}/${task.id}/${crypto.randomUUID()}-${safeName}`;
       const { error: upErr } = await supabase.storage.from('task-attachments').upload(path, file, { upsert: false });
       if (upErr) throw upErr;
-      const { error: rowErr } = await supabase.from('task_attachments').insert({ task_id: task.id, file_name: file.name, file_path: path, file_size: file.size, mime_type: file.type || null });
+      const { error: rowErr } = await supabase.from('task_attachments').insert({ task_id: task.id, file_name: file.name, file_path: path, file_size: file.size, file_type: file.type || null, uploaded_by: uid });
       if (rowErr) {
         await supabase.storage.from('task-attachments').remove([path]);
         throw rowErr;
