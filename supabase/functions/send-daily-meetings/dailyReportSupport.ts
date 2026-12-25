@@ -246,8 +246,13 @@ export function isWithinSendWindow(
 }
 
 export function parseTimeToMinutes(timeStr: string): number {
+  // Postgres time values may include seconds and fractional seconds.
+  // Do not silently roll invalid minutes/hours into another scheduled slot.
+  if (typeof timeStr !== "string" || !/^(?:[01]?[0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\.[0-9]+)?)?$/.test(timeStr)) {
+    return Number.NaN;
+  }
   const [h, m] = timeStr.split(":").map(Number);
-  return h * 60 + (m || 0);
+  return h * 60 + m;
 }
 
 // ─── Recipient resolution ────────────────────────────────────────────────────

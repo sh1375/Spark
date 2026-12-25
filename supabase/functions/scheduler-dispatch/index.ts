@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
 
 const corsHeaders: Record<string, string> = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -78,18 +79,12 @@ Deno.serve(async (req: Request) => {
   }
   if (authorized !== true) return json({ error: "forbidden" }, 403);
 
-  let payload: Record<string, unknown>;
-  try {
-    const parsed = await req.json();
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return json({ error: "invalid_body" }, 400);
-    }
-    payload = parsed as Record<string, unknown>;
-  } catch {
-    return json({ error: "invalid_body" }, 400);
+  const parsed = await boundedBusinessJson(req);
+  if (!parsed.ok) return json({ error: parsed.error }, parsed.status);
+  const payload = parsed.value;
+  if (Object.keys(payload).length !== 1 || !isTaskName(payload.task)) {
+    return json({ error: "invalid_task" }, 400);
   }
-
-  if (!isTaskName(payload.task)) return json({ error: "invalid_task" }, 400);
   const task = payload.task;
   const config = TASKS[task];
 
