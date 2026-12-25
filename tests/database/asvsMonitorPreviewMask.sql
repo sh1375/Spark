@@ -4,8 +4,8 @@ create temp table monitor_test_users as select gen_random_uuid() user_id, gen_ra
 grant select on monitor_test_users to authenticated;
 insert into auth.users(id,created_at,updated_at,raw_app_meta_data,raw_user_meta_data)
 select user_id,now(),now(),'{}','{}' from monitor_test_users;
-insert into public.profiles(user_id,full_name,account_status,is_active,profile_completion_status,registration_source)
-select user_id,'Temporary monitor preview fixture','ACTIVE',true,'COMPLETE','imported' from monitor_test_users;
+insert into public.profiles(user_id,full_name,is_admin,account_status,is_active,profile_completion_status,registration_source)
+select user_id,'Temporary monitor preview fixture',n=3,'ACTIVE',true,'COMPLETE','imported' from monitor_test_users;
 insert into auth.sessions(id,user_id,created_at,updated_at,aal)
 select session_id,user_id,now(),now(),'aal1' from monitor_test_users;
 insert into public.session_security_state(session_id,user_id,auth_epoch,idle_expiry_at,absolute_expiry_at)
@@ -23,6 +23,10 @@ insert into public.chat_messages(conversation_id,sender_id,body,message_type)
 select d.conversation_id,u.user_id,'synthetic confidential marker','confidential' from monitor_test_dialog d,monitor_test_users u where u.n=1;
 insert into public.channel_messages(channel_id,sender_id,body,message_type)
 select d.channel_id,u.user_id,'synthetic confidential marker','confidential' from monitor_test_dialog d,monitor_test_users u where u.n=1;
+insert into public.chat_messages(conversation_id,sender_id,body,message_type)
+select d.conversation_id,u.user_id,'synthetic ordinary marker','normal' from monitor_test_dialog d,monitor_test_users u where u.n=1;
+insert into public.channel_messages(channel_id,sender_id,body,message_type)
+select d.channel_id,u.user_id,'synthetic ordinary marker','normal' from monitor_test_dialog d,monitor_test_users u where u.n=1;
 select set_config('request.jwt.claims',jsonb_build_object('sub',user_id,'session_id',session_id,'role','authenticated','aal','aal1')::text,true) from monitor_test_users where n=2;
 set local role authenticated;
 do $$ begin
@@ -36,6 +40,11 @@ reset role;
 select set_config('request.jwt.claims',jsonb_build_object('sub',user_id,'session_id',session_id,'role','authenticated','aal','aal1')::text,true) from monitor_test_users where n=3;
 set local role authenticated;
 do $$ begin
+  assert private.current_user_has_permission_v1('config_modules.monitoring'),'admin fixture lacks monitor permission';
+  assert not exists(select 1 from public.chat_messages where conversation_id=(select conversation_id from monitor_test_dialog) and body='synthetic confidential marker'),'nonmember monitoring admin read confidential chat directly';
+  assert not exists(select 1 from public.channel_messages where channel_id=(select channel_id from monitor_test_dialog) and body='synthetic confidential marker'),'nonmember monitoring admin read confidential group directly';
+  assert exists(select 1 from public.spark_monitor_chat_preview_v1((select conversation_id from monitor_test_dialog)) where body='synthetic ordinary marker'),'monitoring admin lost ordinary chat preview';
+  assert exists(select 1 from public.spark_monitor_channel_preview_v1((select channel_id from monitor_test_dialog)) where body='synthetic ordinary marker'),'monitoring admin lost ordinary group preview';
   assert not exists(select 1 from public.spark_monitor_chat_preview_v1((select conversation_id from monitor_test_dialog)) where body='synthetic confidential marker'),'outsider saw chat body';
   assert not exists(select 1 from public.spark_monitor_channel_preview_v1((select channel_id from monitor_test_dialog)) where body='synthetic confidential marker'),'outsider saw group body';
 end $$;

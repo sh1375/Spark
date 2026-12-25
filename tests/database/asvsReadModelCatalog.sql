@@ -10,7 +10,6 @@ with expected(table_name,columns) as (values
   ('task_attachments',array['id','task_id','file_name','file_path','file_size','mime_type','created_at']),
   ('task_workflow_steps',array['id','task_id','actor_id','action','from_user_id','to_user_id','note','created_at']),
   ('tasks',array['id','title','description','status','priority','due_date','assignee','created_at','user_id','archived','current_assignee_id','created_by_id','source_message_id']),
-  ('task_workflow',array['id','task_id','actor_id','action','from_user_id','to_user_id','note','created_at']),
   ('channel_group_tasks',array['id','channel_id','title','body','status','created_by','created_at','updated_at','message_id']),
   ('chat_conversations',array['id','participant_a','participant_b','created_at','last_message_text','last_message_at','last_message_sender_id','pinned_for_a','pinned_for_b','deleted_for_a','deleted_for_b']),
   ('channels',array['id','name','description','type','is_private','created_by','last_message_at','last_message_preview','member_count','created_at']),

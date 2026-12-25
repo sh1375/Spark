@@ -1,3 +1,12 @@
+-- Restrictive policies intersect, never expand, all existing row policies.
+-- Monitoring permission alone must not grant confidential content.
+create policy spark_chat_confidential_participant_only on public.chat_messages
+as restrictive for select to authenticated
+using (message_type::text is distinct from 'confidential' or private.is_chat_participant(conversation_id));
+create policy spark_channel_confidential_member_only on public.channel_messages
+as restrictive for select to authenticated
+using (message_type::text is distinct from 'confidential' or private.is_channel_member_of(channel_id));
+
 -- Monitoring preview APIs do not elevate access: callers retain all table RLS.
 -- Confidential bodies are never returned, even to a participant.
 create function public.spark_monitor_chat_preview_v1(p_conversation_id uuid)
