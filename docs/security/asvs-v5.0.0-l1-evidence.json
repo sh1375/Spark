@@ -1,0 +1,699 @@
+{
+  "schema_version": 1,
+  "standard": "OWASP ASVS 5.0.0",
+  "source": "https://github.com/OWASP/ASVS/tree/v5.0.0",
+  "level": 1,
+  "baseline": "b2b0b745a9e344ad86176be586d4e895f46da79e",
+  "scope": "Spark source candidate and each deployed topology; no automatic transfer of historical PASS to a new release. Evidence references designate review targets, not certification.",
+  "requirements": [
+    {
+      "id": "v5.0.0-1.2.1",
+      "title": "Contextual output encoding",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/fileContextBoundary.test.py"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-1.2.2",
+      "title": "Contextual URL encoding and safe protocols",
+      "status": "PENDING",
+      "scope_reason": "Candidate URL helper and source regression coverage; inventory all remaining dynamic URL contexts before PASS.",
+      "evidence": [
+        "tests/audit/asvsNavigationUrl.test.mjs",
+        "tests/audit/asvsAdditionalNavigationUrl.test.mjs",
+        "tests/audit/asvsTelegramUrls.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-1.2.3",
+      "title": "JavaScript/JSON encoding",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/messengerLogRedaction.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-1.2.4",
+      "title": "Parameterized database queries",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/edgeAuthorizationBoundaries.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-1.2.5",
+      "title": "OS command injection defense",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "deploy/realtime-guard/test_route.py"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-1.3.1",
+      "title": "Untrusted HTML sanitation",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/fileContextBoundary.test.py"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-1.3.2",
+      "title": "Avoid dynamic code execution",
+      "status": "PENDING",
+      "scope_reason": "No complete verified evidence recorded for this release. Determine applicability and collect control-specific source and runtime evidence.",
+      "evidence": [],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-1.5.1",
+      "title": "Restrictive XML parsing",
+      "status": "PENDING",
+      "scope_reason": "No complete verified evidence recorded for this release. Determine applicability and collect control-specific source and runtime evidence.",
+      "evidence": [],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-2.1.1",
+      "title": "Document input validation rules",
+      "status": "PENDING",
+      "scope_reason": "No complete verified evidence recorded for this release. Determine applicability and collect control-specific source and runtime evidence.",
+      "evidence": [],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-2.2.1",
+      "title": "Business/security input validation",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/fileAdmissionBoundaries.test.ts",
+        "tests/audit/asvsPasswordAndUrl.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-2.2.2",
+      "title": "Trusted-service validation",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/edgeAuthorizationBoundaries.test.mjs",
+        "tests/audit/businessAttachmentAdmission.test.ts"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-2.3.1",
+      "title": "Sequential same-user business flows",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/auth/canonicalMfaReadContract.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-3.2.1",
+      "title": "Safe browser response context",
+      "status": "PENDING",
+      "scope_reason": "Candidate file context headers; verify actual successful asset responses and proxy behavior.",
+      "evidence": [
+        "tests/audit/fileContextBoundary.test.py"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-3.2.2",
+      "title": "Text-safe rendering",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/asvsMonitorPreview.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-3.3.1",
+      "title": "Secure cookie attributes/prefixes",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "deploy/spark-cli/tests/test_studio_cookie_boundary.py"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-3.4.1",
+      "title": "HSTS policy",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "deploy/spark-cli/lib/install-platform-b.sh"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-3.4.2",
+      "title": "CORS allowlist",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/asvsL1.test.mjs",
+        "tests/audit/browserCorsBoundary.test.py"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-3.5.1",
+      "title": "CSRF request provenance",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/edgeAuthorizationBoundaries.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-3.5.2",
+      "title": "Preflight-only sensitive actions",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/asvsL1.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-3.5.3",
+      "title": "Sensitive HTTP methods",
+      "status": "PENDING",
+      "scope_reason": "Known sensitive mutation paths have source tests; inventory all routes and direct HTTP acceptance.",
+      "evidence": [
+        "tests/audit/asvsSensitiveMethods.test.mjs",
+        "tests/audit/asvsAdditionalMethodBoundaries.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-4.1.1",
+      "title": "Content type and charset",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "deploy/spark-cli/lib/install-platform-b.sh"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-4.4.1",
+      "title": "WebSocket TLS",
+      "status": "PENDING",
+      "scope_reason": "Online source gate candidate; confirm each public WebSocket path and Airgap/WAF TLS topology separately.",
+      "evidence": [
+        "deploy/realtime-guard/test_route.py"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-5.2.1",
+      "title": "File-size/resource bounds",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/fileResourceLimits.test.ts",
+        "tests/audit/fileAdmissionBoundaries.test.ts"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-5.2.2",
+      "title": "File extension/content agreement",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/businessAttachmentAdmission.test.ts",
+        "tests/audit/portalAssetAdmission.test.ts"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-5.3.1",
+      "title": "No server execution of public uploads",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/fileContextBoundary.test.py"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-5.3.2",
+      "title": "Trusted file paths",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/attachmentCleanupAuthorization.test.mjs",
+        "tests/audit/taskAttachmentUrl.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-6.1.1",
+      "title": "Authentication attack defense documentation",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "docs/asvs-l1-rollout.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-6.2.1",
+      "title": "Password minimum length",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/asvsPasswordAndUrl.test.mjs",
+        "docs/asvs-l1-rollout.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-6.2.2",
+      "title": "Password change availability",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "docs/asvs-l1-rollout.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-6.2.3",
+      "title": "Current and new password",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/asvsPasswordAndUrl.test.mjs",
+        "docs/asvs-l1-rollout.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-6.2.4",
+      "title": "Common-password blocklist",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "docs/asvs-l1-rollout.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-6.2.5",
+      "title": "No composition restrictions",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/asvsPasswordAndUrl.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-6.2.6",
+      "title": "Masked password fields",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/asvsPasswordAndUrl.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-6.2.7",
+      "title": "Paste/password-manager support",
+      "status": "PENDING",
+      "scope_reason": "No complete verified evidence recorded for this release. Determine applicability and collect control-specific source and runtime evidence.",
+      "evidence": [],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-6.2.8",
+      "title": "Exact password verification",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "docs/asvs-l1-rollout.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-6.3.1",
+      "title": "Authentication attack defenses",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "docs/asvs-l1-rollout.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-6.3.2",
+      "title": "Default accounts disabled or absent",
+      "status": "PENDING",
+      "scope_reason": "Fresh install candidate generates non-default name; existing default Studio identity requires explicit owner cutover and validation.",
+      "evidence": [
+        "deploy/spark-cli/tests/test_studio_username_policy.py"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-6.4.1",
+      "title": "Random expiring initial credentials",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/adminProvisioning.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-6.4.2",
+      "title": "No password hints/security questions",
+      "status": "PENDING",
+      "scope_reason": "No complete verified evidence recorded for this release. Determine applicability and collect control-specific source and runtime evidence.",
+      "evidence": [],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-7.2.1",
+      "title": "Backend token verification",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/edgeAuthorizationBoundaries.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-7.2.2",
+      "title": "Dynamic session tokens",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "docs/security/asvs-jwt-native-acceptance.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-7.2.3",
+      "title": "Reference-token entropy",
+      "status": "PENDING",
+      "scope_reason": "Determine whether any reference session tokens remain; N/A requires documented proof.",
+      "evidence": [],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-7.2.4",
+      "title": "Rotate token on authentication",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "docs/security/asvs-mfa-token-rotation-remediation.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-7.4.1",
+      "title": "Session termination",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/auth/sessionBoundary.test.ts",
+        "docs/security/asvs-session-termination.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-7.4.2",
+      "title": "Disable/delete revokes sessions",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "docs/security/asvs-session-termination.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-8.1.1",
+      "title": "Authorization rule documentation",
+      "status": "PENDING",
+      "scope_reason": "No complete verified evidence recorded for this release. Determine applicability and collect control-specific source and runtime evidence.",
+      "evidence": [],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-8.2.1",
+      "title": "Function access authorization",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/adminDenials.test.ts",
+        "tests/audit/edgeAuthorizationBoundaries.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-8.2.2",
+      "title": "Object access authorization",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/attachmentCleanupAuthorization.test.mjs",
+        "tests/audit/asvsMonitorPreview.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-8.3.1",
+      "title": "Trusted authorization layer",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/audit/edgeAuthorizationBoundaries.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-9.1.1",
+      "title": "Signed/MAC token validation",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "docs/security/asvs-jwt-native-acceptance.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-9.1.2",
+      "title": "Token algorithm allowlist",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "docs/security/asvs-jwt-native-acceptance.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-9.1.3",
+      "title": "Trusted token key sources",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "docs/security/asvs-jwt-native-acceptance.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-9.2.1",
+      "title": "Token validity interval",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "docs/security/asvs-jwt-native-acceptance.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-10.4.1",
+      "title": "Exact OAuth redirect allowlist",
+      "status": "PENDING",
+      "scope_reason": "No complete verified evidence recorded for this release. Determine applicability and collect control-specific source and runtime evidence.",
+      "evidence": [],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-10.4.2",
+      "title": "One-use authorization code",
+      "status": "PENDING",
+      "scope_reason": "No complete verified evidence recorded for this release. Determine applicability and collect control-specific source and runtime evidence.",
+      "evidence": [],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-10.4.3",
+      "title": "Authorization code lifetime",
+      "status": "PENDING",
+      "scope_reason": "No complete verified evidence recorded for this release. Determine applicability and collect control-specific source and runtime evidence.",
+      "evidence": [],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-10.4.4",
+      "title": "OAuth grant restrictions",
+      "status": "PENDING",
+      "scope_reason": "Inventory actual OAuth grants including Supabase password gateway; applicability and grant migration require architecture review.",
+      "evidence": [],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-10.4.5",
+      "title": "Refresh-token replay defense",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "docs/security/asvs-session-termination.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-11.3.1",
+      "title": "Secure block modes/padding",
+      "status": "PENDING",
+      "scope_reason": "No complete verified evidence recorded for this release. Determine applicability and collect control-specific source and runtime evidence.",
+      "evidence": [],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-11.3.2",
+      "title": "Approved ciphers/modes",
+      "status": "PENDING",
+      "scope_reason": "No complete verified evidence recorded for this release. Determine applicability and collect control-specific source and runtime evidence.",
+      "evidence": [],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-11.4.1",
+      "title": "Approved hash functions",
+      "status": "PENDING",
+      "scope_reason": "No complete verified evidence recorded for this release. Determine applicability and collect control-specific source and runtime evidence.",
+      "evidence": [],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-12.1.1",
+      "title": "Current TLS protocols",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "deploy/spark-cli/lib/install-platform-b.sh"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-12.2.1",
+      "title": "External client HTTPS",
+      "status": "DEFERRED",
+      "scope_reason": "Owner defers external HTTP-to-TLS enforcement to bank WAF; actual WAF and every external HTTP service must be validated before PASS.",
+      "evidence": [
+        "docs/asvs-l1-rollout.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-12.2.2",
+      "title": "Publicly trusted TLS certificates",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "deploy/spark-cli/lib/install-platform-b.sh"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-13.4.1",
+      "title": "Source-control metadata isolation",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "vite.config.ts"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-14.2.1",
+      "title": "No sensitive URL data",
+      "status": "PENDING",
+      "scope_reason": "Attachment download and webhook corrections are partial; review all sensitive URL sinks and logs.",
+      "evidence": [
+        "tests/audit/minutesAttachmentUrl.test.mjs",
+        "tests/audit/taskAttachmentUrl.test.mjs",
+        "tests/audit/messengerLogRedaction.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-14.3.1",
+      "title": "Client data cleanup on logout",
+      "status": "PENDING",
+      "scope_reason": "Candidate evidence references are starting points, not accepted proof of the complete control. Revalidate entire applicable scope for the exact release and topology.",
+      "evidence": [
+        "tests/auth/sessionNotificationBoundary.test.ts",
+        "docs/security/asvs-session-end-cleanup.md"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-15.1.1",
+      "title": "Dependency remediation policy",
+      "status": "PENDING",
+      "scope_reason": "No complete verified evidence recorded for this release. Determine applicability and collect control-specific source and runtime evidence.",
+      "evidence": [],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-15.2.1",
+      "title": "Dependency time-frame compliance",
+      "status": "PENDING",
+      "scope_reason": "Offline compatibility tests do not establish current advisory coverage or documented remediation deadlines.",
+      "evidence": [
+        "tests/audit/spreadsheetDependencyCompatibility.test.mjs"
+      ],
+      "verified_at": null
+    },
+    {
+      "id": "v5.0.0-15.3.1",
+      "title": "Response data minimization",
+      "status": "PENDING",
+      "scope_reason": "Explicit field projections and credential ACL tests are partial; confirm all API/RPC fields, legacy profile credentials and intentional backup exports.",
+      "evidence": [
+        "tests/audit/asvsDataMinimization.test.mjs",
+        "tests/audit/asvsMutationProjections.test.mjs",
+        "tests/audit/asvsFinalReadModels.test.mjs"
+      ],
+      "verified_at": null
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+# One-command offline L1 evidence/acceptance
+
+From a clean committed source checkout on a disposable Linux test environment with the existing locked dependencies installed, Python 3, Node, Bash, Nginx/OpenSSL (for the existing Studio fixture), and working Bubblewrap isolation:
+
+```sh
+python3 -B deploy/auth-policy/asvs_l1_offline.py --out /tmp/spark-asvs-l1-review
+```
+
+Choose a **new** report directory. No dependency install, audit network query, Git fetch, database query, migration, scanner deployment, secret read, real account login, external webhook/SMS request, or production activity occurs. The runner stages tracked code only with git archive and makes a private local copy of existing node_modules (reflink where available); no actual .env, source-control metadata, untracked data, deployment files from the host, or user home is mounted. It runs commands inside a Bubblewrap filesystem/network namespace with no external interfaces or host sockets, synthetic environment values, and no host root mount. Local isolated loopback fixtures, if supported, are the only intended networking. Missing isolation, dependencies, tooling or fixture readiness is reported as BLOCKED, never bypassed. Use a disposable test host, not the production host; no alternative unsandboxed mode is provided.
+
+The explicit Node list includes all checked-in audit tests at this candidate and the package's audit-focused supporting suites plus PWA worker/bridge. Python includes WSS parser, Studio username and actual isolated Basic-cookie fixture, browser CORS/file context and the runner's own gate tests. TypeScript and Vite run separately to report actual exit results for both components of the project's build contract; successful Vite cannot hide failed TypeScript. Logs are retained locally under private permissions; report.json and summary.txt give actual independent exit codes, durations, TAP counts and skipped/blocked results, never a hard-coded passed count. A failed or skipped suite is not accepted. The explicit test list should be reviewed when source suites are added.
+
+The seed manifest `asvs-v5.0.0-l1-evidence.json` contains exactly all 70 IDs from the official ASVS v5.0.0 Level 1 release, short labels, scope and evidence starting points. **No previous PASS is inherited automatically**; the seed conservatively uses PENDING except the owner's DEFERRED 12.2.1. A synthetically successful unit test does not alone verify a whole control. As the reviewer collects control-specific proof (source, runtime and topology), fill status, verified_at date, evidence references and scope reason. N/A requires documented scope reason, evidence and review date. Keep the approved completed evidence manifest external to the commit it describes (avoids a self-referential commit hash); supply it using `--manifest /path/to/verified-evidence.json`. Its baseline must match the exact tested HEAD. Never mark controls as PASS just to make the gate green.
+
+A FULL L1 PASS is only emitted if all required isolated tests/build steps have exit 0 with no skips, the manifest has exactly all 70 known IDs (no duplicates/extras/missing), its baseline matches, and every control is PASS or justified N/A. Any FAIL, PENDING, DEFERRED (including 12.2.1), invalid or blocked result prevents PASS. Exit 0 means gate PASS; exit 1 means anything else. This is an evidence organizer and source test runner, not certification or a substitute for independently accepted operational tests.
+
+Reference: OWASP ASVS official tag v5.0.0: https://github.com/OWASP/ASVS/tree/v5.0.0.
