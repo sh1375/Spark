@@ -74,7 +74,7 @@ export async function loadDocumentSnapshot(
       .order('created_at', { ascending: true }),
     supabase
       .from('minutes_external_participants')
-      .select('id, full_name, organization, position, mobile, email, attendance_status, is_signatory')
+      .select('id, full_name, organization, position, mobile, attendance_status, is_signatory')
       .eq('minute_id', minuteId)
       .order('created_at', { ascending: true }),
     supabase

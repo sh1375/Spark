@@ -46,7 +46,6 @@ export interface ExternalParticipantRow {
   organization: string | null;
   position: string | null;
   mobile: string | null;
-  email: string | null;
   attendance_status: string | null;
   is_signatory: boolean;
 }

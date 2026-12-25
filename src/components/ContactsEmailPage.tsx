@@ -4,18 +4,20 @@ import { formatJalaliTimestampDateOnly } from '../lib/minutesDate';
 import React, { useState, useEffect } from 'react';
 import { Mail, CreditCard as Edit2, Save, X, Plus, Loader2, Search, Trash2, Users, AtSign } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { ContactEmail } from '../types';
+import type { ContactEmail } from '../types';
 import toast from 'react-hot-toast';
+
+type ContactEmailRow = Pick<ContactEmail, 'id' | 'name' | 'email' | 'created_at'>;
 
 export function ContactsEmailPage({ currentUserId: propUserId }: { currentUserId?: string | null }) {
   useLiveData(LIVE_DATA.contacts, async () => { await fetchContacts(); });
-  const [contacts, setContacts] = useState<ContactEmail[]>([]);
+  const [contacts, setContacts] = useState<ContactEmailRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [editingContactId, setEditingContactId] = useState<string | null>(null);
   const [newContact, setNewContact] = useState({ name: '', email: '' });
-  const [editingContact, setEditingContact] = useState<ContactEmail | null>(null);
+  const [editingContact, setEditingContact] = useState<ContactEmailRow | null>(null);
   const [userId, setUserId] = useState<string | null>(propUserId ?? null);
 
   useEffect(() => {
@@ -30,7 +32,7 @@ export function ContactsEmailPage({ currentUserId: propUserId }: { currentUserId
     try {
       const { data, error } = await supabase
         .from('contacts_email')
-        .select('id,name,email,user_id,created_at')
+        .select('id,name,email,created_at')
         .order('created_at', { ascending: false });
       if (error) throw error;
       setContacts(data || []);
@@ -64,9 +66,9 @@ export function ContactsEmailPage({ currentUserId: propUserId }: { currentUserId
     }
   };
 
-  const handleUpdateContact = async (contactId: string, updatedData: Partial<ContactEmail>) => {
+  const handleUpdateContact = async (contactId: string, updatedData: Pick<ContactEmailRow, 'name' | 'email'>) => {
     try {
-      const { error } = await supabase.from('contacts_email').update(updatedData).eq('id', contactId);
+      const { error } = await supabase.from('contacts_email').update({ name: updatedData.name, email: updatedData.email }).eq('id', contactId);
       if (error) throw error;
       toast.success('مخاطب با موفقیت به‌روزرسانی شد');
       setEditingContactId(null);

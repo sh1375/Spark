@@ -36,7 +36,6 @@ interface Contact {
   phone: string | null;
   company: string | null;
   position: string | null;
-  user_id: string;
   created_at: string;
 }
 
@@ -202,7 +201,7 @@ export function ContactsPage({ currentUserId: propUserId }: { currentUserId?: st
 
   const fetchContacts = async () => {
     try {
-      const { data, error } = await supabase.from('contacts_email').select('id,name,email,phone,company,position,user_id,created_at').order('name');
+      const { data, error } = await supabase.from('contacts_email').select('id,name,email,phone,company,position,created_at').order('name');
       if (error) throw error;
       setContacts(data || []);
     } catch {
