@@ -20,7 +20,7 @@ Deno.test("FULL verifier sends bearer only to fixed RPC and rejects anonymous, m
  }) as typeof fetch;
  const verify=makeVerifier(new URL("http://fixture.invalid/rest/v1/rpc/spark_realtime_authorize_v1"),"anonfixture",fetcher);
  check(await verify(token()));
- check(!await verify(token(sessionId,"anon")));check(!await verify("bad"));check(seen===1);
+ check(!await verify(token(sessionId,"anon")));check(!await verify("bad"));check(Number(seen)===1);
  status="BLOCKED";check(!await verify(token()));
  status="FULL";identity=otherId;check(!await verify(token()));
  const offline=makeVerifier(new URL("http://fixture.invalid"),"anonfixture",(()=>Promise.reject(new Error("down"))) as typeof fetch);
@@ -30,9 +30,9 @@ Deno.test("established session refuses both directions immediately after revocat
  let alive=true,calls=0;
  const g=new SessionGate(async t=>{calls++;return alive?decodeUntrustedIdentity(t):null});
  check(!await g.outbound(outgoing));check(!await g.inbound(inbound));
- check(await g.inbound(join(token())));check(await g.outbound(outgoing));check(await g.inbound(inbound));check(calls===3);
+ check(await g.inbound(join(token())));check(await g.outbound(outgoing));check(await g.inbound(inbound));check(Number(calls)===3);
  alive=false;
- check(!await g.outbound(outgoing));check(!await g.inbound(inbound));check(calls===5);
+ check(!await g.outbound(outgoing));check(!await g.inbound(inbound));check(Number(calls)===5);
  check(!await g.inbound(JSON.stringify([1,3,"phoenix","heartbeat",{}])));
 });
 Deno.test("v1/v2 joins and same-session token refresh; reject session switch, unknown event, other topic",async()=>{
