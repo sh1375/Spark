@@ -16,8 +16,7 @@ CREATE TABLE public.sms_providers(id integer PRIMARY KEY,is_active boolean NOT N
 INSERT INTO public.sms_providers VALUES(1,true);
 ALTER TABLE public.custom_mfa_factors ADD CONSTRAINT fixture_mfa_factor_unique UNIQUE(user_id,factor_type);
 ALTER TABLE public.mfa_switch_intents ALTER COLUMN id SET DEFAULT gen_random_uuid(),ALTER COLUMN created_at SET DEFAULT now();
-ALTER TABLE public.mfa_switch_intents ADD CONSTRAINT fixture_switch_pk PRIMARY KEY(id),
- ADD CONSTRAINT fixture_switch_methods CHECK(from_method IN ('totp','sms') AND to_method IN ('totp','sms') AND from_method<>to_method),
+ALTER TABLE public.mfa_switch_intents ADD CONSTRAINT fixture_switch_methods CHECK(from_method IN ('totp','sms') AND to_method IN ('totp','sms') AND from_method<>to_method),
  ADD CONSTRAINT fixture_switch_state CHECK(status IN ('pending_stepup','ready','pending_enrollment','completed','expired','cancelled')),
  ADD CONSTRAINT fixture_switch_user FOREIGN KEY(user_id) REFERENCES auth.users(id) ON DELETE CASCADE,
  ADD CONSTRAINT fixture_switch_session FOREIGN KEY(session_id) REFERENCES auth.sessions(id) ON DELETE CASCADE;
