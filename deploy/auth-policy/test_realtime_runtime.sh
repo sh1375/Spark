@@ -68,7 +68,6 @@ ALTER TABLE public.session_probe ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ON public.session_probe TO authenticated;
 GRANT INSERT,SELECT ON public.session_probe TO service_role;
 CREATE PUBLICATION supabase_realtime FOR TABLE public.session_probe;
-CREATE SCHEMA _realtime;
 CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE SQL STABLE AS $f$ SELECT auth.jwt()->>'role' $f$;
 GRANT ALL ON public.profiles TO service_role;
 CREATE POLICY probe_read ON public.session_probe TO authenticated USING(true);
@@ -179,24 +178,48 @@ docker run -d --name "$rest" --network "$net" --network-alias rest --memory 512m
   -e "PGRST_DB_URI=postgres://authenticator:$pw@db:5432/postgres" \
   -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e "PGRST_JWT_SECRET=$jwt" \
   "$restimg" >/dev/null
+# Native v2.174.6 assumes standard Supabase roles and schemas (upstream
+# dev/postgres/zb-supabase-schema.sql and tenant_schema/realtime/schema.sql).
+# Create these ONLY inside the disposable plain PostgreSQL fixture before
+# starting Realtime. Use its expected supabase_admin migration owner.
+echo FIXTURE_REALTIME_BOOTSTRAP
+docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <<SQL
+CREATE ROLE supabase_admin LOGIN SUPERUSER PASSWORD '$pw';
+CREATE ROLE supabase_realtime_admin NOINHERIT NOLOGIN NOREPLICATION;
+CREATE SCHEMA realtime AUTHORIZATION supabase_admin;
+CREATE SCHEMA _realtime AUTHORIZATION supabase_admin;
+CREATE SCHEMA extensions AUTHORIZATION supabase_admin;
+GRANT anon,authenticated,service_role TO supabase_realtime_admin;
+GRANT CREATE ON DATABASE postgres TO supabase_realtime_admin;
+ALTER ROLE supabase_realtime_admin SET search_path=public,extensions,realtime;
+GRANT SET ON PARAMETER log_min_messages TO supabase_realtime_admin;
+GRANT CREATE,USAGE ON SCHEMA public TO supabase_realtime_admin;
+GRANT USAGE ON SCHEMA extensions,auth TO supabase_realtime_admin;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA auth TO supabase_realtime_admin;
+GRANT USAGE ON SCHEMA realtime TO postgres,anon,authenticated,service_role;
+GRANT ALL ON SCHEMA realtime TO supabase_realtime_admin;
+GRANT CREATE,USAGE ON SCHEMA _realtime TO supabase_realtime_admin;
+SQL
 # Start actual pinned Realtime on an isolated local tenant and a logical replication database.
 echo FIXTURE_REALTIME_START
 docker run -d --name "$rt" --network "$net" --network-alias realtime-dev.supabase-realtime --memory 1g \
- -e PORT=4000 -e DB_HOST=db -e DB_PORT=5432 -e DB_USER=postgres -e "DB_PASSWORD=$pw" -e DB_NAME=postgres \
- -e 'DB_AFTER_CONNECT_QUERY=SET search_path TO _realtime' -e DB_ENC_KEY=supabaserealtime \
+ -e PORT=4000 -e DB_HOST=db -e DB_PORT=5432 -e DB_USER=supabase_admin -e "DB_PASSWORD=$pw" -e DB_NAME=postgres -e DB_IP_VERSION=ipv4 \
+ -e 'DB_AFTER_CONNECT_QUERY=SET search_path TO _realtime' -e DB_ENC_KEY=supabaserealtime -e "DB_ENC_KEY_GCM=$(openssl rand -hex 16)" \
  -e "API_JWT_SECRET=$jwt" -e "METRICS_JWT_SECRET=$jwt" -e "SECRET_KEY_BASE=$(openssl rand -hex 64)" \
- -e ERL_AFLAGS='-proto_dist inet_tcp' -e APP_NAME=realtime -e SEED_SELF_HOST=true -e RUN_JANITOR=true \
+ -e ERL_AFLAGS='-proto_dist inet_tcp' -e APP_NAME=realtime -e REGION=us-east-1 -e SEED_SELF_HOST=true -e SELF_HOST_TENANT_NAME=realtime-dev -e SELF_HOST_TENANT_DB_HOST=db -e SELF_HOST_TENANT_DB_PORT=5432 -e RUN_JANITOR=true \
  -e CLUSTER_STRATEGIES='' -e GEN_RPC_SOCKET_IP=127.0.0.1 -e RLIMIT_NOFILE=10000 \
  "$rtimg" >/dev/null
 # Health requests activate tenant migrations; no external host ports or data.
 docker run --rm -i --network "$net" -e "TEST_SERVICE=$service" --entrypoint python3 spark-scanner-local:v3 -B - <<'PY'
-import os,time,urllib.request
+import os,time,urllib.request,urllib.error
 url="http://realtime-dev.supabase-realtime:4000/api/tenants/realtime-dev/health"
+last="unknown"
 for i in range(90):
     try:
         if urllib.request.urlopen(urllib.request.Request(url,headers={"Authorization":"Bearer "+os.environ["TEST_SERVICE"]}),timeout=3).status==200: break
-    except Exception: time.sleep(2)
-else: raise SystemExit("Realtime tenant startup failed")
+    except urllib.error.HTTPError as error: last="HTTP "+str(error.code);time.sleep(2)
+    except Exception as error: last=type(error).__name__;time.sleep(2)
+else: raise SystemExit("Realtime tenant startup failed: "+last)
 PY
 for i in $(seq 1 60); do
   if docker exec "$pg" psql -U postgres -Atc "select to_regclass('realtime.messages') is not null" | grep -qx t; then break; fi
