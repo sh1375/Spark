@@ -220,12 +220,23 @@ function reloadBoundary() {
 export function signOutSpark(scope: 'local' | 'global' = 'local'): Promise<boolean> {
   if (logoutPromise) return logoutPromise;
   if (ending) return Promise.resolve(false);
+  const endingIdentity = activeIdentity;
   beginSessionBoundary(false); // Preserve token until native revoke has been attempted.
   logoutPromise = finishLocalLogout(
     () => supabase.auth.signOut({ scope }),
     () => {
-      activeIdentity = null;
-      purgeBrowserSession(true, true);
+      // A newer native session may have been established while the original
+      // logout was awaiting its server response. Its credentials must not be
+      // deleted by this old UI cleanup. Never restore credentials or grant
+      // access here: the new document still bootstraps through the server.
+      const newerSession = typeof endingIdentity === 'string' &&
+        typeof activeIdentity === 'string' && activeIdentity !== endingIdentity;
+      if (!newerSession) {
+        activeIdentity = null;
+        purgeBrowserSession(true, true);
+      } else {
+        purgeBrowserSession(false, true);
+      }
       void supabase.auth.stopAutoRefresh();
       supabase.realtime.disconnect();
       reloadBoundary();
