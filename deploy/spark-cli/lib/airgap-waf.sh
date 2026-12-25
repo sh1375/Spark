@@ -302,6 +302,7 @@ server {
 }
 
 EOF
+  spark_browser_cors_patch_nginx_file /etc/nginx/sites-available/spark || return 1
   ln -sfn /etc/nginx/sites-available/spark /etc/nginx/sites-enabled/spark
   rm -f /etc/nginx/sites-enabled/spark-bootstrap
 }

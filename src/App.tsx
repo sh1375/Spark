@@ -2,13 +2,14 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { PublicAuthBootstrapPromise } from './components/AuthPage';
 import SparkLoader from './components/ui/SparkLoader';
 import { isKnownSparkPath } from './app/navigation/rootPath';
+import { SESSION_ENDING_EVENT, purgeBrowserSession } from './lib/sessionBoundary';
 
 const HealthCheck = lazy(() => import('./HealthCheck'));
 const PublicAuthRoot = lazy(() => import('./PublicAuthRoot'));
 const AuthenticatedRoot = lazy(() => import('./AuthenticatedRoot'));
 const NotFoundPage = lazy(() => import('./features/not-found/pages/NotFoundPage'));
 
-type RootAuthState = 'checking' | 'public' | 'authenticated';
+type RootAuthState = 'checking' | 'public' | 'authenticated' | 'ending';
 
 function StandardApplication() {
   const [authState, setAuthState] = useState<RootAuthState>('checking');
@@ -17,16 +18,19 @@ function StandardApplication() {
   useEffect(() => {
     let active = true;
     let unsubscribe: (() => void) | null = null;
+    const ending = () => { if (active) setAuthState('ending'); };
+    window.addEventListener(SESSION_ENDING_EVENT, ending);
 
     // Keep the Supabase SDK out of the initial application entry. The branded
     // loader can paint first on slower mobile CPUs while the auth client loads
     // in parallel, after which the existing session flow continues unchanged.
     void import('./lib/supabase')
-      .then(({ supabase }) => {
+      .then(({ supabase, isSparkSessionEnding }) => {
         if (!active) return;
 
         const showPublicAuth = () => {
           if (!active) return;
+          if (isSparkSessionEnding()) { ending(); return; }
 
           if (!publicAuthBootstrapRef.current) {
             // Start the public configuration requests before AuthPage mounts.
@@ -43,6 +47,7 @@ function StandardApplication() {
         };
 
         const showAuthenticated = () => {
+          if (isSparkSessionEnding()) { ending(); return; }
           publicAuthBootstrapRef.current = null;
           if (active) setAuthState('authenticated');
         };
@@ -62,14 +67,44 @@ function StandardApplication() {
           });
       })
       .catch(() => {
-        if (active) setAuthState('public');
+        if (active) setAuthState(old => old === 'ending' ? old : 'public');
       });
 
     return () => {
       active = false;
       unsubscribe?.();
+      window.removeEventListener(SESSION_ENDING_EVENT, ending);
     };
   }, []);
+
+  useEffect(() => {
+    const hideSnapshot = (event: PageTransitionEvent) => {
+      if (event.persisted) document.documentElement.style.visibility = 'hidden';
+    };
+    const revalidateSnapshot = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        document.documentElement.style.visibility = 'hidden';
+        window.location.reload();
+      }
+    };
+    window.addEventListener('pagehide', hideSnapshot);
+    window.addEventListener('pageshow', revalidateSnapshot);
+    return () => {
+      window.removeEventListener('pagehide', hideSnapshot);
+      window.removeEventListener('pageshow', revalidateSnapshot);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (authState !== 'public') return;
+    const cleanOldHistory = () => {
+      if (window.history.state?.sparkNavigationV1) purgeBrowserSession(false, true);
+    };
+    window.addEventListener('popstate', cleanOldHistory);
+    return () => window.removeEventListener('popstate', cleanOldHistory);
+  }, [authState]);
+
+  if (authState === 'ending') return <SparkLoader message="در حال خروج امن..." />;
 
   if (authState === 'checking') {
     return <SparkLoader message="در حال بررسی نشست..." />;
@@ -79,7 +114,7 @@ function StandardApplication() {
     return (
       <Suspense fallback={<SparkLoader message="در حال بارگذاری صفحه ورود..." />}>
         <PublicAuthRoot
-          onSessionEstablished={() => setAuthState('authenticated')}
+          onSessionEstablished={() => setAuthState(old => old === 'ending' ? old : 'authenticated')}
           initialAuthBootstrap={publicAuthBootstrapRef.current}
         />
       </Suspense>

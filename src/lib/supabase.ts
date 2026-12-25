@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { Database } from '../types/supabaseExtensions';
+import { browserSessionIdentity, purgeBrowserSession, clearBrowserNotifications, finishLocalLogout, SESSION_ENDING_EVENT } from './sessionBoundary';
 
 // Spark is deployed behind reverse proxies and must not depend on a fixed
 // internal IP or public DNS name. In the browser, Supabase APIs are always
@@ -66,8 +67,7 @@ export const isAuthenticated = async () => {
   try {
     const { data: { session }, error } = await supabase.auth.getSession();
     if (error) {
-      try { localStorage.removeItem('meeting-manager-auth'); } catch { /* ignore */ }
-      await supabase.auth.signOut({ scope: 'local' });
+      await signOutSpark('local');
       return false;
     }
 
@@ -77,15 +77,13 @@ export const isAuthenticated = async () => {
 
     const { data: { user }, error: refreshError } = await supabase.auth.getUser();
     if (refreshError || !user) {
-      try { localStorage.removeItem('meeting-manager-auth'); } catch { /* ignore */ }
-      await supabase.auth.signOut({ scope: 'local' });
+      await signOutSpark('local');
       return false;
     }
 
     return true;
   } catch (error) {
-    try { localStorage.removeItem('meeting-manager-auth'); } catch { /* ignore */ }
-    await supabase.auth.signOut({ scope: 'local' });
+    await signOutSpark('local');
     return false;
   }
 };
@@ -161,8 +159,7 @@ export const handleSupabaseError = (error: any) => {
   if (error.message === 'session_not_found' ||
       error.code === 'refresh_token_not_found' ||
       error.message?.includes('Invalid Refresh Token')) {
-    try { localStorage.removeItem('meeting-manager-auth'); } catch { /* ignore */ }
-    supabase.auth.signOut({ scope: 'local' });
+    void signOutSpark('local');
     return new Error('نشست شما منقضی شده است. لطفاً دوباره وارد شوید');
   }
   
@@ -202,11 +199,59 @@ export const handleSupabaseError = (error: any) => {
   return error.message ? new Error(error.message) : new Error('خطای نامشخص رخ داده است');
 };
 
-// Setup auth state change listener
+
+let activeIdentity: string | null | undefined;
+let ending = false;
+let logoutPromise: Promise<boolean> | null = null;
+export function isSparkSessionEnding(): boolean { return ending; }
+function beginSessionBoundary(clearAuth: boolean) {
+  ending = true;
+  purgeBrowserSession(clearAuth, true);
+  window.dispatchEvent(new Event(SESSION_ENDING_EVENT));
+}
+function reloadBoundary() {
+  // Replace rather than adding an authenticated history entry. A complete
+  // document replacement also destroys module caches, transient drafts and DOM.
+  void Promise.race([clearBrowserNotifications(), new Promise<void>(resolve => window.setTimeout(resolve, 2000))])
+    .finally(() => window.location.replace('/'));
+}
+/** Local cleanup is unconditional. A false result means server revoke was not
+ * confirmed (for example offline), not that the old local session remains. */
+export function signOutSpark(scope: 'local' | 'global' = 'local'): Promise<boolean> {
+  if (logoutPromise) return logoutPromise;
+  if (ending) return Promise.resolve(false);
+  beginSessionBoundary(false); // Preserve token until native revoke has been attempted.
+  logoutPromise = finishLocalLogout(
+    () => supabase.auth.signOut({ scope }),
+    () => {
+      activeIdentity = null;
+      purgeBrowserSession(true, true);
+      void supabase.auth.stopAutoRefresh();
+      supabase.realtime.disconnect();
+      reloadBoundary();
+    },
+  );
+  return logoutPromise;
+}
+
+// Covers native sign-out/revocation, other tabs and switching native sessions.
+// Never call async GoTrue methods while inside its auth callback lock.
 supabase.auth.onAuthStateChange((event, session) => {
-  if (event === 'SIGNED_OUT' || (event as string) === 'USER_DELETED') {
-    try { localStorage.removeItem('meeting-manager-auth'); } catch { /* ignore */ }
-  } else if (event === 'TOKEN_REFRESHED' && !session) {
-    supabase.auth.signOut({ scope: 'local' });
+  const identity = browserSessionIdentity(session);
+  const previous = activeIdentity;
+  activeIdentity = identity;
+  if (ending) return;
+  if (!identity) {
+    if (previous || event === 'SIGNED_OUT' || (event as string) === 'USER_DELETED') {
+      beginSessionBoundary(true);
+      queueMicrotask(() => { supabase.realtime.disconnect(); reloadBoundary(); });
+    } else {
+      purgeBrowserSession(false, false);
+      void clearBrowserNotifications(() => activeIdentity === null && !ending);
+    }
+  } else if (previous && previous !== identity) {
+    // Preserve the new session token, but never let it inherit the prior UI/data.
+    beginSessionBoundary(false);
+    queueMicrotask(() => { supabase.realtime.disconnect(); reloadBoundary(); });
   }
 });

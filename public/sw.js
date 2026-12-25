@@ -128,7 +128,7 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  const validCaches = [STATIC_CACHE, RUNTIME_CACHE, 'spark-notification-events-v1'];
+  const validCaches = [STATIC_CACHE, RUNTIME_CACHE, 'spark-notification-events-v1', 'spark-notification-session-v1'];
 
   event.waitUntil(
     caches

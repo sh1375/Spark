@@ -1,5 +1,5 @@
 import { validPassword } from "../../../../supabase/functions/_shared/passwordPolicy.ts";
-import { supabase } from '../../../lib/supabase';
+import { supabase, signOutSpark } from '../../../lib/supabase';
 
 export interface PasswordAuthCredentials {
   email: string;
@@ -84,7 +84,7 @@ export async function updateCurrentUserPassword(
 
 export async function signOutCurrentUser():
   Promise<void> {
-  await supabase.auth.signOut({ scope: 'local' });
+  await signOutSpark('local');
 }
 
 export function subscribeToAuthUserIdChanges(
