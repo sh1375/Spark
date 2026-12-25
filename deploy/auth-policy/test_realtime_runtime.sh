@@ -186,6 +186,9 @@ echo FIXTURE_REALTIME_BOOTSTRAP
 docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <<SQL
 CREATE ROLE supabase_admin LOGIN SUPERUSER PASSWORD '$pw';
 CREATE ROLE supabase_realtime_admin NOINHERIT NOLOGIN NOREPLICATION;
+-- Required by upstream 20261029120000_revoke_schema_migrations_grants.ex. The
+-- fixture does not need a dashboard login or any dashboard-user grants itself.
+CREATE ROLE dashboard_user NOLOGIN;
 CREATE SCHEMA realtime AUTHORIZATION supabase_admin;
 CREATE SCHEMA _realtime AUTHORIZATION supabase_admin;
 CREATE SCHEMA extensions AUTHORIZATION supabase_admin;
