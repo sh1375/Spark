@@ -15,6 +15,22 @@
 
 console.log("Spark offline-safe main function started");
 
+// Preserve the offline-safe routing and handle the new runtime error classes
+// without exposing exception details or broadening the authentication policy.
+function runtimeErrorKind(error: unknown, name: string): boolean {
+  const ctor = (Deno.errors as unknown as Record<string, unknown>)[name];
+  return typeof ctor === "function" && error instanceof (ctor as typeof Error);
+}
+function workerFailure(error: unknown): { code: string; status: number } {
+  if (runtimeErrorKind(error, "WorkerResourceExhausted")) return { code: "WORKER_RESOURCE_LIMIT", status: 546 };
+  if (runtimeErrorKind(error, "WorkerRequestIdleTimeout")) return { code: "IDLE_TIMEOUT", status: 504 };
+  if (runtimeErrorKind(error, "InvalidWorkerCreation")) return { code: "BOOT_ERROR", status: 503 };
+  if (runtimeErrorKind(error, "WorkerUnavailable")) return { code: "WORKER_UNAVAILABLE", status: 503 };
+  if (runtimeErrorKind(error, "WorkerReclaimed")) return { code: "WORKER_RECLAIMED", status: 503 };
+  if (runtimeErrorKind(error, "WorkerRequestCancelled")) return { code: "WORKER_REQUEST_CANCELLED", status: 503 };
+  return { code: "EDGE_FUNCTION_ERROR", status: 500 };
+}
+
 const VERIFY_JWT = Deno.env.get("VERIFY_JWT") === "true";
 
 let browserOrigins = "";
@@ -81,12 +97,33 @@ Deno.serve(async (req: Request) => {
       importMapPath,
       envVars,
     });
+    // The new runtime tags streaming requests. Keep that tag while dropping
+    // the gateway-internal compatibility header rather than exposing it to
+    // user functions. Older runtime releases retain the original Request.
+    const runtime = EdgeRuntime as unknown as { applySupabaseTag?: (from: Request, to: Request) => void };
+    if (typeof runtime.applySupabaseTag === "function") {
+      const userReq = new Request(req);
+      userReq.headers.delete("sb-api-key");
+      runtime.applySupabaseTag(req, userReq);
+      return await worker.fetch(userReq);
+    }
     return await worker.fetch(req);
   } catch (error) {
-    console.error("Edge worker error", error);
-    return new Response(JSON.stringify({ msg: String(error) }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
+    const { code, status } = workerFailure(error);
+    const ref = crypto.randomUUID();
+    // Log only a stable category and reference, not the exception body.
+    console.error("Edge worker error", code, ref);
+    const message = status === 503 ? "Service temporarily unavailable" : "Edge function failed";
+    const headers = new Headers({
+      "Content-Type": "application/json; charset=utf-8",
+      "sb-error-code": code,
+      "Access-Control-Expose-Headers": "sb-error-code",
+      "Vary": "Origin",
     });
+    const origin = req.headers.get("Origin");
+    if (origin && browserOrigins.split(",").map(value => value.trim()).includes(origin)) {
+      headers.set("Access-Control-Allow-Origin", origin);
+    }
+    return new Response(JSON.stringify({ msg: message, code, message, ref }), { status, headers });
   }
 });
