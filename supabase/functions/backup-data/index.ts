@@ -401,6 +401,7 @@ Deno.serve(withCors(async (req: Request) => {
         const result = { ...row };
         if (table === 'sms_providers') for (const key of ['api_key_configured','username_configured','password_configured','token_configured']) delete result[key];
         if (table === 'social_channel_configs') for (const key of ['bot_token_configured','webhook_secret_configured','redis_url_configured','ext_supabase_service_key_configured']) delete result[key];
+        if (table === 'hr_sso_config') for (const key of ['api_key_configured','client_secret_configured']) delete result[key];
         return result;
       }),
       has_more: Array.isArray(data) && data.length === limit,

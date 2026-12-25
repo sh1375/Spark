@@ -57,6 +57,8 @@ export interface HrSsoConfig {
   api_key: string;
   client_id: string;
   client_secret: string;
+  api_key_configured?: boolean;
+  client_secret_configured?: boolean;
   sync_enabled: boolean;
   sync_interval_minutes: number;
   last_sync_at: string | null;

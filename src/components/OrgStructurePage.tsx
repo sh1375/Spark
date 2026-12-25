@@ -2,6 +2,7 @@ import { useLiveData, LIVE_DATA } from '../shared/realtime/useLiveData';
 import { useState, useEffect, useCallback } from 'react';
 import { Plus, Trash2, CreditCard as Edit2, Building2, Link2, Briefcase, Shield, Settings } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { writeOnlyCredentialPatch } from '../lib/writeOnlyCredentials';
 import toast from 'react-hot-toast';
 import type { OrgUnit, OrgPosition, PositionMember, Profile, LevelDef, HrSsoConfig, OrgOrganization } from './OrgStructure/types';
 import { DEFAULT_LEVELS } from './OrgStructure/utils';
@@ -31,6 +32,7 @@ export function OrgStructurePage() {
   const [allProfiles, setAllProfiles] = useState<Profile[]>([]);
   const [levelDefs, setLevelDefs] = useState<LevelDef[]>(DEFAULT_LEVELS);
   const [hrSsoConfigs, setHrSsoConfigs] = useState<HrSsoConfig[]>([]);
+  const [hrSsoLoaded, setHrSsoLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [activeTab, setActiveTab] = useState<'chart' | 'list' | 'units' | 'permissions' | 'settings'>('chart');
@@ -43,14 +45,14 @@ export function OrgStructurePage() {
   const fetchAll = useCallback(async () => {
     if (!liveRefreshRef.current) setLoading(true);
     try {
-      const [{ data: orgData }, { data: u }, { data: p }, { data: m }, { data: pr }, { data: ld }, { data: hc }] = await Promise.all([
+      const [{ data: orgData }, { data: u }, { data: p }, { data: m }, { data: pr }, { data: ld }, { data: hc, error: hcError }] = await Promise.all([
         supabase.from('org_organizations').select('*').maybeSingle(),
         supabase.from('org_units').select('id,name,code,parent_id,manager_user_id,sort_order,created_at').order('sort_order').order('name'),
         supabase.from('org_positions').select('id,unit_id,title,level,parent_position_id,sort_order,color,icon,created_at').order('level').order('sort_order').order('title'),
         supabase.from('org_position_members').select('id,position_id,user_id,is_primary,assigned_at').order('is_primary', { ascending: false }),
         supabase.from('profiles').select('user_id,full_name,email,avatar_url,position,department,primary_position_id,primary_unit_id').order('full_name'),
         supabase.from('org_level_definitions').select('id,level,label,color,icon,sort_order').order('sort_order'),
-        supabase.from('hr_sso_config').select('*'),
+        supabase.from('hr_sso_config').select('id,config_type,provider_name,base_url,client_id,sync_enabled,sync_interval_minutes,last_sync_at,last_sync_status,last_sync_message,field_mappings,is_active,api_key_configured,client_secret_configured'),
       ]);
       setOrg(orgData as OrgOrganization | null);
       setOrgLoading(false);
@@ -64,7 +66,8 @@ export function OrgStructurePage() {
       setMembers(enrichedMembers as PositionMember[]);
       setAllProfiles(pr || []);
       if (ld && ld.length > 0) setLevelDefs(ld as LevelDef[]);
-      setHrSsoConfigs((hc || []) as HrSsoConfig[]);
+      setHrSsoLoaded(!hcError);
+      if (!hcError) setHrSsoConfigs((hc || []).map(row => ({ ...row, api_key: '', client_secret: '' })) as HrSsoConfig[]);
     } catch {
       toast.error('خطا در بارگذاری ساختار سازمانی');
     } finally {
@@ -155,16 +158,23 @@ export function OrgStructurePage() {
 
   // ── HR/SSO save ───────────────────────────────────────────────────────────
   const saveHrSsoConfig = async (data: Partial<HrSsoConfig>) => {
+    if (!hrSsoLoaded) { toast.error('خواندن تنظیمات انجام نشد'); return false; }
     const existing = hrSsoConfigs.find(c => c.config_type === data.config_type);
-    if (existing) {
-      const { error } = await supabase.from('hr_sso_config').update({ ...data, updated_at: new Date().toISOString() }).eq('id', existing.id);
-      if (error) { toast.error('خطا: ' + error.message); return; }
-    } else {
-      const { error } = await supabase.from('hr_sso_config').insert([data]);
-      if (error) { toast.error('خطا: ' + error.message); return; }
-    }
+    const patch = {
+      config_type: data.config_type, provider_name: data.provider_name,
+      base_url: data.base_url, client_id: data.client_id,
+      sync_enabled: data.sync_enabled, sync_interval_minutes: data.sync_interval_minutes,
+      field_mappings: data.field_mappings, is_active: data.is_active,
+      ...writeOnlyCredentialPatch(['api_key', 'client_secret'] as const, data, new Set(), Boolean(existing)),
+      updated_at: new Date().toISOString(),
+    };
+    const result = existing
+      ? await supabase.from('hr_sso_config').update(patch).eq('id', existing.id).select('id').maybeSingle()
+      : await supabase.from('hr_sso_config').insert([patch]).select('id').single();
+    if (result.error || !result.data) { toast.error('ذخیره تنظیمات انجام نشد'); return false; }
     toast.success('تنظیمات ذخیره شد');
-    fetchAll();
+    await fetchAll();
+    return true;
   };
 
   const saveOrg = async () => {
@@ -420,7 +430,7 @@ export function OrgStructurePage() {
       {activeTab === 'settings' && (
         <div className="space-y-4">
           <LevelManagerPanel levelDefs={levelDefs} onRefresh={fetchAll} />
-          <HrSsoConfigPanel configs={hrSsoConfigs} onSave={saveHrSsoConfig} />
+          <HrSsoConfigPanel configs={hrSsoConfigs} loaded={hrSsoLoaded} onSave={saveHrSsoConfig} />
         </div>
       )}
 

@@ -10,6 +10,16 @@ test('remaining read paths use explicit projections', () => {
     assert.match(source,pattern,path+':'+table);
   }
 });
+test('HR and SSO credentials are write-only, and blank existing values preserve stored credentials', () => {
+  const keys=['api_key','client_secret'];
+  assert.deepEqual(writeOnlyCredentialPatch(keys,{api_key:'',client_secret:''},new Set(),true),{});
+  assert.deepEqual(writeOnlyCredentialPatch(keys,{api_key:'replacement',client_secret:''},new Set(),true),{api_key:'replacement'});
+  const org=read('src/components/OrgStructurePage.tsx');
+  assert.match(org,/writeOnlyCredentialPatch/);
+  const projection=org.match(/\.from\('hr_sso_config'\)\.select\('([^']+)'\)/)?.[1];
+  assert.ok(projection);
+  assert.ok(!projection.split(',').includes('api_key') && !projection.split(',').includes('client_secret'));
+});
 test('backup requires full auth and server-side admin plus allowlisted table', () => {
   const b=read('supabase/functions/backup-data/index.ts');
   assert.match(b,/requireFullAuthAccess\(req\)/);

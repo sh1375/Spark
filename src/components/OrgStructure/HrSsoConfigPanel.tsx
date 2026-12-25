@@ -4,9 +4,10 @@ import toast from 'react-hot-toast';
 import type { HrSsoConfig } from './types';
 import { Spinner } from '../Spinner';
 
-function HrSsoConfigPanel({ configs, onSave }: {
+function HrSsoConfigPanel({ configs, loaded, onSave }: {
   configs: HrSsoConfig[];
-  onSave: (config: Partial<HrSsoConfig>) => Promise<void>;
+  loaded: boolean;
+  onSave: (config: Partial<HrSsoConfig>) => Promise<boolean>;
 }) {
   const [activeTab, setActiveTab] = useState<'hr' | 'sso'>('hr');
   const hrConfig = configs.find(c => c.config_type === 'hr');
@@ -24,8 +25,8 @@ function HrSsoConfigPanel({ configs, onSave }: {
     if (loadedTab.current === activeTab && loadedForm.current && JSON.stringify(form) !== loadedForm.current) return;
     loadedTab.current = activeTab;
     if (config) {
-      loadedForm.current = JSON.stringify(config);
-      setForm({ ...config });
+      loadedForm.current = JSON.stringify({ ...config, api_key: '', client_secret: '' });
+      setForm({ ...config, api_key: '', client_secret: '' });
     } else {
       const next = { config_type: activeTab, provider_name: '', base_url: '', api_key: '', client_id: '', client_secret: '', sync_enabled: false, sync_interval_minutes: 60, is_active: false, field_mappings: {} };
       loadedForm.current = JSON.stringify(next); setForm(next);
@@ -35,7 +36,13 @@ function HrSsoConfigPanel({ configs, onSave }: {
 
   const handleSave = async () => {
     setSaving(true);
-    try { loadedForm.current = JSON.stringify(form); await onSave({ ...form, config_type: activeTab }); } finally { setSaving(false); }
+    try {
+      if (await onSave({ ...form, config_type: activeTab })) {
+        const next = { ...form, api_key: '', client_secret: '' };
+        loadedForm.current = JSON.stringify(next);
+        setForm(next);
+      }
+    } finally { setSaving(false); }
   };
 
   const handleTest = async () => {
@@ -145,11 +152,11 @@ function HrSsoConfigPanel({ configs, onSave }: {
             {activeTab === 'hr' ? 'کلید API' : 'Client ID'}
           </label>
           <input
-            type="text" dir="ltr"
+            type={activeTab === 'hr' ? 'password' : 'text'} autoComplete="new-password" dir="ltr"
             className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm font-mono"
             value={activeTab === 'hr' ? (form.api_key || '') : (form.client_id || '')}
             onChange={e => setForm(f => activeTab === 'hr' ? { ...f, api_key: e.target.value } : { ...f, client_id: e.target.value })}
-            placeholder={activeTab === 'hr' ? 'sk-...' : 'client_id_...'}
+            placeholder={activeTab === 'hr' ? (config?.api_key_configured ? 'خالی = حفظ کلید قبلی' : 'sk-...') : 'client_id_...'}
           />
         </div>
 
@@ -159,11 +166,11 @@ function HrSsoConfigPanel({ configs, onSave }: {
               <Key className="w-3 h-3 inline ml-1" />Client Secret
             </label>
             <input
-              type="password" dir="ltr"
+              type="password" autoComplete="new-password" dir="ltr"
               className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm font-mono"
               value={form.client_secret || ''}
               onChange={e => setForm(f => ({ ...f, client_secret: e.target.value }))}
-              placeholder="secret_..."
+              placeholder={config?.client_secret_configured ? 'خالی = حفظ رمز قبلی' : 'secret_...'}
             />
           </div>
         )}
@@ -205,7 +212,7 @@ function HrSsoConfigPanel({ configs, onSave }: {
         )}
 
         <div className="flex gap-2 pt-1">
-          <button onClick={handleSave} disabled={saving}
+          <button onClick={handleSave} disabled={saving || !loaded}
             className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-sm font-semibold transition-colors"
           >
             {saving ? <Spinner className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}

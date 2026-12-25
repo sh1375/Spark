@@ -196,6 +196,7 @@ function sanitizeRows(table: string, rows: Record<string, unknown>[], userIds: S
   rows.forEach((source, index) => {
     let row = { ...source };
     if (table === 'sms_providers') for (const key of ['api_key_configured','username_configured','password_configured','token_configured']) delete row[key];
+    if (table === 'hr_sso_config') for (const key of ['api_key_configured','client_secret_configured']) delete row[key];
     if (table === 'social_channel_configs') for (const key of ['bot_token_configured','webhook_secret_configured','redis_url_configured','ext_supabase_service_key_configured']) delete row[key];
     const id = String(row.id ?? row.user_id ?? row.token ?? row.event_key ?? "");
     for (const col of required) {
