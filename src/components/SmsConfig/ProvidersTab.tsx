@@ -120,8 +120,9 @@ export function ProvidersTab() {
 
   const load = useCallback(async () => {
     if (!liveRefreshRef.current) setLoading(true);
-    const { data } = await supabase.from('sms_providers').select('*').order('created_at');
-    setProviders((data || []) as SmsProvider[]);
+    const { data, error } = await supabase.from('sms_providers').select('id,title,provider_name,provider_type,is_public_gateway,api_url,line_number,sender_number,is_active,is_default,created_at,api_key_configured,username_configured,password_configured,token_configured').order('created_at');
+    if (error) { toast.error('خواندن تنظیمات سرویس‌دهنده ممکن نشد'); setLoading(false); return; }
+    setProviders((data || []).map(p => ({ ...p, api_key: '', username: '', password: '', token: '' })) as SmsProvider[]);
     setLoading(false);
   }, []);
 
@@ -209,8 +210,8 @@ export function ProvidersTab() {
               {p.line_number && <div className="flex items-center gap-2"><Phone className="w-3.5 h-3.5 flex-shrink-0" /><span className="font-mono">خط: {p.line_number}</span></div>}
               {p.api_url && !secureEndpoint(p.api_url) && <p role="alert">ارسال متوقف است. آدرس HTTPS معتبر لازم است.</p>}
               {p.api_url && <div className="flex items-center gap-2 truncate"><Globe className="w-3.5 h-3.5 flex-shrink-0" /><span className="truncate font-mono">{p.api_url}</span></div>}
-              {p.api_key && <div className="flex items-center gap-2"><Lock className="w-3.5 h-3.5 flex-shrink-0" /><span className="font-mono">{'*'.repeat(12)}{p.api_key.slice(-4)}</span></div>}
-              {p.username && <div className="flex items-center gap-2"><User className="w-3.5 h-3.5 flex-shrink-0" />{p.username}</div>}
+              {p.api_key_configured && <div className="flex items-center gap-2"><Lock className="w-3.5 h-3.5 flex-shrink-0" />کلید API تنظیم شده است</div>}
+              {(p.username_configured || p.token_configured) && <div className="flex items-center gap-2"><User className="w-3.5 h-3.5 flex-shrink-0" />اعتبارنامه تنظیم شده است</div>}
             </div>
 
             <div className="flex flex-wrap gap-2 mt-3">

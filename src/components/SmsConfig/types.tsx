@@ -16,6 +16,10 @@ export interface SmsProvider {
   token: string;
   is_default: boolean;
   created_at: string;
+  api_key_configured?: boolean;
+  username_configured?: boolean;
+  password_configured?: boolean;
+  token_configured?: boolean;
 }
 
 export interface UserGroup { id: string; name: string; display_name: string | null; }

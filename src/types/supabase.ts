@@ -2959,6 +2959,10 @@ export type Database = {
           is_active: boolean;
           created_at: string;
           updated_at: string;
+          api_key_configured: boolean;
+          username_configured: boolean;
+          password_configured: boolean;
+          token_configured: boolean;
         };
         Insert: {
           id?: string;
@@ -3441,8 +3445,18 @@ export type Database = {
           webhook_secret: string | null;
           notes: string | null;
           updated_at: string;
+          bot_token_configured: boolean;
+          webhook_secret_configured: boolean;
+          redis_url_configured: boolean;
+          ext_supabase_service_key_configured: boolean;
+          redis_url: string | null;
+          ext_supabase_url: string | null;
+          ext_supabase_service_key: string | null;
         };
         Insert: {
+          redis_url?: string | null;
+          ext_supabase_url?: string | null;
+          ext_supabase_service_key?: string | null;
           id?: string;
           channel: string;
           bot_token?: string | null;
@@ -3455,6 +3469,9 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          redis_url?: string | null;
+          ext_supabase_url?: string | null;
+          ext_supabase_service_key?: string | null;
           id?: string;
           channel?: string;
           bot_token?: string | null;
