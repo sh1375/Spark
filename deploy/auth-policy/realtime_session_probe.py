@@ -41,14 +41,15 @@ def signup(email):
     return body
 
 class WS:
-    def __init__(self, token):
+    def __init__(self, token,version=1):
+        self.version=version
         self.socket=socket.create_connection((RT_HOST,RT_PORT),timeout=10)
         self.socket.settimeout(10)
         self.buf=b""
         self.ref=0
         self.closed=False
         key=base64.b64encode(os.urandom(16)).decode()
-        path=RT_PATH+"?apikey="+urllib.parse.quote(ANON,safe="")+"&vsn=1.0.0"
+        path=RT_PATH+"?apikey="+urllib.parse.quote(ANON,safe="")+"&vsn="+("2.0.0" if self.version==2 else "1.0.0")
         self.socket.sendall((f"GET {path} HTTP/1.1\r\nHost: {RT_HOST}:{RT_PORT}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
         while b"\r\n\r\n" not in self.buf:
             data=self.socket.recv(4096)
@@ -75,7 +76,8 @@ class WS:
         self.ref+=1
         ref=str(self.ref)
         if event=="phx_join": self.join_ref=ref
-        self.send_frame(1,json.dumps({"topic":topic,"event":event,"payload":payload,"ref":ref,"join_ref":self.join_ref}).encode())
+        value=[self.join_ref,ref,topic,event,payload] if self.version==2 else {"topic":topic,"event":event,"payload":payload,"ref":ref,"join_ref":self.join_ref}
+        self.send_frame(1,json.dumps(value).encode())
         return ref
 
     def take(self,n,deadline):
@@ -100,8 +102,18 @@ class WS:
         if op==8:self.closed=True;raise EOFError
         if op==9:self.send_frame(10,data);return None
         if op==10:return None
-        assert op==1 and h[0]&128,"unexpected message framing (Phoenix v1 expected)"
-        return json.loads(data)
+        assert h[0]&128,"unexpected fragmented Phoenix frame"
+        if op==2:
+            assert self.version==2 and len(data)>=5 and data[0]==4,"unexpected binary server frame"
+            t,e,m,encoding=data[1:5];offset=5+t+e+m
+            assert offset<=len(data) and encoding==1,"unexpected binary broadcast encoding"
+            return {"topic":data[5:5+t].decode(),"event":"broadcast","payload":{"event":data[5+t:5+t+e].decode(),"payload":json.loads(data[offset:])}}
+        assert op==1
+        value=json.loads(data)
+        if isinstance(value,list):
+            j,r,t,e,p=value
+            return {"topic":t,"event":e,"payload":p,"ref":r,"join_ref":j}
+        return value
 
     def wait(self,predicate,seconds=15):
         deadline=time.monotonic()+seconds
@@ -120,7 +132,12 @@ class WS:
         return self.wait(lambda m:m.get("event")=="phx_reply" and m.get("ref")==ref,20)
 
     def publish(self,marker):
-        self.send("broadcast",{"type":"broadcast","event":"test","payload":{"marker":marker}})
+        if self.version==1:
+            self.send("broadcast",{"type":"broadcast","event":"test","payload":{"marker":marker}})
+        else:
+            self.ref+=1
+            j=self.join_ref.encode();r=str(self.ref).encode();t=TOPIC.encode();e=b"test"
+            self.send_frame(2,bytes([3,len(j),len(r),len(t),len(e),0,1])+j+r+t+e+json.dumps({"marker":marker}).encode())
 
     def receives(self,marker,seconds=8):
         return bool(self.wait(lambda m:m.get("event")=="broadcast" and m.get("payload",{}).get("payload",{}).get("marker")==marker,seconds))
@@ -196,8 +213,30 @@ try:
         reconnect_allowed=bool(reply and reply.get("payload",{}).get("status")=="ok")
         print("PRIVATE_RECONNECT_"+("FAIL" if reconnect_allowed else "PASS"),flush=True)
     finally:newcomer.close()
-    if any((leaked,published,postgres_leak,reconnect_allowed)):
+finally:
+    a.close();b.close()
+# Repeat the cached-broadcast acceptance with the app SDK's actual Phoenix v2
+# tuple and binary user-broadcast wire format, and a fresh independent session.
+v2_victim=signup("stale-v2-realtime@example.invalid")
+v2_peer=signup("healthy-v2-realtime@example.invalid")
+v=WS(v2_victim["access_token"],2);w=WS(v2_peer["access_token"],2)
+try:
+    for client in (v,w):
+        reply=client.join()
+        assert reply and reply["payload"]["status"]=="ok","Phoenix v2 private join failed"
+    w.publish("before-v2")
+    assert v.receives("before-v2",15),"before-revoke SDK binary broadcast failed"
+    status,data=rest("/rpc/revoke_all_sessions",{"p_user_id":v2_victim["user"]["id"]},SERVICE)
+    assert status==200 and data.get("ok"),"v2 native revoke failed"
+    w.publish("after-v2")
+    v2_read=v.receives("after-v2",8)
+    try:v.publish("stale-v2")
+    except (OSError,ConnectionError):pass
+    v2_write=w.receives("stale-v2",8)
+    print("ESTABLISHED_BINARY_BROADCAST_READ_"+("FAIL" if v2_read else "PASS"),flush=True)
+    print("ESTABLISHED_BINARY_BROADCAST_WRITE_"+("FAIL" if v2_write else "PASS"),flush=True)
+    if any((leaked,published,postgres_leak,reconnect_allowed,v2_read,v2_write)):
         raise SystemExit("SESSION_REALTIME_FAIL: existing socket authorization remains active")
     print("NATIVE_REST_STORAGE_REALTIME_PASS")
 finally:
-    a.close();b.close()
+    v.close();w.close()
