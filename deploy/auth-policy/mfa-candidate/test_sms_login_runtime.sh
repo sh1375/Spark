@@ -2,9 +2,11 @@
 # Disposable exact reviewed SMS login/OTP/grant acceptance; NOT canonical FULL.
 # Never connect a live database, volume, token or reviewed catalog from elsewhere.
 set -euo pipefail
-[[ $# == 4 ]] || { echo "Usage: $0 AUTH_CANDIDATE_IMAGE POSTGRES17_IMAGE POSTGREST_IMAGE REVIEWED_CATALOG_EXPORT"; exit 64; }
+[[ $# == 4 || $# == 5 ]] || { echo "Usage: $0 AUTH_CANDIDATE_IMAGE POSTGRES17_IMAGE POSTGREST_IMAGE REVIEWED_CATALOG_EXPORT [REVIEWED_CANONICAL_EXPORT]"; exit 64; }
 authimg="$1"; dbimg="$2"; restimg="$3"; reviewed="$(realpath -e -- "$4")"
 [[ -f "$reviewed" ]] || exit 65
+canonical=""
+if [[ $# == 5 ]]; then canonical="$(realpath -e -- "$5")"; [[ -f "$canonical" ]] || exit 65; fi
 pythonimg="$(printenv SPARK_TEST_PYTHON_IMAGE || true)"
 [[ -n "$pythonimg" ]] || pythonimg=spark-scanner-local:v3
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -85,6 +87,15 @@ echo SMS_FIXTURE_EXACT_REVIEWED_FUNCTIONS_READY
 for migration in "$root/supabase/migrations/20261225080000_asvs_live_session_guard.sql" "$here/live_generation_guard.sql" "$here/sms_exchange_candidate.sql" "$here/sms_exchange_fixture_only.sql"; do
  docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$migration" >/dev/null
 done
+if [[ -n "$canonical" ]]; then
+ docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$here/sms_canonical_fixture_schema.sql" >/dev/null
+ docker run --rm --pull=never --network none \
+   -v "$canonical:/reviewed.sql:ro" -v "$here/extract_sms_reviewed_canonical.py:/extract.py:ro" \
+   --entrypoint python3 "$pythonimg" -B /extract.py /reviewed.sql \
+   | docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - >/dev/null
+ docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$here/sms_canonical_fixture_acl.sql" >/dev/null
+ echo SMS_FIXTURE_EXACT_CANONICAL_FUNCTIONS_READY
+fi
 # This marker only exists in the fresh disposable database and gates seed RPC.
 docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE postgres SET spark.sms_exchange_fixture='enabled';" >/dev/null
 echo SMS_FIXTURE_STAGED_SQL_READY
@@ -105,5 +116,10 @@ service="$(run --rm -e "FIXTURE_JWT_SECRET=$jwt" --entrypoint python3 "$pythonim
 def b64(x):return base64.urlsafe_b64encode(x).rstrip(b"=")
 raw=b64(b"{\"alg\":\"HS256\",\"typ\":\"JWT\"}")+b"."+b64(json.dumps({"role":"service_role","aud":"authenticated","exp":int(time.time())+1800}).encode())
 print((raw+b"."+b64(hmac.new(os.environ["FIXTURE_JWT_SECRET"].encode(),raw,hashlib.sha256).digest())).decode())')"
-run --rm -i -e "TEST_SERVICE=$service" -e TEST_SMS_GRANT_ONLY=1 --entrypoint python3 "$pythonimg" -B - <"$here/sms_exchange_probe.py"
-echo SMS_NATIVE_LOGIN_GRANT_ONLY_COMPLETE
+if [[ -n "$canonical" ]]; then
+ run --rm -i -e "TEST_SERVICE=$service" -e TEST_SMS_GRANT_ONLY=0 --entrypoint python3 "$pythonimg" -B - <"$here/sms_exchange_probe.py"
+ echo SMS_NATIVE_CANONICAL_LOGIN_ENROLLMENT_COMPLETE
+else
+ run --rm -i -e "TEST_SERVICE=$service" -e TEST_SMS_GRANT_ONLY=1 --entrypoint python3 "$pythonimg" -B - <"$here/sms_exchange_probe.py"
+ echo SMS_NATIVE_LOGIN_GRANT_ONLY_COMPLETE
+fi
