@@ -243,6 +243,16 @@ CREATE POLICY isolated_rt_probe_write ON realtime.messages FOR INSERT TO authent
 COMMIT;
 SQL
 docker start "$rt" >/dev/null
+# A successful first startup does not establish readiness after restart.
+docker run --rm -i --network "$net" -e "TEST_SERVICE=$service" --entrypoint python3 spark-scanner-local:v3 -B - <<'PY'
+import os,time,urllib.request
+for _ in range(90):
+    try:
+        req=urllib.request.Request('http://realtime-dev.supabase-realtime:4000/api/tenants/realtime-dev/health',headers={'Authorization':'Bearer '+os.environ['TEST_SERVICE']})
+        if urllib.request.urlopen(req,timeout=3).status==200: break
+    except Exception: time.sleep(2)
+else: raise SystemExit('Realtime health after restart failed')
+PY
 echo FIXTURE_REALTIME_READY
 guarded=0
 if [[ -n "$denoimg" ]]; then

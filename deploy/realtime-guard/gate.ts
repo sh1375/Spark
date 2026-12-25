@@ -35,13 +35,13 @@ function same(a:Identity,b:Identity):boolean {
 export function makeVerifier(url:URL,anonKey:string,fetcher:typeof fetch=fetch):Verifier {
   return async(token)=>{
     const claimed=decodeUntrustedIdentity(token);
-    if(!claimed)return null;
+    if(!claimed){console.warn("Realtime guard verification: malformed_identity");return null;}
     try{
       const response=await fetcher(url,{
         method:"POST",headers:{"Authorization":"Bearer "+token,"apikey":anonKey,"Content-Type":"application/json","Accept":"application/json"},
         body:"{}",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(2500),
       });
-      if(!response.ok){await response.body?.cancel();return null;}
+      if(!response.ok){console.warn(`Realtime guard verification: RPC HTTP ${response.status}`);await response.body?.cancel();return null;}
       // Response is from a fixed trusted private endpoint, but still cap output.
       const reader=response.body?.getReader();
       if(!reader)return null;
@@ -50,9 +50,9 @@ export function makeVerifier(url:URL,anonKey:string,fetcher:typeof fetch=fetch):
         if(length>65536){await reader.cancel();return null;}chunks.push(value);}
       const bytes=new Uint8Array(length);let off=0;for(const chunk of chunks){bytes.set(chunk,off);off+=chunk.length;}
       const state=JSON.parse(text.decode(bytes));
-      if(!object(state)||state.access_level!=="FULL"||state.has_session!==true||state.user_id!==claimed.userId||state.session_id!==claimed.sessionId)return null;
+      if(!object(state)||state.access_level!=="FULL"||state.has_session!==true||state.user_id!==claimed.userId||state.session_id!==claimed.sessionId){console.warn("Realtime guard verification: RPC denied or identity mismatch");return null;}
       return claimed;
-    } catch {return null}
+    } catch {console.warn("Realtime guard verification: RPC unavailable");return null}
   };
 }
 

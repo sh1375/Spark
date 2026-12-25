@@ -52,11 +52,11 @@ function upgrade(req:Request,url:URL,origin:string|null):Response{
   let queue=Promise.resolve();
   let resolveReady:(ok:boolean)=>void=()=>{};
   const ready=new Promise<boolean>(resolve=>{resolveReady=resolve});
-  const firstFrame=setTimeout(()=>{if(!gate.bound)close(1008)},10000);
-  const connectTimer=setTimeout(()=>close(1013),8000);
-  function close(code=1008){
+  const firstFrame=setTimeout(()=>{if(!gate.bound)close(1008,"initial_auth_timeout")},10000);
+  const connectTimer=setTimeout(()=>close(1013,"upstream_connect_timeout"),8000);
+  function close(code=1008,reason="transport_closed") {
     if(closed)return;
-    closed=true;activeSockets--;clearTimeout(firstFrame);clearTimeout(connectTimer);resolveReady(false);
+    closed=true;console.warn(`Realtime guard close: ${reason} (${code})`);activeSockets--;clearTimeout(firstFrame);clearTimeout(connectTimer);resolveReady(false);
     try{if(down.readyState<2)down.close(code);}catch{}
     try{if(up&&up.readyState<2)up.close(code);}catch{}
   }
@@ -76,7 +76,7 @@ function upgrade(req:Request,url:URL,origin:string|null):Response{
       if(!await ready){close(1013);return}
       if(closed)return;
       const allowed=direction==="in"?await gate.inbound(frame):await gate.outbound(frame);
-      if(!allowed||closed){close();return}
+      if(!allowed||closed){close(1008,direction==="in"?"inbound_auth_or_protocol_denied":"outbound_auth_denied");return}
       const destination=direction==="in"?up:down;
       if(!destination||destination.readyState!==WebSocket.OPEN||destination.bufferedAmount+size>MAX_QUEUED_BYTES){close(1013);return}
       // Only after the independent trusted RPC succeeds do we relay anything.
@@ -93,11 +93,11 @@ function upgrade(req:Request,url:URL,origin:string|null):Response{
       up.binaryType="arraybuffer";
       up.onopen=()=>{clearTimeout(connectTimer);resolveReady(true)};
       up.onmessage=e=>enqueue("out",e.data);
-      up.onerror=()=>close(1011);up.onclose=()=>close(1001);
+      up.onerror=()=>close(1011,"upstream_socket_error");up.onclose=()=>close(1001,"upstream_socket_closed");
     }catch{close(1011)}
   };
   down.onmessage=e=>enqueue("in",e.data);
-  down.onerror=()=>close(1011);down.onclose=()=>close(1001);
+  down.onerror=()=>close(1011,"client_socket_error");down.onclose=()=>close(1001,"client_socket_closed");
   return httpResponse;
 }
 

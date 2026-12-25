@@ -48,6 +48,8 @@ class WS:
         self.buf=b""
         self.ref=0
         self.closed=False
+        self.close_code=None
+        self.events=[]
         key=base64.b64encode(os.urandom(16)).decode()
         path=RT_PATH+"?apikey="+urllib.parse.quote(ANON,safe="")+"&vsn="+("2.0.0" if self.version==2 else "1.0.0")
         self.socket.sendall((f"GET {path} HTTP/1.1\r\nHost: {RT_HOST}:{RT_PORT}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
@@ -99,7 +101,10 @@ class WS:
         assert n<2**20,"unexpected fixture frame size"
         assert not h[1]&128,"unexpected masked server frame"
         data=self.take(n,deadline)
-        if op==8:self.closed=True;raise EOFError
+        if op==8:
+            self.closed=True
+            self.close_code=struct.unpack('!H',data[:2])[0] if len(data)>=2 else None
+            raise EOFError
         if op==9:self.send_frame(10,data);return None
         if op==10:return None
         assert h[0]&128,"unexpected fragmented Phoenix frame"
@@ -123,7 +128,9 @@ class WS:
         try:
             while time.monotonic()<deadline:
                 m=self.receive(deadline)
-                if m is not None and predicate(m): return m
+                if m is not None:
+                    self.events.append(str(m.get('event','unknown')))
+                    if predicate(m): return m
         except (TimeoutError,EOFError,ConnectionError): pass
         return None
 
@@ -172,11 +179,29 @@ assert s in (200,201),("storage upload",s)
 p="/object/authenticated/asvs-private-probe/probe.txt"
 assert storage(p,tok,raw=True)==(200,b"synthetic harmless bytes"),"healthy storage read failed"
 
-a=WS(tok);b=WS(good)
+if GUARDED:
+    # Positive direct native join isolates Phoenix/tenant issues from the gateway.
+    status,state=rest('/rpc/spark_realtime_authorize_v1',{},tok,'POST')
+    assert status==200 and state.get('has_session') is True and state.get('access_level')=='FULL',('guard RPC positive control',status)
+    print('FIXTURE_RPC_AUTH_POSITIVE_PASS',flush=True)
+    saved_host,saved_port,saved_path=RT_HOST,RT_PORT,RT_PATH
+    RT_HOST,RT_PORT,RT_PATH='realtime-dev.supabase-realtime',4000,'/socket/websocket'
+    direct=WS(tok)
+    try:
+        direct_reply=direct.join()
+        assert direct_reply and direct_reply['payload']['status']=='ok',('direct private join',direct_reply and direct_reply['payload'].get('status'),direct.close_code,direct.events)
+        print('FIXTURE_DIRECT_PRIVATE_JOIN_PASS',flush=True)
+    finally:
+        direct.close()
+        RT_HOST,RT_PORT,RT_PATH=saved_host,saved_port,saved_path
+
+a=WS(tok);b=None
 try:
-    for client in (a,b):
-        reply=client.join()
-        assert reply and reply["payload"]["status"]=="ok",("private join",reply and reply["payload"].get("status"))
+    reply=a.join()
+    assert reply and reply['payload']['status']=='ok',('private join victim',reply and reply['payload'].get('status'),a.close_code,a.events)
+    b=WS(good)
+    reply=b.join()
+    assert reply and reply['payload']['status']=='ok',('private join peer',reply and reply['payload'].get('status'),b.close_code,b.events)
     b.publish("before")
     assert a.receives("before",15),"before-revoke broadcast transport failed"
     # Confirm actual per-event row delivery before we infer denial.
@@ -214,16 +239,19 @@ try:
         print("PRIVATE_RECONNECT_"+("FAIL" if reconnect_allowed else "PASS"),flush=True)
     finally:newcomer.close()
 finally:
-    a.close();b.close()
+    a.close()
+    if b: b.close()
 # Repeat the cached-broadcast acceptance with the app SDK's actual Phoenix v2
 # tuple and binary user-broadcast wire format, and a fresh independent session.
 v2_victim=signup("stale-v2-realtime@example.invalid")
 v2_peer=signup("healthy-v2-realtime@example.invalid")
-v=WS(v2_victim["access_token"],2);w=WS(v2_peer["access_token"],2)
+v=WS(v2_victim["access_token"],2);w=None
 try:
-    for client in (v,w):
-        reply=client.join()
-        assert reply and reply["payload"]["status"]=="ok","Phoenix v2 private join failed"
+    reply=v.join()
+    assert reply and reply["payload"]["status"]=="ok",("Phoenix v2 victim join failed",v.close_code,v.events)
+    w=WS(v2_peer["access_token"],2)
+    reply=w.join()
+    assert reply and reply["payload"]["status"]=="ok",("Phoenix v2 peer join failed",w.close_code,w.events)
     w.publish("before-v2")
     assert v.receives("before-v2",15),"before-revoke SDK binary broadcast failed"
     status,data=rest("/rpc/revoke_all_sessions",{"p_user_id":v2_victim["user"]["id"]},SERVICE)
@@ -239,4 +267,5 @@ try:
         raise SystemExit("SESSION_REALTIME_FAIL: existing socket authorization remains active")
     print("NATIVE_REST_STORAGE_REALTIME_PASS")
 finally:
-    v.close();w.close()
+    v.close()
+    if w: w.close()
