@@ -1,5 +1,6 @@
 import { withCors } from "../_shared/cors.ts";
 import { endpoint, validate } from "./policy.ts";
+import { publicControlError, publicControlResult } from "./response.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import {
@@ -201,18 +202,18 @@ Deno.serve(withCors(async (req: Request) => {
     const body = JSON.parse(raw);
     const op = body.op ?? "chat";
     if (typeof op !== "string") return reply({ error: "INVALID" }, 400);
-    if (op === "status") return reply(await control("status"));
+    if (op === "status") return reply(publicControlResult(op, await control(op)));
     if (op !== "chat" && !(await hasCurrentPermission(auth, "config_spark.spark_config")))
       return deniedResponse();
-    if (op === "settings" || op === "capacity") return reply(await control(op));
+    if (op === "settings" || op === "capacity") return reply(publicControlResult(op, await control(op)));
     if (op === "users")
       return reply(
-        await control(op, {
+        publicControlResult(op, await control(op, {
           search: String(body.search ?? "").slice(0, 100),
           offset: Math.max(0, Math.min(1000000, Math.trunc(Number(body.offset) || 0))),
-        }),
+        })),
       );
-    if (op === "report") return reply(await control(op, { from: body.from, to: body.to }));
+    if (op === "report") return reply(publicControlResult(op, await control(op, { from: body.from, to: body.to })));
     if (op === "save" || op === "limit") {
       let payload;
       try {
@@ -232,7 +233,7 @@ Deno.serve(withCors(async (req: Request) => {
       } catch {
         return reply({ error: "INVALID" });
       }
-      return reply(await control(op, payload));
+      return reply(publicControlResult(op, await control(op, payload)));
     }
     const test = op === "test";
     if (!test && op !== "chat") return reply({ error: "INVALID" }, 400);
@@ -271,7 +272,7 @@ Deno.serve(withCors(async (req: Request) => {
     const input = new TextEncoder().encode(JSON.stringify(messages)).length + 16 * messages.length;
     const output = test ? Math.min(128, cfg.output) : cfg.output;
     const booking = await control("reserve", { input, output, test, revision: cfg.revision });
-    if (booking.error) return reply(booking, test ? 200 : 429);
+    if (booking.error) return reply(publicControlError(booking), test ? 200 : 429);
     if (!booking.id) throw Error("reservation");
     const before = Date.now();
     let state = "failed",
