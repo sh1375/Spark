@@ -1,3 +1,4 @@
+import { checkInputFile, MAX_WORKBOOK_BYTES } from "../../lib/fileResourceLimits";
 import { validPassword } from "../../../supabase/functions/_shared/passwordPolicy.ts";
 import * as XLSX from '../../lib/xlsxCompat';
 import { supabase } from '../../lib/supabase';
@@ -16,6 +17,7 @@ async function handleImportFile(
   const result: ImportResult = { total: 0, created: 0, failed: 0, errors: [] };
 
   try {
+    checkInputFile(file,MAX_WORKBOOK_BYTES);
     const data = await file.arrayBuffer();
     const wb = await XLSX.read(data);
     const ws = wb.Sheets[wb.SheetNames[0]];

@@ -103,14 +103,15 @@ export function PortalConfigPage({ currentUserId }: Props) {
 
   // Upload an image to portal-assets bucket and save the public URL to system_config
   const uploadAsset = async (configKey: string, file: File) => {
-    const ext = file.name.split('.').pop();
-    const path = `${configKey}-${Date.now()}.${ext}`;
+    if(file.size<1||file.size>2*1024*1024){toast.error('حجم تصویر باید حداکثر ۲ مگابایت باشد.');return;}
     setUploadingKey(configKey);
     try {
-      const { error: uploadError } = await supabase.storage.from('portal-assets').upload(path, file, { upsert: true });
-      if (uploadError) { toast.error('خطا در آپلود فایل'); return; }
-      const { data: urlData } = supabase.storage.from('portal-assets').getPublicUrl(path);
-      const publicUrl = new URL(urlData.publicUrl).pathname;
+      const form=new FormData();form.append('key',configKey);form.append('file',file);
+      const {data:result,error:uploadError}=await supabase.functions.invoke('portal-asset-upload',{body:form});
+      const publicUrl=result?.path;
+      if(uploadError||typeof publicUrl!=='string'||!publicUrl.startsWith('/storage/v1/object/public/portal-assets/')){
+        toast.error('بارگذاری تصویر ناموفق بود. فقط تصویر ثابت PNG، JPEG یا WebP تا ۲ مگابایت مجاز است.');return;
+      }
       // Find config entry by key and save
       const entry = configs.find(c => c.section === 'appearance' && c.key === configKey);
       if (entry) { await saveConfig(entry.id, publicUrl); }
@@ -237,9 +238,9 @@ export function PortalConfigPage({ currentUserId }: Props) {
               <h4 className="font-bold text-gray-800 dark:text-white mb-4 flex items-center gap-2"><Image className="w-4 h-4 text-teal-500" />آپلود لوگو و آیکن</h4>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {([
-                  { key: 'logo_url', label: 'لوگو اصلی', fmt: 'PNG, GIF, JPEG, SVG', accept: 'image/*' },
+                  { key: 'logo_url', label: 'لوگو اصلی', fmt: 'PNG, JPEG, WebP — حداکثر ۲ مگابایت', accept: 'image/png,image/jpeg,image/webp' },
                   { key: 'favicon_url', label: 'آیکن (Favicon)', fmt: 'PNG — 32×32px', accept: 'image/png' },
-                  { key: 'mobile_logo_url', label: 'لوگو موبایل', fmt: 'PNG, GIF, JPEG', accept: 'image/*' },
+                  { key: 'mobile_logo_url', label: 'لوگو موبایل', fmt: 'PNG, JPEG, WebP — حداکثر ۲ مگابایت', accept: 'image/png,image/jpeg,image/webp' },
                   { key: 'og_image_url', label: 'تصویر معرفی', fmt: 'PNG, GIF, JPEG', accept: 'image/*' },
                 ] as const).map(({ key, label, fmt, accept }) => {
                   const current = cfgs('appearance').find(c => c.key === key)?.value;

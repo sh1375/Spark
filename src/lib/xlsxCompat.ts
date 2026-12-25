@@ -1,3 +1,4 @@
+import { validateWorkbookZip, MAX_WORKBOOK_ROWS, MAX_WORKBOOK_CELLS } from "./fileResourceLimits";
 /**
  * Thin async wrapper around ExcelJS that mirrors the xlsx API surface used in
  * this codebase. Replaces the xlsx package (CVEs: GHSA-4r6h-8v6p-xvw6,
@@ -130,16 +131,20 @@ export async function read(
   if (input instanceof ArrayBuffer) {
     buf = input;
   } else if (input instanceof Uint8Array) {
-    buf = input.buffer as ArrayBuffer;
+    buf = Uint8Array.from(input).buffer;
   } else if (Array.isArray(input)) {
+    if(input.length>10*1024*1024)throw new Error('حجم فایل Excel بیش از سقف مجاز است.');
     buf = new Uint8Array(input as number[]).buffer;
   } else {
     throw new Error('xlsxCompat.read: unsupported input type');
   }
 
+  await validateWorkbookZip(buf);
   await ejWb.xlsx.load(buf);
+  let totalRows=0,totalCells=0;
 
   const wb = book_new();
+  if(ejWb.worksheets.length>64)throw new Error('تعداد برگه‌های Excel بیش از سقف مجاز است.');
   ejWb.eachSheet((ws) => {
     const rows: Record<string, unknown>[] = [];
     let headers: string[] = [];
@@ -147,6 +152,7 @@ export async function read(
 
     ws.eachRow((row) => {
       const values = (Array.isArray(row.values) ? row.values : []).slice(1);
+      if(++totalRows>MAX_WORKBOOK_ROWS||(totalCells+=values.length)>MAX_WORKBOOK_CELLS)throw new Error('تعداد ردیف یا سلول‌های Excel بیش از سقف مجاز است.');
       if (firstRow) {
         headers = values.map((v) => String(v ?? ''));
         firstRow = false;

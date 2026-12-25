@@ -1,3 +1,4 @@
+import { checkInputFile, MAX_WORKBOOK_BYTES, MAX_BACKUP_JSON_BYTES } from "../lib/fileResourceLimits";
 import React, { useRef, useState } from 'react';
 import { Download, Upload, Database, Loader as Loader2, TriangleAlert as AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Info } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -48,6 +49,7 @@ function RestorePanel() {
     if (!file) return;
     setName(file.name); setErrorText(''); setData(null); setMeta(null); setReport(null);
     try {
+      checkInputFile(file,file.name.toLowerCase().endsWith('.json')?MAX_BACKUP_JSON_BYTES:MAX_WORKBOOK_BYTES);
       const parsed: DataMap = {};
       if (file.name.toLowerCase().endsWith('.json')) {
         const obj: unknown = JSON.parse(await file.text());
@@ -67,6 +69,8 @@ function RestorePanel() {
           if (KNOWN_TABLES.has(key)) parsed[key] = XLSX.utils.sheet_to_json(wb.Sheets[sheet]);
         }
       } else throw new Error('فقط JSON و XLSX پشتیبانی می‌شوند');
+      const rowCounts=Object.values(parsed).map(rows=>rows.length);
+      if(rowCounts.some(n=>n>20_000)||rowCounts.reduce((a,b)=>a+b,0)>50_000)throw new Error('تعداد رکوردهای بازیابی بیش از سقف مجاز است.');
       if (!Object.keys(parsed).length) throw new Error('هیچ جدول قابل بازیابی پیدا نشد');
       setData(parsed); setSelected(new Set(Object.keys(parsed)));
     } catch (err) {
