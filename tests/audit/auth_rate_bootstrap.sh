@@ -5,10 +5,13 @@ set -euo pipefail
 [[ $# == 4 || $# == 5 ]] || { echo 'usage: auth_rate_bootstrap.sh SOURCE_DB_CONTAINER DB_IMAGE PASSWORD_SHA256 OTP_SHA256'; exit 64; }
 source_db="$1"; img="$2"; pass_sha="$3"; otp_sha="$4"; mode="${5:-independent}"; [[ "$mode" == independent || "$mode" == legacy || "$mode" == migrate ]] || exit 65
 [[ "$source_db" =~ ^[A-Za-z0-9_.-]+$ && "$pass_sha" =~ ^[0-9a-f]{64}$ && "$otp_sha" =~ ^[0-9a-f]{64}$ ]] || exit 65
-[[ "$img" == supabase/postgres:17.6.1.136 ]] || { echo 'BLOCKED: expected reviewed pinned image'; exit 65; }
-docker image inspect "$img" >/dev/null
-# Require identical source image ID; never use source container mounts/vars.
-[[ "$(docker inspect -f '{{.Image}}' "$source_db")" == "$(docker image inspect -f '{{.Id}}' "$img")" ]] || { echo 'BLOCKED: source image mismatch'; exit 65; }
+# The configured reviewed source tag must match, even if its local mutable tag
+# now points at another image. Pin the actual running image's immutable ID.
+[[ "$(docker inspect -f '{{.Config.Image}}' "$source_db")" == supabase/postgres:17.6.1.136 ]] || { echo 'BLOCKED: expected reviewed source tag'; exit 65; }
+[[ "$img" == supabase/postgres:17.6.1.136 || "$img" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'BLOCKED: expected pinned tag or immutable ID'; exit 65; }
+source_id="$(docker inspect -f '{{.Image}}' "$source_db")"
+[[ "$source_id" =~ ^sha256:[0-9a-f]{64}$ && "$source_id" == "$(docker image inspect -f '{{.Id}}' "$img")" ]] || { echo 'BLOCKED: source image mismatch'; exit 65; }
+img="$source_id"
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 umask 077
 net="spark-asvs-auth-rate-$(openssl rand -hex 6)"; pg="$net-db"
