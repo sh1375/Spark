@@ -277,7 +277,7 @@ run --rm -e "FIXTURE_ANON=$anon" --user 0:0 --cap-drop ALL --security-opt no-new
  -v "$work/edge_readiness.py:/edge_readiness.py:ro" --entrypoint python3 "$pyimg" -B /edge_readiness.py startup
 mark signup_fixture
 # Fixture creation: auth via native GoTrue, no user credential from production.
-run --rm -i -e "FIXTURE_ANON=$anon" --entrypoint python3 "$pyimg" -B - >"$work/fixture.json" <<'PY'
+run --rm -i -e "FIXTURE_ANON=$anon" -e "FIXTURE_SERVICE=$service" --entrypoint python3 "$pyimg" -B - >"$work/fixture.json" <<'PY'
 import json,os,urllib.request,time,uuid
 base="http://gateway:8000"
 for i in range(60):
@@ -285,7 +285,7 @@ for i in range(60):
   if urllib.request.urlopen(base+"/auth/v1/health",timeout=3).status==200: break
  except Exception: time.sleep(2)
 else: raise SystemExit("Gateway auth not ready")
-fixture={"anon_key":os.environ["FIXTURE_ANON"],"minute_id":str(uuid.uuid4()),"task_id":str(uuid.uuid4()),"origin":base}
+fixture={"anon_key":os.environ["FIXTURE_ANON"],"service_token":os.environ["FIXTURE_SERVICE"],"minute_id":str(uuid.uuid4()),"task_id":str(uuid.uuid4()),"origin":base}
 for actor in ("owner","outsider"):
  email=f"spark-attachment-{actor}@example.invalid"
  data=json.dumps({"email":email,"password":uuid.uuid4().hex+"-fixture"}).encode()
