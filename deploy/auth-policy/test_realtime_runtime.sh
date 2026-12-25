@@ -8,7 +8,7 @@ docker image inspect "$auth" "$db" "$restimg" "$rtimg" "$storageimg" spark-scann
 suffix="$(openssl rand -hex 5)"
 net="spark-session-check-$suffix"; pg="$net-db"; api="$net-api"; rest="$net-rest"; rt="$net-rt"; storage="$net-storage"; guard="$net-guard"
 cleanup() {
-  rc=$?; if test "$rc" != 0; then docker logs --tail 8 "$api" 2>&1 || true; docker logs --tail 15 "$rt" 2>&1 || true; docker logs --tail 15 "$storage" 2>&1 || true; fi
+  rc=$?; if test "$rc" != 0; then for name in "$api" "$rt" "$storage" "$guard" "$rest"; do if docker container inspect "$name" >/dev/null 2>&1; then echo "Fixture diagnostic: $name" >&2; docker logs --tail 15 "$name" 2>&1 || true; fi; done; fi
   docker rm -f -v "$guard" "$rt" "$storage" "$rest" "$api" "$pg" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
 }
@@ -16,11 +16,13 @@ trap cleanup EXIT
 docker network create --internal "$net" >/dev/null
 pw="$(openssl rand -hex 24)"
 jwt="$(openssl rand -hex 32)"
+echo FIXTURE_DB_START
 docker run -d --name "$pg" --network "$net" --network-alias db --memory 1g \
   -e "POSTGRES_PASSWORD=$pw" "$db" -c wal_level=logical >/dev/null
 for i in $(seq 1 60); do docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break; sleep 2; done
 docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null
 docker exec "$pg" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA IF NOT EXISTS auth; ALTER ROLE postgres SET search_path TO auth, public;' >/dev/null
+echo FIXTURE_AUTH_START
 docker run -d --name "$api" --network "$net" --network-alias api --memory 1g \
   -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 -e API_EXTERNAL_URL=http://api:9999 \
   -e GOTRUE_SITE_URL=http://api:9999 -e GOTRUE_DB_DRIVER=postgres \
@@ -41,14 +43,17 @@ for i in range(60):
   if urllib.request.urlopen("http://api:9999/health",timeout=3).status==200: break
  except Exception: time.sleep(2)
 else: raise SystemExit("Auth startup failed")'
+echo FIXTURE_AUTH_READY
 # Native auth and refresh token tables are real; small Spark fixtures model the production contract.
 docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
 CREATE ROLE anon NOLOGIN;
 CREATE ROLE authenticated NOLOGIN;
 CREATE ROLE service_role NOLOGIN BYPASSRLS;
 CREATE ROLE authenticator NOINHERIT LOGIN;
-GRANT anon, authenticated, service_role TO authenticator;
-CREATE SCHEMA storage;
+CREATE ROLE supabase_storage_admin LOGIN CREATEROLE;
+GRANT anon, authenticated, service_role TO authenticator,supabase_storage_admin;
+CREATE SCHEMA storage AUTHORIZATION supabase_storage_admin;
+GRANT USAGE ON SCHEMA auth TO supabase_storage_admin;
 CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE SQL STABLE AS $f$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims',true),''),'{}')::jsonb $f$;
 CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE SQL STABLE AS $f$ SELECT NULLIF(auth.jwt()->>'sub','')::uuid $f$;
 GRANT USAGE ON SCHEMA public,auth,storage TO anon,authenticated,service_role;
@@ -114,7 +119,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.revoke_session_security_state(uuid,uuid,text),public.revoke_other_sessions(uuid,uuid),public.admin_revoke_user_session(uuid,uuid,uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.revoke_session_security_state(uuid,uuid,text),public.revoke_other_sessions(uuid,uuid),public.admin_revoke_user_session(uuid,uuid,uuid,text) TO service_role;
 SQL
-docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE authenticator PASSWORD '$pw';" >/dev/null
+docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE authenticator PASSWORD '$pw'; ALTER ROLE supabase_storage_admin PASSWORD '$pw';" >/dev/null
 # Create actual storage runtime before applying restrictive RLS, not dummy tables.
 mint() {
   docker run --rm --network "$net" -e "TEST_JWT_SECRET=$jwt" -e "TEST_ROLE=$1" --entrypoint python3 spark-scanner-local:v3 -B -c 'import json,base64,hmac,hashlib,time,os
@@ -125,15 +130,29 @@ print((a+b"."+enc(hmac.new(os.environ["TEST_JWT_SECRET"].encode(),a,hashlib.sha2
 anon="$(mint anon)"; service="$(mint service_role)"
 docker run -d --name "$storage" --network "$net" --network-alias storage --memory 1g \
  -e "ANON_KEY=$anon" -e "SERVICE_KEY=$service" -e "AUTH_JWT_SECRET=$jwt" -e "PGRST_JWT_SECRET=$jwt" \
- -e "DATABASE_URL=postgres://postgres:$pw@db:5432/postgres" -e POSTGREST_URL=http://rest:3000 \
+ -e "DATABASE_URL=postgres://supabase_storage_admin:$pw@db:5432/postgres" -e POSTGREST_URL=http://rest:3000 \
  -e STORAGE_PUBLIC_URL=http://storage:5000 -e FILE_SIZE_LIMIT=52428800 -e STORAGE_BACKEND=file \
  -e FILE_STORAGE_BACKEND_PATH=/tmp/spark-test-storage -e TENANT_ID=stub -e REGION=stub -e GLOBAL_S3_BUCKET=stub \
  -e IS_MULTITENANT=false -e ENABLE_IMAGE_TRANSFORMATION=false "$storageimg" >/dev/null
-for i in $(seq 1 60); do
-  if docker exec "$pg" psql -U postgres -Atc "select to_regclass('storage.objects') is not null and to_regclass('storage.buckets') is not null" | grep -qx t; then break; fi
-  sleep 2
-done
+echo FIXTURE_STORAGE_WAIT
+wait_storage() {
+ docker run --rm --network "$net" --entrypoint python3 spark-scanner-local:v3 -B -c 'import urllib.request,time
+for i in range(90):
+ try:
+  if urllib.request.urlopen("http://storage:5000/status",timeout=3).status==200: break
+ except Exception: time.sleep(2)
+else: raise SystemExit("Fixture Storage startup failed")'
+}
+wait_storage
+docker exec "$pg" psql -U postgres -Atc "select to_regclass('storage.objects') is not null and to_regclass('storage.buckets') is not null" | grep -qx t
+# Stop ONLY the disposable Storage container after native migrations complete.
+# This prevents its background migration/queue transactions from holding ShareLocks
+# while the fixture adds policies and session guards.
+docker stop -t 15 "$storage" >/dev/null
+echo FIXTURE_STORAGE_POLICY
 docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SET LOCAL lock_timeout='10s';
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 ALTER TABLE storage.buckets ENABLE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA storage TO authenticated,service_role;
@@ -141,19 +160,27 @@ GRANT SELECT ON storage.objects,storage.buckets TO authenticated;
 GRANT ALL ON storage.objects,storage.buckets TO service_role;
 CREATE POLICY probe_storage_read ON storage.objects TO authenticated USING(true);
 CREATE POLICY probe_buckets_read ON storage.buckets TO authenticated USING(true);
+COMMIT;
 SQL
+echo FIXTURE_SESSION_MIGRATIONS
 for m in 20261225080000_asvs_live_session_guard 20261225080001_asvs_revoke_native_sessions 20261225080002_asvs_targeted_native_revoke; do
   docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$root/supabase/migrations/$m.sql" >/dev/null
 done
 # Native tables and targeted revocation checks with synthetic data, rolled back.
 docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <"$root/tests/database/asvsTargetedNativeRevoke.sql" >/dev/null
 echo TARGETED_NATIVE_SQL_PASS
+# All grants/policies committed before any Storage request resumes.
+docker start "$storage" >/dev/null
+wait_storage
+echo FIXTURE_STORAGE_READY
 # Prove the actual PostgREST hook from the DB role setting, not a mock gateway.
+echo FIXTURE_REST_START
 docker run -d --name "$rest" --network "$net" --network-alias rest --memory 512m \
   -e "PGRST_DB_URI=postgres://authenticator:$pw@db:5432/postgres" \
   -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e "PGRST_JWT_SECRET=$jwt" \
   "$restimg" >/dev/null
 # Start actual pinned Realtime on an isolated local tenant and a logical replication database.
+echo FIXTURE_REALTIME_START
 docker run -d --name "$rt" --network "$net" --network-alias realtime-dev.supabase-realtime --memory 1g \
  -e PORT=4000 -e DB_HOST=db -e DB_PORT=5432 -e DB_USER=postgres -e "DB_PASSWORD=$pw" -e DB_NAME=postgres \
  -e 'DB_AFTER_CONNECT_QUERY=SET search_path TO _realtime' -e DB_ENC_KEY=supabaserealtime \
@@ -175,14 +202,22 @@ for i in $(seq 1 60); do
   if docker exec "$pg" psql -U postgres -Atc "select to_regclass('realtime.messages') is not null" | grep -qx t; then break; fi
   sleep 2
 done
+docker exec "$pg" psql -U postgres -Atc "select to_regclass('realtime.messages') is not null" | grep -qx t
+docker stop -t 15 "$rt" >/dev/null
+echo FIXTURE_REALTIME_POLICY
 docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SET LOCAL lock_timeout='10s';
 -- Model a permissive topic policy constrained by the exact production live-session helper.
 ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA realtime TO authenticated;
 GRANT SELECT,INSERT ON realtime.messages TO authenticated;
 CREATE POLICY isolated_rt_probe_read ON realtime.messages FOR SELECT TO authenticated USING (public.spark_session_is_live_v1());
 CREATE POLICY isolated_rt_probe_write ON realtime.messages FOR INSERT TO authenticated WITH CHECK (public.spark_session_is_live_v1());
+COMMIT;
 SQL
+docker start "$rt" >/dev/null
+echo FIXTURE_REALTIME_READY
 guarded=0
 if [[ -n "$denoimg" ]]; then
  docker image inspect "$denoimg" >/dev/null
@@ -196,7 +231,9 @@ if [[ -n "$denoimg" ]]; then
  GRANT EXECUTE ON FUNCTION public.get_my_auth_access_state_v3() TO authenticated;
 SQL
  docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 -f - <"$root/supabase/migrations/20261225080003_asvs_realtime_authorize.sql"
+ echo FIXTURE_GUARD_UNIT_TESTS
  docker run --rm --network "$net" -v "$root/deploy/realtime-guard:/guard:ro" --entrypoint deno "$denoimg" test --no-remote /guard/gate_test.ts
+ echo FIXTURE_GUARD_START
  docker run -d --name "$guard" --network "$net" --network-alias guard --memory 512m \
    -e "SPARK_RT_ANON_KEY=$anon" -e SPARK_RT_ORIGINS=http://fixture.invalid \
    -e SPARK_RT_AUTH_URL=http://rest:3000/rpc/spark_realtime_authorize_v1 \
