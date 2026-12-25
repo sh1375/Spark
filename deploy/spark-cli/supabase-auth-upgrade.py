@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT=Path("/opt/spark-supabase")
 COMPOSE=ROOT/"docker-compose.yml"
 TARGET={"auth":("spark-gotrue:2.198.0-policy1","spark-gotrue:2.200.0-policy1")}
-TESTED_IMAGE="sha256:677cc71fd454cb0b6a3f7789588e257268e3bc137dcb8aff6e0f20c6cbe63819"
+TESTED_IMAGE="sha256:677cc71fd454db0b6a3f7789588e257268e3bc137ddb8aff6e0f20c6cbe63819"
 def need(ok,message):
     if not ok: raise RuntimeError(message)
 def call(args, timeout=40):
