@@ -1,4 +1,5 @@
 import { decodeCsvTextCell, encodeCsvRows, parseCsvRows } from '../lib/safeCsv';
+import { checkInputFile, MAX_WORKBOOK_BYTES, MAX_WORKBOOK_ROWS, MAX_WORKBOOK_CELLS } from '../lib/fileResourceLimits';
 import { safeTelHref } from '../lib/safeNavigationUrl';
 import { useLiveData, LIVE_DATA } from '../shared/realtime/useLiveData';
 import { formatJalaliTimestampDateOnly } from '../lib/minutesDate';
@@ -315,14 +316,32 @@ export function ContactsPage({ currentUserId: propUserId }: { currentUserId?: st
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !userId) return;
+    try {
+      checkInputFile(file, MAX_WORKBOOK_BYTES);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'حجم فایل نامعتبر است');
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
+    reader.onerror = () => toast.error('خواندن فایل ممکن نیست');
     reader.onload = async (ev) => {
-      const text = ev.target?.result as string;
+      const text = ev.target?.result;
+      if (typeof text !== 'string') {
+        toast.error('خواندن فایل ممکن نیست');
+        return;
+      }
       let parsed: string[][];
       try {
-        parsed = parseCsvRows(text);
-      } catch {
-        toast.error('قالب CSV معتبر نیست');
+        parsed = parseCsvRows(text, {
+          maxRows: MAX_WORKBOOK_ROWS + 1,
+          maxColumns: 32,
+          maxCells: MAX_WORKBOOK_CELLS,
+        });
+      } catch (error) {
+        toast.error(error instanceof Error && error.message === 'CSV_RESOURCE_LIMIT'
+          ? 'تعداد ردیف‌ها یا ستون‌های فایل از سقف مجاز بیشتر است'
+          : 'قالب CSV معتبر نیست');
         return;
       }
       const items: { name: string; phone: string | null; company: string | null; position: string | null; user_id: string }[] = [];

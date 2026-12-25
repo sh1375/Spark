@@ -20,19 +20,28 @@ export function decodeCsvTextCell(value: string): string {
   return value.startsWith("'") && needsTextPrefix(value.slice(1)) ? value.slice(1) : value;
 }
 
-export function parseCsvRows(csv: string): string[][] {
+export function parseCsvRows(
+  csv: string,
+  limits?: { maxRows: number; maxColumns: number; maxCells: number },
+): string[][] {
   const text = csv.replace(/^\uFEFF/, '');
   const rows: string[][] = [];
   let row: string[] = [];
   let value = '';
   let quoted = false;
   let closedQuote = false;
+  let cells = 0;
   const finishField = () => {
+    if (limits && (row.length >= limits.maxColumns || cells >= limits.maxCells)) {
+      throw new Error('CSV_RESOURCE_LIMIT');
+    }
+    cells += 1;
     row.push(value);
     value = '';
     closedQuote = false;
   };
   const finishRow = () => {
+    if (limits && rows.length >= limits.maxRows) throw new Error('CSV_RESOURCE_LIMIT');
     finishField();
     rows.push(row);
     row = [];
