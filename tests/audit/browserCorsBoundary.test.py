@@ -80,7 +80,7 @@ class BrowserCors(unittest.TestCase):
             adjusted, count = cors.render(raw, "https://ui.example.invalid:8443,http://192.0.2.1,http://[2001:db8::1]")
             self.assertEqual(count, 1)
             path = pathlib.Path(work) / "nginx.conf"
-            path.write_text(f"pid {work}/nginx.pid;\nerror_log {work}/error.log;\nevents {{}}\nhttp {{ access_log off;\nclient_body_temp_path {work}/body;\nproxy_temp_path {work}/proxy;\n{adjusted}\n}}")
+            path.write_text(f"pid {work}/nginx.pid;\nerror_log {work}/error.log;\nevents {{}}\nhttp {{ access_log off;\nclient_body_temp_path {work}/body;\nproxy_temp_path {work}/proxy;\nfastcgi_temp_path {work}/fastcgi;\nuwsgi_temp_path {work}/uwsgi;\nscgi_temp_path {work}/scgi;\n{adjusted}\n}}")
             subprocess.run(["nginx", "-t", "-p", work, "-c", str(path)], check=True)
             server = subprocess.Popen(["nginx", "-p", work, "-c", str(path), "-g", "daemon off;"])
             try:
