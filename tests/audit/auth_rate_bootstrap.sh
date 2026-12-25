@@ -3,7 +3,7 @@
 # actual credential requests, source mounts, external pulls or copied credentials.
 set -euo pipefail
 [[ $# == 4 || $# == 5 ]] || { echo 'usage: auth_rate_bootstrap.sh SOURCE_DB_CONTAINER DB_IMAGE PASSWORD_SHA256 OTP_SHA256'; exit 64; }
-source_db="$1"; img="$2"; pass_sha="$3"; otp_sha="$4"; mode="${5:-independent}"; [[ "$mode" == independent || "$mode" == legacy ]] || exit 65
+source_db="$1"; img="$2"; pass_sha="$3"; otp_sha="$4"; mode="${5:-independent}"; [[ "$mode" == independent || "$mode" == legacy || "$mode" == migrate ]] || exit 65
 [[ "$source_db" =~ ^[A-Za-z0-9_.-]+$ && "$pass_sha" =~ ^[0-9a-f]{64}$ && "$otp_sha" =~ ^[0-9a-f]{64}$ ]] || exit 65
 [[ "$img" == supabase/postgres:17.6.1.136 ]] || { echo 'BLOCKED: expected reviewed pinned image'; exit 65; }
 docker image inspect "$img" >/dev/null
@@ -60,6 +60,18 @@ if [[ "$(docker exec "$pg" psql -U postgres -d postgres -XAt -c "SELECT rolsuper
 for file in schema.sql rate-tables.sql functions.sql; do
  docker exec -i "$pg" psql -X -U "$admin" -d postgres -v ON_ERROR_STOP=1 < "$work/$file" >/dev/null
 done
+if [[ "$mode" == migrate ]]; then
+ stage=legacy_test
+ bash "$script_dir/auth_rate_fixture.sh" "$pg" "$pass_sha" "$otp_sha" legacy
+ stage=fixture_migration
+ # Never run against source. The hash-guarded migration checks native identity/ACL.
+ docker exec -i "$pg" psql -X -U "$admin" -d postgres -v ON_ERROR_STOP=1 --single-transaction \
+   < "$script_dir/../../supabase/migrations/20261225130000_password_identifier_rate_limit.sql" >/dev/null
+ pass_sha="$(docker exec "$pg" psql -X -U "$admin" -d postgres -Atc "SELECT encode(sha256(convert_to(pg_get_functiondef('public.consume_password_login_rate_limit_v1(text,text,text,integer,integer,integer)'::regprocedure),'UTF8')),'hex')")"
+ [[ "$pass_sha" =~ ^[0-9a-f]{64}$ ]] || exit 65
+ echo "AUTH_RATE_MIGRATED_DEFINITION_SHA256=$pass_sha"
+ mode=independent
+fi
 stage=runtime_test
 bash "$script_dir/auth_rate_fixture.sh" "$pg" "$pass_sha" "$otp_sha" "$mode"
 if [[ "$mode" == legacy ]]; then echo AUTH_RATE_BOOTSTRAP_LEGACY_GAP_CONFIRMED; else echo AUTH_RATE_BOOTSTRAP_PASS; fi
