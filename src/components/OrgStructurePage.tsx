@@ -45,11 +45,11 @@ export function OrgStructurePage() {
     try {
       const [{ data: orgData }, { data: u }, { data: p }, { data: m }, { data: pr }, { data: ld }, { data: hc }] = await Promise.all([
         supabase.from('org_organizations').select('*').maybeSingle(),
-        supabase.from('org_units').select('*').order('sort_order').order('name'),
-        supabase.from('org_positions').select('*').order('level').order('sort_order').order('title'),
-        supabase.from('org_position_members').select('*').order('is_primary', { ascending: false }),
+        supabase.from('org_units').select('id,name,code,parent_id,manager_user_id,sort_order,created_at').order('sort_order').order('name'),
+        supabase.from('org_positions').select('id,unit_id,title,level,parent_position_id,sort_order,color,icon,created_at').order('level').order('sort_order').order('title'),
+        supabase.from('org_position_members').select('id,position_id,user_id,is_primary,assigned_at').order('is_primary', { ascending: false }),
         supabase.from('profiles').select('user_id,full_name,email,avatar_url,position,department,primary_position_id,primary_unit_id').order('full_name'),
-        supabase.from('org_level_definitions').select('*').order('sort_order'),
+        supabase.from('org_level_definitions').select('id,level,label,color,icon,sort_order').order('sort_order'),
         supabase.from('hr_sso_config').select('*'),
       ]);
       setOrg(orgData as OrgOrganization | null);

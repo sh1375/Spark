@@ -32,7 +32,7 @@ export function LogsTab() {
     if (!liveRefreshRef.current) setLoading(true);
     let q = supabase
       .from('notifications')
-      .select('*', { count: 'exact' })
+      .select('id,user_id,title,message,type,read,created_at,sender_name,action_url,template_id,template_event_type,template_audience', { count: 'exact' })
       .order('created_at', { ascending: false })
       .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
 

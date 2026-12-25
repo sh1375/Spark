@@ -20,7 +20,7 @@ export function PersonalTaskProjects({ userId, onClose, onChanged }: { userId: s
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
-    const { data, error } = await supabase.from('task_personal_projects').select('*').eq('owner_id', userId).order('created_at', { ascending: false });
+    const { data, error } = await supabase.from('task_personal_projects').select('id,owner_id,name,description,color').eq('owner_id', userId).order('created_at', { ascending: false });
     if (error) return toast.error('دریافت پروژه‌های شخصی ناموفق بود');
     setProjects((data || []) as PersonalTaskProject[]);
   };

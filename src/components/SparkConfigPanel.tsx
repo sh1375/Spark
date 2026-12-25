@@ -21,8 +21,8 @@ export function SparkConfigPanel() {
     if (!liveRefreshRef.current) setLoading(true);
     try {
       const [{ data: cfg }, { data: fk }] = await Promise.all([
-        supabase.from('spark_config').select('*').order('module'),
-        supabase.from('spark_field_keywords').select('*').order('module').order('sort_order'),
+        supabase.from('spark_config').select('id,module,enabled,trigger_keywords,description,voice_response_template,updated_at').order('module'),
+        supabase.from('spark_field_keywords').select('id,module,field_key,field_label,extract_keywords,example,sort_order').order('module').order('sort_order'),
       ]);
       setConfigs((cfg || []) as SparkModuleConfig[]);
       setFieldKeywords((fk || []) as FieldKeyword[]);
@@ -45,7 +45,7 @@ export function SparkConfigPanel() {
   };
 
   const refreshFields = useCallback(() => {
-    supabase.from('spark_field_keywords').select('*').order('module').order('sort_order').then(({ data }) => {
+    supabase.from('spark_field_keywords').select('id,module,field_key,field_label,extract_keywords,example,sort_order').order('module').order('sort_order').then(({ data }) => {
       setFieldKeywords((data || []) as FieldKeyword[]);
     });
   }, []);

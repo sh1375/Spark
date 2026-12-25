@@ -298,7 +298,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
     }
 
     // ── Fetch provider ────────────────────────────────────────────────
-    let q = supabase.from("sms_providers").select("*").eq("is_active", true);
+    let q = supabase.from("sms_providers").select("id,api_url,provider_type,token,username,password,line_number,api_key").eq("is_active", true);
     if (providerId) q = q.eq("id", providerId);
     else q = q.eq("is_default", true);
 

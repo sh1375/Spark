@@ -171,7 +171,7 @@ export function TasksPage({ prefillDescription, prefillSourceMessageId, onPrefil
   const fetchPersonalProjects = async (ownerId: string) => {
     const { data, error } = await supabase
       .from('task_personal_projects')
-      .select('*')
+      .select('id,owner_id,name,description,color')
       .eq('owner_id', ownerId)
       .order('created_at', { ascending: false });
     if (!error) setPersonalProjects((data || []) as PersonalTaskProject[]);

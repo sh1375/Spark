@@ -65,7 +65,7 @@ export function GroupsTab() {
 
   const loadRules = useCallback(async (groupId: string) => {
     if (!liveRefreshRef.current) setLoading(true);
-    const { data } = await supabase.from('sms_group_rules').select('*').eq('group_id', groupId);
+    const { data } = await supabase.from('sms_group_rules').select('sms_category,enabled,provider_id').eq('group_id', groupId);
     const map: Record<string, { enabled: boolean; provider_id: string | null }> = {};
     for (const r of (data || [])) map[r.sms_category] = { enabled: r.enabled, provider_id: r.provider_id };
     loadedRules.current = JSON.stringify(map);

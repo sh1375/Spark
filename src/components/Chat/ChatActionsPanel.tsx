@@ -92,7 +92,7 @@ export function ChatActionsPanel({ currentUserId, onClose, onNavigateToMessage }
       // Build query
       let q = supabase
         .from('chat_messages')
-        .select('*')
+        .select('id,body,created_at,message_type,status,read_by,conversation_id,sender_id')
         .in('conversation_id', convIds)
         .eq('deleted_for_all', false)
         .order('created_at', { ascending: false })

@@ -442,7 +442,7 @@ export function TemplatesTab() {
 
   const load = useCallback(async () => {
     if (!liveRefreshRef.current) setLoading(true);
-    const { data } = await supabase.from('sms_templates').select('*').order('category').order('event_type');
+    const { data } = await supabase.from('sms_templates').select('id,category,event_type,audience,subject,body,placeholders,is_active').order('category').order('event_type');
     setTemplates((data || []) as SmsTemplate[]);
     setLoading(false);
   }, []);

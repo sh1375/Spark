@@ -332,7 +332,7 @@ function BroadcastTab({ currentUserId, isAdmin }: { currentUserId: string | null
   const fetchMessages = useCallback(async () => {
     if (!liveRefreshRef.current) setLoading(true);
     const [msgRes, groupsRes, profilesRes] = await Promise.all([
-      supabase.from('broadcast_messages').select('*').order('sent_at', { ascending: false }).limit(50),
+      supabase.from('broadcast_messages').select('id,title,body,sender_id,scope,target_group_ids,sent_at').order('sent_at', { ascending: false }).limit(50),
       supabase.from('user_groups').select('id, name, display_name').order('name'),
       supabase.from('profiles_public').select('user_id, full_name').order('full_name'),
     ]);

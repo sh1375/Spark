@@ -382,6 +382,8 @@ Deno.serve(withCors(async (req: Request) => {
     const limit = Math.min(1000, Math.max(1, Number.isFinite(Number(body.limit)) ? Math.floor(Number(body.limit)) : 1000));
     const keys = TABLE_PK[table];
     if (!keys?.length) return json({ error: "BACKUP_STABLE_KEY_UNAVAILABLE" }, 409);
+    // Intentional complete administrator backup: a restore requires every stored column,
+    // except derived credential-presence flags stripped from the result below.
     let query = (client as any).from(table).select("*");
     for (const key of keys) query = query.order(key, { ascending: true });
     const { data, error } = await query.range(offset, offset + limit - 1);

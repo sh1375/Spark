@@ -77,11 +77,11 @@ export function ChannelActionsPanel({ currentUserId, channelId, channelName, all
     if (!channelId) return;
     setLoadingTasks(true);
     try {
-      const { data: tasks } = await supabase.from('channel_group_tasks').select('*')
+      const { data: tasks } = await supabase.from('channel_group_tasks').select('id,title,status')
         .eq('channel_id', channelId).order('created_at', { ascending: false });
       if (!tasks || tasks.length === 0) { setLocalGroupTasks([]); return; }
       const taskIds = tasks.map((t: any) => t.id);
-      const { data: assignments } = await supabase.from('channel_group_task_assignments').select('*').in('group_task_id', taskIds);
+      const { data: assignments } = await supabase.from('channel_group_task_assignments').select('id,group_task_id,assignee_id,status').in('group_task_id', taskIds);
       const assignMap = new Map<string, any[]>();
       for (const a of (assignments || [])) {
         if (!assignMap.has(a.group_task_id)) assignMap.set(a.group_task_id, []);
@@ -121,7 +121,7 @@ export function ChannelActionsPanel({ currentUserId, channelId, channelName, all
       else if (dateFilter === 'month') fromDate = moment().subtract(30, 'days').toISOString();
       else if (dateFilter === 'custom' && customDate) fromDate = moment(customDate, 'YYYY-MM-DD').toISOString();
 
-      let q = supabase.from('channel_messages').select('*')
+      let q = supabase.from('channel_messages').select('id,body,created_at,message_type,is_pinned,read_by,channel_id,sender_id')
         .eq('deleted_for_all', false)
         .order('created_at', { ascending: false })
         .limit(60);

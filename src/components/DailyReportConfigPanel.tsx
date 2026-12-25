@@ -129,7 +129,7 @@ export function DailyReportConfigPanel() {
     setLoadError(false);
     try {
       const [cfgRes, profilesRes, groupsRes] = await Promise.all([
-        supabase.from('daily_report_config').select('*').maybeSingle(),
+        supabase.from('daily_report_config').select('id,is_enabled,send_time,send_days,send_via_sms,send_via_notification,send_via_bale,send_empty_report,recipient_user_ids,recipient_group_ids,notification_title_tpl,notification_body_tpl,sms_tpl,last_sent_date').maybeSingle(),
         supabase.from('profiles_public').select('user_id, full_name, username, avatar_url').order('full_name'),
         supabase.from('user_groups').select('id, name, display_name').order('name'),
       ]);
