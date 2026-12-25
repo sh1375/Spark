@@ -268,6 +268,10 @@ run -d --name "$edge" --network-alias edge --memory 1g \
  -e "JWT_SECRET=$jwt" -e VERIFY_JWT=true -e SPARK_ALLOWED_ORIGINS=http://gateway:8000 -e DENO_DIR=/root/.cache/deno \
  -v "$work/functions:/home/deno/functions:ro" -v "$net-deno:/root/.cache/deno" \
  --entrypoint edge-runtime "$edgeimg" start --main-service /home/deno/functions/main >/dev/null
+mark edge_readiness
+cp -- "$(dirname "$0")/attachment_edge_readiness.py" "$work/edge_readiness.py"
+run --rm -e "FIXTURE_ANON=$anon" --user 0:0 --cap-drop ALL --security-opt no-new-privileges --read-only \
+ -v "$work/edge_readiness.py:/edge_readiness.py:ro" --entrypoint python3 "$pyimg" -B /edge_readiness.py startup
 mark signup_fixture
 # Fixture creation: auth via native GoTrue, no user credential from production.
 run --rm -i -e "FIXTURE_ANON=$anon" --entrypoint python3 "$pyimg" -B - >"$work/fixture.json" <<'PY'
@@ -298,5 +302,8 @@ PY
 mark seed_fixture
  docker exec -i "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 \
  -v owner_id="${ids[0]}" -v outsider_id="${ids[1]}" -v minute_id="${ids[2]}" -v task_id="${ids[3]}" <"$seed" >/dev/null
+mark edge_authenticated_readiness
+run --rm -i --user 0:0 --cap-drop ALL --security-opt no-new-privileges --read-only \
+ -v "$work/edge_readiness.py:/edge_readiness.py:ro" --entrypoint python3 "$pyimg" -B /edge_readiness.py authenticated <"$work/fixture.json"
 mark native_attachment_tests
 bash "$(dirname "$0")/attachment_native.sh" "$net" gateway "$pyimg" "$work/fixture.json"
