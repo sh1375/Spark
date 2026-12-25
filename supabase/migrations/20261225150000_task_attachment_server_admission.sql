@@ -16,3 +16,36 @@ CREATE POLICY spark_task_attachment_server_insert ON storage.objects AS RESTRICT
 CREATE POLICY spark_task_attachment_server_update ON storage.objects AS RESTRICTIVE
  FOR UPDATE TO anon, authenticated USING (bucket_id <> 'task-attachments')
  WITH CHECK (bucket_id <> 'task-attachments');
+
+-- A direct metadata caller must not relabel or point at a different task's file.
+-- The exact new server-generated filename format distinguishes new admission
+-- objects from legacy paths; the object metadata is service-owned after cutover.
+CREATE FUNCTION private.task_attachment_matches_admitted_object(
+ p_task uuid,p_path text,p_name text,p_mime text,p_size bigint,p_actor uuid
+) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $body$
+ SELECT COALESCE(
+   p_actor=auth.uid() AND p_size BETWEEN 1 AND 52428800
+   AND p_mime IS NOT NULL AND p_name IS NOT NULL
+   AND octet_length(p_name) BETWEEN 1 AND 255 AND strpos(p_name,'/')=0 AND strpos(p_name,chr(92))=0
+   AND p_name !~ '[[:cntrl:]]'
+   AND split_part(p_path,'/',1)=p_actor::text
+   AND split_part(p_path,'/',2)=p_task::text
+   AND array_length(string_to_array(p_path,'/'),1)=3
+   AND split_part(p_path,'/',3) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.][a-z0-9]+([.][a-z0-9]+)?$'
+   AND substring(split_part(p_path,'/',3) from 38)=CASE WHEN lower(p_name) LIKE '%.tar.gz' THEN 'tar.gz'
+       ELSE lower(substring(p_name from '[.]([^.]+)$')) END
+   AND EXISTS(SELECT 1 FROM storage.objects o
+     WHERE o.bucket_id='task-attachments' AND o.name=p_path
+       AND o.metadata->>'mimetype'=p_mime AND o.metadata->>'size'=p_size::text),
+ false)
+$body$;
+REVOKE ALL ON FUNCTION private.task_attachment_matches_admitted_object(uuid,text,text,text,bigint,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION private.task_attachment_matches_admitted_object(uuid,text,text,text,bigint,uuid) TO authenticated;
+CREATE POLICY spark_task_attachment_admitted_metadata ON public.task_attachments AS RESTRICTIVE
+ FOR INSERT TO authenticated WITH CHECK (
+   private.task_attachment_matches_admitted_object(task_id,file_path,file_name,mime_type,file_size,uploaded_by)
+ );
+-- No UI workflow changes attachment metadata after admission (only read/delete).
+-- Make these identity/format facts immutable to authenticated users.
+CREATE POLICY spark_task_attachment_immutable_metadata ON public.task_attachments AS RESTRICTIVE
+ FOR UPDATE TO authenticated USING (false) WITH CHECK (false);

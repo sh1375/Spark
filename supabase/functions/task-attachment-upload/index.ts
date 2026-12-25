@@ -28,7 +28,8 @@ Deno.serve(withCors(async req=>{
   // Same caller-visible task RLS used by the existing Storage membership policy.
   // Keep the final task_attachments insert in caller context to enforce its own RLS.
   const allowed=async()=>{
-    const {data,error}=await auth.userClient!.from("tasks").select("id").eq("id",task).maybeSingle();
+    const {data,error}=await auth.userClient!.from("tasks").select("id").eq("id",task)
+      .or(`user_id.eq.${auth.userId},created_by_id.eq.${auth.userId},current_assignee_id.eq.${auth.userId}`).maybeSingle();
     return !error&&data?.id===task;
   };
   if(!await allowed())return json({error:"ACCESS"},403);
@@ -48,7 +49,7 @@ Deno.serve(withCors(async req=>{
   });
   if(uploadErr)return json({error:"STORAGE"},503);
   const {data:row,error:rowErr}=await auth.userClient.from("task_attachments").insert({
-    task_id:task,file_name:name,file_path:path,file_size:size,mime_type:admission.mime
+    task_id:task,file_name:name,file_path:path,file_size:size,mime_type:admission.mime,uploaded_by:auth.userId
   }).select("id").single();
   if(rowErr||!row){
     // A lost response could follow a committed insert. Confirm using trusted

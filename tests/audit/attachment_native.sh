@@ -2,8 +2,9 @@
 # Run only against an explicitly prepared disposable full Supabase fixture.
 # No production target, credentials or bind-mount writes. Internal-only network.
 set -euo pipefail
-[[ $# == 4 ]] || { echo "Usage: bash $0 spark-asvs-attachment-NET GATEWAY_ALIAS RUNNER_IMAGE FIXTURE_JSON"; exit 64; }
-net="$1"; gateway="$2"; image="$3"; fixture="$4"
+[[ $# == 4 || $# == 5 ]] || { echo "Usage: bash $0 spark-asvs-attachment-NET GATEWAY_ALIAS RUNNER_IMAGE FIXTURE_JSON"; exit 64; }
+net="$1"; gateway="$2"; image="$3"; fixture="$4"; mode="${5:-legacy}"
+[[ "$mode" == legacy || "$mode" == business-unavailable || "$mode" == business-clean ]] || exit 65
 [[ "$net" =~ ^spark-asvs-attachment-[a-z0-9-]+$ && "$gateway" =~ ^[a-zA-Z0-9-]+$ && -f "$fixture" ]] || exit 64
 docker image inspect "$image" >/dev/null
 # Require explicit network label and no outside connectivity.
@@ -29,10 +30,13 @@ for id in "${ids[@]}"; do
   done < <(docker inspect -f '{{range .Mounts}}{{.Type}}|{{.Name}}|{{.RW}}{{println}}{{end}}' "$id")
 done
 # Feed code+fixture on stdin; tokens are never command-line arguments or logs.
-python3 - "$fixture" "$(dirname "$0")/attachment_native.py" <<'PY' | docker run --rm -i --network "$net" --cap-drop ALL --security-opt no-new-privileges --read-only --memory 256m --entrypoint python3 "$image" -B - "$gateway"
+code="$(dirname "$0")/attachment_native.py"
+[[ "$mode" == legacy ]] || code="$(dirname "$0")/business_attachment_native.py"
+python3 - "$fixture" "$code" "$mode" <<'PY' | docker run --rm -i --network "$net" --cap-drop ALL --security-opt no-new-privileges --read-only --memory 256m --entrypoint python3 "$image" -B - "$gateway"
 import json,sys
 fixture=json.load(open(sys.argv[1]))
 code=open(sys.argv[2]).read()
+fixture["business_mode"]=sys.argv[3]
 print("FIXTURE = "+repr(fixture))
 print(code)
 PY
