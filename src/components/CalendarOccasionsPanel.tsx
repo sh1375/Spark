@@ -195,7 +195,7 @@ export function CalendarOccasionsPanel() {
 
   const load = useCallback(async () => {
     if (!liveRefreshRef.current) setLoading(true);
-    const { data } = await supabase.from('calendar_occasions').select('*').order('calendar_type').order('month').order('day');
+    const { data } = await supabase.from('calendar_occasions').select('id,title,calendar_type,month,day,is_holiday,is_celebration,is_active,created_at').order('calendar_type').order('month').order('day');
     setOccasions((data || []) as Occasion[]);
     setLoading(false);
   }, []);

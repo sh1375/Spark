@@ -27,7 +27,7 @@ export function UserGroupsPanel({}: Props) {
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
-    const { data } = await supabase.from('user_groups').select('*').order('name');
+    const { data } = await supabase.from('user_groups').select('id,name,display_name,description,is_system,is_public,permissions').order('name');
     if (!data) return;
     const withCounts = await Promise.all(data.map(async g => {
       const { count } = await supabase.from('user_group_members').select('id', { count: 'exact', head: true }).eq('group_id', g.id);

@@ -15,7 +15,7 @@ export async function fetchMeetingAgendaItems(
 ): Promise<MeetingAgendaInput[]> {
   const { data, error } = await supabase
     .from('meeting_agenda_items')
-    .select('*')
+    .select('id,source_decision_id,title,presenter,duration_minutes,sort_order,description')
     .eq('meeting_id', meetingId)
     .order('sort_order');
   if (error) throw error;

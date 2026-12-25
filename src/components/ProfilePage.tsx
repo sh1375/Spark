@@ -84,7 +84,7 @@ export function ProfilePage({ currentUserId = null }: { currentUserId?: string |
       }
 
       const { data, error } = await supabase
-        .from('profiles').select('*').eq('user_id', userId).maybeSingle();
+        .from('profiles').select('id,user_id,full_name,email,username,phone,organization,position,location,bio,avatar_url,national_id,birth_date,gender,city,department,employee_id,hire_date,bale_chat_id,primary_position_id,primary_unit_id,created_at,updated_at').eq('user_id', userId).maybeSingle();
       if (error && error.code !== 'PGRST116') throw error;
 
       if (data) {
@@ -101,7 +101,7 @@ export function ProfilePage({ currentUserId = null }: { currentUserId?: string |
 
         const newProfile = { ...empty, user_id: userId, email: authEmail };
         const { data: created, error: ce } = await supabase
-          .from('profiles').insert([newProfile]).select().single();
+          .from('profiles').insert([newProfile]).select('id,user_id,full_name,email,username,phone,organization,position,location,bio,avatar_url,national_id,birth_date,gender,city,department,employee_id,hire_date,bale_chat_id,primary_position_id,primary_unit_id,created_at,updated_at').single();
         if (ce) throw ce;
         setProfile(created as unknown as Profile);
       }

@@ -219,9 +219,9 @@ export function ReportsPage() {
       const to = monthStart.clone().add(1, 'jMonth');
 
       const [meetingsResult, tasksResult] = await Promise.all([
-        supabase.from('meetings').select('*, participants(id), actions(id,status)')
+        supabase.from('meetings').select('request_local_date,location,representative,duration,status,priority,status_type,request_date,participants(id)')
           .gte('request_local_date', from.format('YYYY-MM-DD')).lt('request_local_date', to.format('YYYY-MM-DD')),
-        supabase.from('tasks').select('*').gte('created_at', from.toISOString()).lt('created_at', to.toISOString()),
+        supabase.from('tasks').select('created_at,status').gte('created_at', from.toISOString()).lt('created_at', to.toISOString()),
       ]);
       if (request !== statsRequest.current) return;
       if (meetingsResult.error || tasksResult.error) throw new Error('REPORT_QUERY_FAILED');
@@ -303,7 +303,7 @@ export function ReportsPage() {
 
     setExporting(true);
     try {
-      const { data } = await supabase.from('meetings').select('*');
+      const { data } = await supabase.from('meetings').select(REPORT_FIELDS.filter(field => selectedFields.includes(field.key)).map(field => field.key).join(','));
       const rows = (data || []).map(mtg => {
         const row: Record<string, string> = {};
         selectedFields.forEach(field => {

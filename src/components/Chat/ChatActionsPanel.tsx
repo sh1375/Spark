@@ -51,7 +51,7 @@ export function ChatActionsPanel({ currentUserId, onClose, onNavigateToMessage }
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    supabase.from('chat_tags').select('*').eq('user_id', currentUserId).then(({ data }) => setUserTags(data || []));
+    supabase.from('chat_tags').select('id,name,color,user_id').eq('user_id', currentUserId).then(({ data }) => setUserTags(data || []));
     supabase.from('profiles_public').select('user_id, full_name, username').then(({ data }) => setAllUsers(data || []));
   }, [currentUserId]);
 

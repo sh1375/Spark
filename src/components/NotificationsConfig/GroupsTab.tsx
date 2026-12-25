@@ -65,7 +65,7 @@ export function GroupsTab() {
   const loadRules = useCallback(async (groupId: string) => {
     if (!liveRefreshRef.current) setLoading(true);
     try {
-      const { data } = await supabase.from('notification_group_rules').select('*').eq('group_id', groupId);
+      const { data } = await supabase.from('notification_group_rules').select('notification_type,enabled').eq('group_id', groupId);
       const map: Record<string, boolean> = {};
       for (const r of (data || [])) map[r.notification_type] = r.enabled;
       loadedRules.current = JSON.stringify(map);

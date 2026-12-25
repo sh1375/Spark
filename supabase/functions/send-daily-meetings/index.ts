@@ -62,7 +62,7 @@ Deno.serve(withCors(async (req: Request) => {
     // ── Load config ──
     const { data: config, error: cfgErr } = await supabase
       .from("daily_report_config")
-      .select("*")
+      .select("id,is_enabled,send_time,send_days,send_empty_report,send_via_notification,send_via_sms,send_via_bale,notification_title_tpl,notification_body_tpl,sms_tpl,recipient_user_ids,recipient_group_ids")
       .maybeSingle();
 
     if (cfgErr || !config) return json({ ok: false, reason: "no_config" });

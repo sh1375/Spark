@@ -95,7 +95,7 @@ export const ensureProfile = async (userId: string, email: string) => {
   try {
     const { data, error } = await supabase
       .from('profiles')
-      .select('*')
+      .select('id')
       .eq('user_id', userId)
       .maybeSingle();
 

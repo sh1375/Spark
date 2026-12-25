@@ -829,9 +829,9 @@ export function MinutesFormPage({ mode, onNavigate, minuteId, adminCorrection = 
 
   const verifyStoredDraft = async (storedMinuteId: string, draftPayload: ReturnType<typeof makeDraftPayload>) => {
     const [{ count: participantCount }, { count: externalCount }, { count: agendaCount }, { data: minuteCheck }] = await Promise.all([
-      supabase.from('minutes_participants').select('*', { count: 'exact', head: true }).eq('minute_id', storedMinuteId),
-      supabase.from('minutes_external_participants').select('*', { count: 'exact', head: true }).eq('minute_id', storedMinuteId),
-      supabase.from('minutes_agenda_results').select('*', { count: 'exact', head: true }).eq('minute_id', storedMinuteId),
+      supabase.from('minutes_participants').select('id', { count: 'exact', head: true }).eq('minute_id', storedMinuteId),
+      supabase.from('minutes_external_participants').select('id', { count: 'exact', head: true }).eq('minute_id', storedMinuteId),
+      supabase.from('minutes_agenda_results').select('id', { count: 'exact', head: true }).eq('minute_id', storedMinuteId),
       supabase.from('minutes').select('approval_mode, status').eq('id', storedMinuteId).maybeSingle(),
     ]);
     console.log('[MinutesDraftRPC] Verification:', {

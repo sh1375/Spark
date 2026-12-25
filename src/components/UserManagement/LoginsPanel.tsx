@@ -11,7 +11,7 @@ function LoginsPanel({ user, onBack }: { user: AdminProfile; onBack: () => void 
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    supabase.from('audit_log').select('*').eq('user_id', user.user_id)
+    supabase.from('audit_log').select('id,action,created_at,ip_address,user_agent').eq('user_id', user.user_id)
       .or('action.ilike.%لاگین%,action.ilike.%ورود%,action.ilike.%login%')
       .order('created_at', { ascending: false }).limit(50)
       .then(({ data }) => { setLogs((data || []) as AuditRow[]); setLoading(false); });

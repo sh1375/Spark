@@ -472,7 +472,7 @@ export function TemplatesTab() {
   const load = async () => {
     if (!liveRefreshRef.current) setLoading(true);
     try {
-      const { data } = await supabase.from('notification_templates').select('*').order('category').order('event_type').order('audience');
+      const { data } = await supabase.from('notification_templates').select('id,category,event_type,audience,title,body,icon,color,placeholders,is_active').order('category').order('event_type').order('audience');
       setTemplates((data || []) as NotificationTemplate[]);
     } catch {
       toast.error('خطا در بارگذاری قالب‌های اعلان');

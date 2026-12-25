@@ -33,7 +33,7 @@ export async function loadCallHistory(client: CallHistoryClient, currentUserId: 
     return { ...result, canClear: !result.error };
   }
   const legacy = await client.from('call_sessions')
-    .select('*')
+    .select('id,caller_id,callee_id,call_type,status,created_at,duration_seconds')
     .or(`caller_id.eq.${currentUserId},callee_id.eq.${currentUserId}`)
     .in('status', ['ended', 'declined', 'missed'])
     .order('created_at', { ascending: false })

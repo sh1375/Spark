@@ -68,7 +68,7 @@ export function MinutesConfigPanel({ currentUserId }: MinutesConfigPanelProps) {
     try {
       const { data, error } = await supabase
         .from('system_config')
-        .select('*')
+        .select('id,section,key,value,value_type,label,description')
         .or('section.eq.minutes,section.eq.appearance.and.key.eq.logo_url')
         .order('section')
         .order('key');
