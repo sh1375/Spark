@@ -50,7 +50,7 @@ export function OrgStructurePage() {
         supabase.from('org_units').select('id,name,code,parent_id,manager_user_id,sort_order,created_at').order('sort_order').order('name'),
         supabase.from('org_positions').select('id,unit_id,title,level,parent_position_id,sort_order,color,icon,created_at').order('level').order('sort_order').order('title'),
         supabase.from('org_position_members').select('id,position_id,user_id,is_primary,assigned_at').order('is_primary', { ascending: false }),
-        supabase.from('profiles').select('user_id,full_name,email,avatar_url,position,department,primary_position_id,primary_unit_id').order('full_name'),
+        supabase.from('profiles').select('user_id,full_name,email,avatar_url,position,department').order('full_name'),
         supabase.from('org_level_definitions').select('id,level,label,color,icon,sort_order').order('sort_order'),
         supabase.from('hr_sso_config').select('id,config_type,provider_name,base_url,client_id,sync_enabled,sync_interval_minutes,last_sync_at,last_sync_status,last_sync_message,field_mappings,is_active,api_key_configured,client_secret_configured'),
       ]);

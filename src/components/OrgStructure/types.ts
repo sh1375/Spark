@@ -36,8 +36,6 @@ export interface Profile {
   avatar_url: string | null;
   position: string | null;
   department: string | null;
-  primary_position_id: string | null;
-  primary_unit_id: string | null;
 }
 
 export interface LevelDef {

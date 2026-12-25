@@ -34,8 +34,8 @@ Deno.serve(withCors(async (req: Request) => {
 
   // ── FULL auth access gate ─────────────────────────────────────────────────────
   const authResult = await requireFullAuthAccess(req);
-  if (!authResult.ok) return deniedResponse();
-  const user = { id: authResult.userId! };
+  if (!authResult.ok || !authResult.userId || !authResult.userClient) return deniedResponse();
+  const user = { id: authResult.userId };
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -59,6 +59,22 @@ Deno.serve(withCors(async (req: Request) => {
     return json({ ok: false, error: "فرمت تصویر نامعتبر است" }, 400);
   }
 
+  // Use the same caller-scoped meeting access as the authenticated application.
+  // Never read a caller-selected meeting with the service-role client.
+  const { data: meeting, error: meetingErr } = await authResult.userClient
+    .from("meetings")
+    .select("subject, priority, status_type")
+    .eq("id", meetingId)
+    .maybeSingle();
+
+  if (meetingErr || !meeting) {
+    return json({ ok: false, error: "دسترسی به جلسه مجاز نیست" }, 403);
+  }
+  // Match the meeting card's existing requested-only dispatch condition.
+  if ((meeting.status_type || "requested") !== "requested") {
+    return json({ ok: false, error: "فقط جلسات در وضعیت درخواست شده قابل ارسال به مدیر هستند" }, 409);
+  }
+
   const admin = createClient(supabaseUrl, serviceKey);
 
   // ── Read user's Telegram credentials server-side (never returned to browser) ──
@@ -76,17 +92,6 @@ Deno.serve(withCors(async (req: Request) => {
       ok: false,
       error: "لطفا ابتدا توکن و شناسه چت تلگرام را در پروفایل خود تنظیم کنید",
     }, 400);
-  }
-
-  // ── Read meeting details ──────────────────────────────────────────────────────
-  const { data: meeting, error: meetingErr } = await admin
-    .from("meetings")
-    .select("subject, priority")
-    .eq("id", meetingId)
-    .maybeSingle();
-
-  if (meetingErr || !meeting) {
-    return json({ ok: false, error: "خطا در دریافت اطلاعات جلسه" }, 500);
   }
 
   // ── Build Telegram request server-side ────────────────────────────────────────

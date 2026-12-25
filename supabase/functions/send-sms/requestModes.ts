@@ -111,7 +111,10 @@ export async function handleDispatchMode({ supabase, body, caller, json, sendReq
   const meetingId: string | null = typeof body.meetingId === "string" && body.meetingId ? body.meetingId : null;
   const eventKey = normalizedEventKey(body.eventKey);
   const context = objectContext(body.context);
-  const triggeredByUserId: string | null = body.triggeredByUserId ?? caller.userId ?? null;
+  // Only an authenticated internal worker may carry an earlier actor's provenance.
+  const triggeredByUserId: string | null = caller.userId === "service"
+    ? (body.triggeredByUserId ?? null)
+    : caller.userId;
   const dbTriggeredBy = triggeredByUserId === "service" ? null : triggeredByUserId;
 
   if (!targetUserId) return json({ ok: false, errorCode: "TARGET_PROFILE_NOT_FOUND", error: "targetUserId الزامی است" }, 400);
@@ -356,7 +359,10 @@ export async function handleDispatchMode({ supabase, body, caller, json, sendReq
 
 export async function handleExternalMode({ supabase, body, caller, json, isAuthOtp, sendRequest = fetch }: ModeContext & { isAuthOtp: boolean }): Promise<Response> {
   const rawMobiles: string[] = body.mobiles || [];
-  const triggeredByUserId: string | null = body.triggeredByUserId ?? caller.userId ?? null;
+  // Only an authenticated internal worker may carry an earlier actor's provenance.
+  const triggeredByUserId: string | null = caller.userId === "service"
+    ? (body.triggeredByUserId ?? null)
+    : caller.userId;
   const dbTriggeredBy = triggeredByUserId === "service" ? null : triggeredByUserId;
   const category: string = body.category || "meeting";
   const eventType: string = body.eventType || "invite";
