@@ -26,7 +26,7 @@ changes={"GOTRUE_PASSWORD_MIN_LENGTH":str(minimum),
          "GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD":"true"}
 env.update(changes)
 if image:
-    if image!="spark-gotrue:2.198.0-policy1":
+    if image!="spark-gotrue:2.200.0-policy1":
         raise SystemExit("Require the reviewed native Spark policy image")
     subprocess.run(["docker","image","inspect",image],check=True,capture_output=True)
     auth["image"]=image
