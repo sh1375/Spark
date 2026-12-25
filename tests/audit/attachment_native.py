@@ -146,6 +146,15 @@ if mb.get("file_size_limit")==20*1024*1024 and tb.get("file_size_limit")==50*102
     else:
         denied(mismatch,"direct task content mismatch result")
         print("TASK_DIRECT_MIME_CONTENT_REJECTED (investigate actual cause)")
+    # Owner must not bypass the minute Edge content check by directly writing a
+    # storage path obtained from the existing authorized begin RPC.
+    mismatch_minute=minute_upload("owner",b"\x00fixture-not-text")
+    assert mismatch_minute[0]==415,"minute Edge did not reject benign type mismatch"
+    # Check that existing authorized object stays byte-identical after attempting
+    # direct overwrite. There is deliberately no user UPDATE policy.
+    minute_direct="/storage/v1/object/minutes-attachments/"+urllib.parse.quote(path,safe="/")
+    denied(req("PUT",minute_direct,"owner",b"synthetic overwrite",{"Content-Type":"text/plain","x-upsert":"true"}),"minute direct overwrite")
+    assert ok(obj("minutes-attachments",path,"owner"),"minute object unchanged")==payload
     print("ATTACHMENT_BUCKET_LIMITS_NATIVE_PASS")
 else:
     print("ATTACHMENT_BUCKET_LIMITS_NOT_CONFIGURED (not policy PASS)")
@@ -161,6 +170,18 @@ if large_denial[0]==503:
     print("LARGE_ANONYMOUS_MINUTE_TRANSPORT_503_NO_WRITES (diagnostic, not auth PASS)")
 else:
     print("LARGE_ANONYMOUS_MINUTE_DENIED_NO_WRITES")
+if mb.get("file_size_limit")==20*1024*1024 and tb.get("file_size_limit")==50*1024*1024:
+    pending=json.loads(ok(rpc("begin_minutes_attachment_upload","owner",{
+        "p_minute_id":minute,"p_agenda_result_id":None,"p_decision_id":None,
+        "p_original_filename":"fixture-direct-probe.txt","p_mime_type":"text/plain",
+        "p_size_bytes":len(small),"p_description":None,"p_attachment_kind":"general","p_revision_number":None
+    }),"minute pending path fixture"))
+    checked_uuid(pending["attachment_id"])
+    pending_path=pending["storage_path"]
+    direct_pending="/storage/v1/object/minutes-attachments/"+urllib.parse.quote(pending_path,safe="/")
+    denied(req("POST",direct_pending,"owner",small,headers),"minute direct pending path")
+    denied(obj("minutes-attachments",pending_path,"service"),"no object from direct minute write")
+    print("MINUTE_DIRECT_STORAGE_WRITE_DENIED")
 if FIXTURE.get("enforce_cutover",False):
     # Authenticated users must also be denied issuance of old public URL capabilities.
     for bucket,p in (("minutes-attachments",path),("task-attachments",task_path)):
