@@ -110,6 +110,11 @@ export async function handleSendSms(req: Request): Promise<Response> {
     const supabase = adminClient();
 
     const body = await req.json();
+    // Deferred-delivery markers are created by trusted server workers, never a browser caller.
+    if (caller.userId !== "service" &&
+        (body.bypassDeliveryPolicy === true || body.context?.sms_policy_deferred_delivery === true)) {
+      return json({ ok: false, errorCode: "SERVER_MANAGED_DELIVERY_POLICY" }, 403);
+    }
     let mode: string = body.mode || "send";
     if (schedulerCaller && mode !== 'recurring_delivery') return json({ ok: false, errorCode: 'SCHEDULER_MODE_ONLY' }, 403);
     if (mode === "retry_meeting_sms") {
