@@ -52,8 +52,9 @@ CREATE SCHEMA storage;
 CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE SQL STABLE AS $f$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims',true),''),'{}')::jsonb $f$;
 CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE SQL STABLE AS $f$ SELECT NULLIF(auth.jwt()->>'sub','')::uuid $f$;
 GRANT USAGE ON SCHEMA public,auth,storage TO anon,authenticated,service_role;
-CREATE TABLE public.profiles(user_id uuid PRIMARY KEY,full_name text,account_status text,is_active boolean,profile_completion_status text,registration_source text,auth_epoch bigint DEFAULT 0);
+CREATE TABLE public.profiles(user_id uuid PRIMARY KEY,full_name text,account_status text,is_active boolean,profile_completion_status text,registration_source text,auth_epoch bigint DEFAULT 0,is_admin boolean DEFAULT false,is_security_admin boolean DEFAULT false);
 CREATE TABLE public.session_security_state(session_id uuid PRIMARY KEY,user_id uuid,auth_epoch bigint,idle_expiry_at timestamptz,absolute_expiry_at timestamptz,revoked_at timestamptz,revoke_reason text);
+CREATE TABLE public.security_audit_events(actor_user_id uuid,target_user_id uuid,event_type text,event_category text,severity text,result text,metadata jsonb);
 CREATE TABLE public.session_probe(id int PRIMARY KEY);
 INSERT INTO public.session_probe VALUES(1);
 CREATE TABLE storage.objects(id uuid PRIMARY KEY DEFAULT gen_random_uuid());
@@ -80,11 +81,47 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.revoke_all_sessions(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.revoke_all_sessions(uuid) TO service_role;
+CREATE FUNCTION public.revoke_session_security_state(p_session_id uuid,p_user_id uuid,p_reason text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE v_updated int; BEGIN
+ IF p_session_id IS NULL OR p_user_id IS NULL THEN RETURN jsonb_build_object('ok',false,'error','INVALID_PARAMS'); END IF;
+ UPDATE public.session_security_state SET revoked_at=now(), revoke_reason=COALESCE(p_reason,'user_revoke') WHERE session_id=p_session_id AND user_id=p_user_id AND revoked_at IS NULL RETURNING 1 INTO v_updated;
+ IF v_updated IS NULL THEN RETURN jsonb_build_object('ok',false,'error','NOT_FOUND'); END IF;
+ RETURN jsonb_build_object('ok',true);
+END;
+$function$;
+CREATE FUNCTION public.revoke_other_sessions(p_user_id uuid,p_keep_session_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE v_count int; BEGIN
+ IF p_user_id IS NULL THEN RETURN jsonb_build_object('ok',false,'error','INVALID_PARAMS'); END IF;
+ UPDATE public.session_security_state SET revoked_at=now(), revoke_reason='other_sessions' WHERE user_id=p_user_id AND revoked_at IS NULL AND (p_keep_session_id IS NULL OR session_id <> p_keep_session_id);
+ GET DIAGNOSTICS v_count=ROW_COUNT;
+ RETURN jsonb_build_object('ok',true,'revoked_count',v_count);
+END;
+$function$;
+CREATE FUNCTION public.admin_revoke_user_session(p_admin_user_id uuid,p_target_user_id uuid,p_session_id uuid,p_reason text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE v_updated integer;
+BEGIN
+ IF p_admin_user_id IS NULL OR p_target_user_id IS NULL OR p_session_id IS NULL THEN RETURN jsonb_build_object('ok',false,'error','INVALID_PARAMS'); END IF;
+ IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE user_id = p_admin_user_id AND is_security_admin IS TRUE AND is_active IS TRUE AND account_status = 'ACTIVE') THEN RETURN jsonb_build_object('ok',false,'error','ADMIN_ROLE_REQUIRED'); END IF;
+ UPDATE public.session_security_state SET revoked_at = now(), revoke_reason = COALESCE(p_reason,'admin_revoke') WHERE session_id = p_session_id AND user_id = p_target_user_id AND revoked_at IS NULL RETURNING 1 INTO v_updated;
+ IF v_updated IS NULL THEN RETURN jsonb_build_object('ok',false,'error','SESSION_NOT_FOUND_OR_ALREADY_REVOKED'); END IF;
+ INSERT INTO public.security_audit_events(actor_user_id,target_user_id,event_type,event_category,severity,result,metadata)
+ VALUES(p_admin_user_id,p_target_user_id,'admin_session_revoke','session','warning','success',jsonb_build_object('session_id',p_session_id,'reason',p_reason));
+ RETURN jsonb_build_object('ok',true);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.revoke_session_security_state(uuid,uuid,text),public.revoke_other_sessions(uuid,uuid),public.admin_revoke_user_session(uuid,uuid,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.revoke_session_security_state(uuid,uuid,text),public.revoke_other_sessions(uuid,uuid),public.admin_revoke_user_session(uuid,uuid,uuid,text) TO service_role;
 SQL
 docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE authenticator PASSWORD '$pw';" >/dev/null
-for m in 20261225080000_asvs_live_session_guard 20261225080001_asvs_revoke_native_sessions; do
+for m in 20261225080000_asvs_live_session_guard 20261225080001_asvs_revoke_native_sessions 20261225080002_asvs_targeted_native_revoke; do
   docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <"$root/supabase/migrations/$m.sql" >/dev/null
 done
+# Native tables and targeted revocation checks with synthetic data, rolled back.
+docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <"$root/tests/database/asvsTargetedNativeRevoke.sql" >/dev/null
+echo TARGETED_NATIVE_SQL_PASS
 # Prove the actual PostgREST hook from the DB role setting, not a mock gateway.
 docker run -d --name "$rest" --network "$net" --network-alias rest --memory 512m \
   -e "PGRST_DB_URI=postgres://authenticator:$pw@db:5432/postgres" \
