@@ -115,9 +115,12 @@ def main():
          "running gateway does not match the stored credentials")
     source=NGINX.read_text()
     old_basic=basic(old,password)
-    old_directive='proxy_set_header Authorization "'+old_basic+'";'
-    need(source.count(old_directive)==2 and source.count('auth_basic "Spark Studio";')==2,
+    auth_pattern=r'proxy_set_header Authorization "Basic [A-Za-z0-9+/=]+";'
+    candidates=re.findall(auth_pattern,source)
+    need(len(candidates)==2 and len(set(candidates))==1 and source.count('auth_basic "Spark Studio";')==2,
          "unexpected Studio nginx topology")
+    old_directive=candidates[0]
+    print("PRIOR_UPSTREAM_AUTH_MATCHES_RUNTIME",old_directive=='proxy_set_header Authorization "'+old_basic+'";',flush=True)
     need(args.rebuild_missing_htpasswd, "explicit missing-file rebuild mode required")
     need(not os.path.lexists(HT), "credential file is no longer missing")
     need(source.count("auth_basic_user_file "+str(HT)+";")==2,"unexpected credential file references")
@@ -153,7 +156,7 @@ def main():
     count_tls=count_http=0
     for i,block in enumerate(blocks):
         if old_directive not in block: continue
-        need(block.count(old_directive)==1,"unexpected duplicate Studio route")
+        need(block.count(old_directive)==1 and block.count('auth_basic "Spark Studio";')==1 and block.count("auth_basic_user_file "+str(HT)+";")==1,"unexpected Studio route")
         if re.search(r"(?m)^\s*listen\s+[^;]*\b443\b[^;]*\bssl\b",block):
             blocks[i]=block.replace(old_directive,'proxy_set_header Authorization "'+new_basic+'";')
             count_tls+=1
@@ -166,9 +169,9 @@ def main():
     need(shutil.which("htpasswd") is not None, "official htpasswd utility required")
     hashed=subprocess.run(["htpasswd","-n","-i","-B","-C","12",new],
                           input=(password+"\n").encode(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=False)
-    need(hashed.returncode==0 and re.fullmatch(re.escape(new)+r":\$2[aby]\$12\$[./A-Za-z0-9]{53}\n",hashed.stdout.decode()),
+    need(hashed.returncode==0 and re.fullmatch(re.escape(new)+r":\$2[aby]\$12\$[./A-Za-z0-9]{53}",hashed.stdout.decode().rstrip("\n")),
          "bcrypt credential generation failed")
-    new_ht=hashed.stdout
+    new_ht=hashed.stdout.rstrip(b"\n")+b"\n"
     need(not os.path.lexists(HT),"credential file unexpectedly appeared")
     os.umask(0o077)
     backup=Path(tempfile.mkdtemp(prefix="spark-studio-rotation-",dir="/root"))
