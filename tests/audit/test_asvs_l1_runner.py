@@ -18,6 +18,14 @@ class EvidenceGate(unittest.TestCase):
                                         "evidence":["synthetic/fixture"],"verified_at":"2026-12-25"} for key in sorted(runner.EXPECTED_IDS)]}
         self.steps=[{"name":name,"status":"PASS","exit_code":0} for name in sorted(runner.EXPECTED_STEPS)]
 
+    def test_explicit_tap_and_official_nginx_path(self):
+        self.assertIn("--test-reporter=tap",runner.NODE_AUDIT_ARGS)
+        self.assertIn("/usr/sbin",runner.clean_environment()["PATH"].split(":"))
+        prefix=runner.isolated_prefix(pathlib.Path("/synthetic/work"))
+        self.assertIn("--unshare-all",prefix)
+        self.assertIn("--clearenv",prefix)
+        self.assertIn("/usr/local/bin:/usr/bin:/bin:/usr/sbin",prefix)
+
     def test_exact_complete_fixture_can_pass(self):
         self.assertEqual(len(runner.EXPECTED_IDS),70)
         self.assertEqual(runner.gate(self.manifest,self.steps,self.commit),("PASS",[]))
@@ -59,6 +67,7 @@ class EvidenceGate(unittest.TestCase):
             self.assertEqual((out/step["log"]).stat().st_mode & 0o777,0o600)
             step=runner.execute_step("node-synthetic-tap",[sys.executable,"-c","print('# tests 2');print('# pass 1');print('# skipped 1')"],out,{"PATH":os.environ.get("PATH","")},out,10)
             self.assertEqual(step["status"],"PENDING")
+            self.assertEqual(step["counts"],{"tests":2,"pass":1,"skipped":1})
 
 if __name__=="__main__":
     unittest.main()

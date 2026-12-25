@@ -17,6 +17,8 @@ import time
 
 EXPECTED_IDS = frozenset(["v5.0.0-1.2.1","v5.0.0-1.2.2","v5.0.0-1.2.3","v5.0.0-1.2.4","v5.0.0-1.2.5","v5.0.0-1.3.1","v5.0.0-1.3.2","v5.0.0-1.5.1","v5.0.0-2.1.1","v5.0.0-2.2.1","v5.0.0-2.2.2","v5.0.0-2.3.1","v5.0.0-3.2.1","v5.0.0-3.2.2","v5.0.0-3.3.1","v5.0.0-3.4.1","v5.0.0-3.4.2","v5.0.0-3.5.1","v5.0.0-3.5.2","v5.0.0-3.5.3","v5.0.0-4.1.1","v5.0.0-4.4.1","v5.0.0-5.2.1","v5.0.0-5.2.2","v5.0.0-5.3.1","v5.0.0-5.3.2","v5.0.0-6.1.1","v5.0.0-6.2.1","v5.0.0-6.2.2","v5.0.0-6.2.3","v5.0.0-6.2.4","v5.0.0-6.2.5","v5.0.0-6.2.6","v5.0.0-6.2.7","v5.0.0-6.2.8","v5.0.0-6.3.1","v5.0.0-6.3.2","v5.0.0-6.4.1","v5.0.0-6.4.2","v5.0.0-7.2.1","v5.0.0-7.2.2","v5.0.0-7.2.3","v5.0.0-7.2.4","v5.0.0-7.4.1","v5.0.0-7.4.2","v5.0.0-8.1.1","v5.0.0-8.2.1","v5.0.0-8.2.2","v5.0.0-8.3.1","v5.0.0-9.1.1","v5.0.0-9.1.2","v5.0.0-9.1.3","v5.0.0-9.2.1","v5.0.0-10.4.1","v5.0.0-10.4.2","v5.0.0-10.4.3","v5.0.0-10.4.4","v5.0.0-10.4.5","v5.0.0-11.3.1","v5.0.0-11.3.2","v5.0.0-11.4.1","v5.0.0-12.1.1","v5.0.0-12.2.1","v5.0.0-12.2.2","v5.0.0-13.4.1","v5.0.0-14.2.1","v5.0.0-14.3.1","v5.0.0-15.1.1","v5.0.0-15.2.1","v5.0.0-15.3.1"])
 STATUSES = {"PASS", "FAIL", "PENDING", "DEFERRED", "N/A"}
+OFFLINE_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin"
+NODE_AUDIT_ARGS = ["node","--import","tsx","--test","--test-reporter=tap"]
 NODE_TESTS = [
   "tests/audit/accessDenialAudit.test.ts",
   "tests/audit/adminDenials.test.ts",
@@ -198,7 +200,7 @@ def isolated_prefix(work):
     for path in ("/bin","/sbin","/lib","/lib64","/etc/ld.so.cache"):
         if Path(path).exists():
             args.extend(["--ro-bind",path,path])
-    args.extend(["--clearenv","--setenv","PATH","/usr/local/bin:/usr/bin:/bin",
+    args.extend(["--clearenv","--setenv","PATH",OFFLINE_PATH,
                  "--setenv","HOME","/home/synthetic","--setenv","TMPDIR","/tmp",
                  "--setenv","CI","1","--setenv","VITE_SUPABASE_URL","https://spark.invalid",
                  "--setenv","VITE_SUPABASE_ANON_KEY","synthetic-offline-fixture",
@@ -206,7 +208,7 @@ def isolated_prefix(work):
     return args
 
 def clean_environment():
-    return {"PATH":"/usr/local/bin:/usr/bin:/bin","LANG":"C.UTF-8","LC_ALL":"C.UTF-8",
+    return {"PATH":OFFLINE_PATH,"LANG":"C.UTF-8","LC_ALL":"C.UTF-8",
             "GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_TERMINAL_PROMPT":"0"}
 
 def main():
@@ -248,7 +250,7 @@ def main():
             preflight=execute_step("sandbox-preflight",prefix+["python3","-B","-c","import os; assert not os.path.exists('/var/run/docker.sock'); assert not os.path.exists('/etc/spark'); assert {line.split(':',1)[0].strip() for line in open('/proc/net/dev').read().splitlines()[2:]} <= {'lo'}"],ROOT,env,out,30)
             steps.append(preflight)
             if preflight["status"]!="PASS": raise RuntimeError("isolated sandbox readiness failed")
-            commands=[("node-audit",["node","--import","tsx","--test",*NODE_TESTS])]
+            commands=[("node-audit",[*NODE_AUDIT_ARGS,*NODE_TESTS])]
             for name,path in PYTHON_TESTS:
                 commands.append((name,["python3","-B",path]))
             # Project build contract is tsc && vite. Record both independently
