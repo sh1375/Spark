@@ -116,6 +116,19 @@ DO \$block\$ BEGIN
    EXECUTE 'CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS \$f\$ SELECT auth.jwt()->>''role'' \$f\$';
  END IF;
 END \$block\$;
+-- Fixture-only ownership alignment: vendor image initializes helper definitions
+-- before GoTrue applies its native migrations. GoTrue must own the helpers it replaces.
+ALTER SCHEMA auth OWNER TO supabase_auth_admin;
+ALTER SCHEMA storage OWNER TO supabase_storage_admin;
+DO \$owners\$
+DECLARE signature text;
+BEGIN
+ FOREACH signature IN ARRAY ARRAY['auth.jwt()','auth.uid()','auth.role()','auth.email()'] LOOP
+   IF to_regprocedure(signature) IS NOT NULL THEN
+     EXECUTE format('ALTER FUNCTION %s OWNER TO supabase_auth_admin',to_regprocedure(signature));
+   END IF;
+ END LOOP;
+END \$owners\$;
 GRANT USAGE ON SCHEMA auth TO supabase_storage_admin;
 SQL
 mark auth_start
