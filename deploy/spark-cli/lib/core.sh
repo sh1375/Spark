@@ -467,6 +467,80 @@ path.write_text("\n".join(out)+"\n", encoding="utf-8")
 PY
 }
 
+# Basic-auth usernames must not contain delimiters, controls or a leading flag.
+spark_dashboard_username_valid() {
+  local name="${1:-}"
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$ ]]
+}
+
+spark_dashboard_username_is_default() {
+  local name="${1:-}"
+  case "${name,,}" in
+    supabase|admin|administrator|root|postgres|studio|dashboard|user|default) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Called only from the branch which proved that no runtime .env exists.
+# Publish a fully initialized private file atomically, never overwrite one.
+spark_create_fresh_supabase_env() {
+  local source="$1" target="$2" name="${SPARK_STUDIO_USERNAME:-}"
+  if [[ -z "$name" ]]; then
+    name="studio-$(python3 -c 'import os; print(os.urandom(8).hex())')" || return 1
+  fi
+  if ! spark_dashboard_username_valid "$name" || spark_dashboard_username_is_default "$name"; then
+    fail "Fresh Studio username must be a non-default Basic-auth identifier."
+    return 1
+  fi
+  STUDIO_NAME="$name" python3 - "$source" "$target" <<'PY'
+import os, sys, tempfile
+from pathlib import Path
+src, target = map(Path, sys.argv[1:])
+name = os.environ["STUDIO_NAME"]
+if target.exists():
+    raise SystemExit("REFUSED: existing runtime environment")
+lines = src.read_text(encoding="utf-8").splitlines()
+key = "DASHBOARD_USERNAME"
+output = []
+wrote = False
+for line in lines:
+    stripped = line.lstrip()
+    if not stripped.startswith("#") and "=" in stripped and stripped.split("=", 1)[0].strip() == key:
+        if not wrote:
+            output.append(key + "=" + name)
+            wrote = True
+        continue
+    output.append(line)
+if not wrote:
+    output.append(key + "=" + name)
+fd, temporary = tempfile.mkstemp(prefix=".spark-env-", dir=target.parent)
+try:
+    with os.fdopen(fd,"w",encoding="utf-8") as handle:
+        handle.write("\n".join(output)+"\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    # Same-directory hard link gives no-clobber publication even if a concurrent
+    # installation creates the target after the initial existence check.
+    os.link(temporary,target)
+finally:
+    os.unlink(temporary)
+PY
+}
+
+# Never change a deployed identity from ordinary update/validation. Legacy
+# default identifiers require a coordinated owner-initiated gateway migration.
+spark_validate_existing_dashboard_username() {
+  local file="$1" name
+  name="$(env_get "$file" DASHBOARD_USERNAME)" || return 1
+  if ! spark_dashboard_username_valid "$name"; then
+    env_validation_error "DASHBOARD_USERNAME missing or invalid; explicit Studio repair required"
+    return 1
+  fi
+  if spark_dashboard_username_is_default "$name"; then
+    warn "Legacy default Studio username retained; owner must migrate it explicitly (ASVS 6.3.2 pending)."
+  fi
+}
+
 env_has_nonempty() {
   [[ -n "$(env_get "$1" "$2")" ]]
 }

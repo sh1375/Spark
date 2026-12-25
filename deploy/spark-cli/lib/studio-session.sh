@@ -10,7 +10,7 @@ ensure_studio_basic_auth_material() {
   local dashboard_user dashboard_password hash entry
   dashboard_user="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_USERNAME)"
   dashboard_password="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_PASSWORD)"
-  dashboard_user="${dashboard_user:-supabase}"
+  spark_dashboard_username_valid "$dashboard_user" || { fail "DASHBOARD_USERNAME missing or invalid; explicit Studio repair required."; return 1; }
   [[ -n "$dashboard_password" ]] || {
     fail "DASHBOARD_PASSWORD for Studio not found."
     return 1
@@ -54,7 +54,7 @@ write_nginx_production() {
   local dashboard_user dashboard_password upstream_basic
   dashboard_user="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_USERNAME)"
   dashboard_password="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_PASSWORD)"
-  dashboard_user="${dashboard_user:-supabase}"
+  spark_dashboard_username_valid "$dashboard_user" || { fail "DASHBOARD_USERNAME missing or invalid; explicit Studio repair required."; return 1; }
   upstream_basic="$(printf '%s:%s' "$dashboard_user" "$dashboard_password" | base64 -w0)"
 
   STUDIO_BASIC_ENV="$upstream_basic" python3 - <<'PY'

@@ -110,7 +110,7 @@ install_step_4() {
     rm -rf "$SUPABASE_ROOT"
     mkdir -p "$SUPABASE_ROOT"
     run_logged "Copy bundled Supabase Docker snapshot" cp -a "${SUPABASE_SOURCE}/docker/." "$SUPABASE_ROOT/" || return 1
-    run_logged "Create initial Supabase .env" cp "${SUPABASE_ROOT}/.env.example" "${SUPABASE_ROOT}/.env" || return 1
+    run_logged "Create initial Supabase .env" spark_create_fresh_supabase_env "${SUPABASE_ROOT}/.env.example" "${SUPABASE_ROOT}/.env" || return 1
     chmod 0600 "${SUPABASE_ROOT}/.env"
     printf 'ref=%s\n' "$ref" >"${SUPABASE_ROOT}/.supabase-version"
   fi

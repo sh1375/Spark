@@ -29,7 +29,7 @@ def generate_urlsafe_secret(bytes_count: int = 48) -> str:
 
 
 def generate_dashboard_username() -> str:
-    return "supabase"
+    return "studio-" + os.urandom(8).hex()
 
 
 def generic_generator_for(key: str):
