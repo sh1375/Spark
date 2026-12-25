@@ -1,3 +1,4 @@
+import { encodeCsvRows } from '../../lib/safeCsv';
 import { useEffect, useState } from 'react';
 import { Brain, Download, Play, Save } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -287,16 +288,7 @@ function Usage() {
     }
   }
   function download() {
-    const csv = [Object.values(columns), ...rows.map((row) => keys.map((k) => row[k]))]
-      .map((line) =>
-        line
-          .map((v) => {
-            const text = String(v ?? '').replace(/"/g, '""');
-            return '"' + (/^\s*[=+@-]/.test(text) ? "'" : '') + text + '"';
-          })
-          .join(','),
-      )
-      .join('\r\n');
+    const csv = encodeCsvRows([Object.values(columns), ...rows.map((row) => keys.map((k) => row[k]))]);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
     a.download = 'spark-usage-' + from + '-' + to + '.csv';

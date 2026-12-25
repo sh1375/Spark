@@ -1,3 +1,4 @@
+import { decodeCsvTextCell, encodeCsvRows, parseCsvRows } from '../lib/safeCsv';
 import { safeTelHref } from '../lib/safeNavigationUrl';
 import { useLiveData, LIVE_DATA } from '../shared/realtime/useLiveData';
 import { formatJalaliTimestampDateOnly } from '../lib/minutesDate';
@@ -298,9 +299,11 @@ export function ContactsPage({ currentUserId: propUserId }: { currentUserId?: st
   };
 
   const handleExport = () => {
-    const header = 'نام,موبایل,سازمان,سمت\n';
-    const rows = contacts.map(c => `${c.name},${c.phone || ''},${c.company || ''},${c.position || ''}`).join('\n');
-    const blob = new Blob(['\uFEFF' + header + rows], { type: 'text/csv;charset=utf-8' });
+    const csv = encodeCsvRows([
+      ['نام', 'موبایل', 'سازمان', 'سمت'],
+      ...contacts.map(c => [c.name, c.phone || '', c.company || '', c.position || '']),
+    ]);
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -315,10 +318,16 @@ export function ContactsPage({ currentUserId: propUserId }: { currentUserId?: st
     const reader = new FileReader();
     reader.onload = async (ev) => {
       const text = ev.target?.result as string;
-      const lines = text.split('\n').slice(1).filter(l => l.trim());
+      let parsed: string[][];
+      try {
+        parsed = parseCsvRows(text);
+      } catch {
+        toast.error('قالب CSV معتبر نیست');
+        return;
+      }
       const items: { name: string; phone: string | null; company: string | null; position: string | null; user_id: string }[] = [];
-      for (const line of lines) {
-        const parts = line.split(',').map(p => p.trim().replace(/^\"|\"$/g, ''));
+      for (const row of parsed.slice(1)) {
+        const parts = row.map(p => decodeCsvTextCell(p).trim());
         if (parts[0]) {
           items.push({
             name: parts[0],

@@ -1,3 +1,4 @@
+import { encodeCsvRows } from '../../lib/safeCsv';
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { useState, useCallback } from 'react';
 import { Search, FileDown, Play, X, ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
@@ -97,15 +98,7 @@ export function MinutesReportsPage({ onNavigate }: Props) {
         r.published_at ? formatJalaliTimestampDateOnly(r.published_at) : '',
       ]);
     }
-    const esc = (s: string) => {
-      const str = String(s);
-      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-        return '"' + str.replace(/"/g, '""') + '"';
-      }
-      return str;
-    };
-    const lines = [headers, ...csvRows].map(r => r.map(esc).join(','));
-    const csv = BOM + lines.join('\r\n');
+    const csv = BOM + encodeCsvRows([headers, ...csvRows]);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
