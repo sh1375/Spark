@@ -9,13 +9,11 @@ names=("20261225080000_asvs_live_session_guard","20261225080001_asvs_revoke_nati
 parts=[]
 for name in names:
     text=(repo/"supabase"/"migrations"/(name+".sql")).read_text()
-    if name.startswith("202612250800"):
-        assert len(re.findall(r"(?m)^BEGIN;[ \t]*$",text))==1, name
-        assert len(re.findall(r"(?m)^COMMIT;[ \t]*$",text))==1, name
-        text=re.sub(r"(?m)^(BEGIN|COMMIT);[ \t]*$","",text)
-    else:
-        assert not re.search(r"(?mi)^(BEGIN|COMMIT|ROLLBACK);[ \t]*$",text),name
-    parts.append(text)
+    assert not re.search(r"(?mi)^(BEGIN|COMMIT|ROLLBACK);[ \t]*$",text),name
+    version, migration_name=name.split("_",1)
+    # Manager uses this same ledger; record atomically with the tested DDL.
+    assert version.isdigit() and len(version)==14 and re.fullmatch(r"[A-Za-z0-9_]+",migration_name)
+    parts.append(text+"\nINSERT INTO supabase_migrations.schema_migrations(version,name) VALUES ('"+version+"','"+migration_name+"');\n")
 body="SET lock_timeout='3s';\nSET statement_timeout='30s';\nBEGIN;\n"+"\n".join(parts)+"\n"
 for name,last in (("asvs-dryrun.sql","ROLLBACK"),("asvs-apply.sql","COMMIT")):
     with (out/name).open("x") as f:

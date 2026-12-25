@@ -1,6 +1,5 @@
 -- ASVS 7.4.1/7.4.2: extend existing targeted revocation functions to native Auth sessions.
 -- Preserve original guards, audit, signatures, ACL and search_path.
-BEGIN;
 DO $migration$
 DECLARE
  v_oid oid;
@@ -113,4 +112,3 @@ BEGIN
  END LOOP;
 END $migration$;
 NOTIFY pgrst,'reload schema';
-COMMIT;

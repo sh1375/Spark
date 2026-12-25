@@ -1,6 +1,5 @@
 -- ASVS 7.4.2: preserve administrative revoke_all_sessions contract and ACL,
 -- and terminate native GoTrue sessions in the same transaction.
-BEGIN;
 DO $migration$
 DECLARE
  v_oid oid := 'public.revoke_all_sessions(uuid)'::regprocedure;
@@ -68,4 +67,3 @@ BEGIN
  EXECUTE replace(v_definition,v_source,v_replacement);
 END $migration$;
 NOTIFY pgrst,'reload schema';
-COMMIT;

@@ -1,7 +1,6 @@
 -- ASVS 7.4.1/7.4.2: reject already-issued JWTs for terminated native Auth sessions
 -- at REST and Storage/RLS boundaries, independent of JWT expiry.
 -- Apply atomically after validating existing PostgREST configuration.
-BEGIN;
 CREATE OR REPLACE FUNCTION public.spark_session_is_live_v1()
 RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
@@ -94,4 +93,3 @@ END $$;
 
 NOTIFY pgrst,'reload config';
 NOTIFY pgrst,'reload schema';
-COMMIT;

@@ -117,7 +117,7 @@ GRANT EXECUTE ON FUNCTION public.revoke_session_security_state(uuid,uuid,text),p
 SQL
 docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE authenticator PASSWORD '$pw';" >/dev/null
 for m in 20261225080000_asvs_live_session_guard 20261225080001_asvs_revoke_native_sessions 20261225080002_asvs_targeted_native_revoke; do
-  docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <"$root/supabase/migrations/$m.sql" >/dev/null
+  docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$root/supabase/migrations/$m.sql" >/dev/null
 done
 # Native tables and targeted revocation checks with synthetic data, rolled back.
 docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <"$root/tests/database/asvsTargetedNativeRevoke.sql" >/dev/null
