@@ -6,6 +6,7 @@ import { useState, useRef, useEffect } from 'react';
 import { Send, Smile, Paperclip, Mic, AtSign, Code, Loader as Loader2, X, Reply, CircleAlert as AlertCircle, TriangleAlert as AlertTriangle, Lock, MessageCircle, Bold, Italic, Quote, List, Link, Image, Undo, Redo, CircleStop as StopCircle, MicOff, Strikethrough } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { insertNotification } from '../../lib/notifications';
+import { safeMessagePreview } from '../../features/messaging/confidentialPreview';
 import { EmojiPicker } from '../Chat/EmojiPicker';
 import toast from 'react-hot-toast';
 import type { ChannelMessage, ChannelMessageType, ChannelProfile, ChannelType, MessageWithMeta } from './types';
@@ -210,7 +211,7 @@ export function ChannelInputBar({
         });
         if (error) { toast.error('خطا در ارسال'); return; }
         const preview = body.trim().length > 60 ? body.trim().slice(0, 60) + '...' : body.trim();
-        await notifyMembers(preview);
+        await notifyMembers(safeMessagePreview(messageType, preview));
         // Mention notifications for members who were @mentioned
         if (mentionedIds.length > 0) {
           const senderProfile = allProfiles.find(p => p.user_id === currentUserId);
@@ -221,8 +222,8 @@ export function ChannelInputBar({
               category: 'channel',
               eventType: 'mention',
               fallbackTitle: `${senderName} شما را منشن کرد`,
-              fallbackMessage: body.trim().slice(0, 120),
-              placeholders: { sender_name: senderName, channel_name: channelName, channel_type: channelType === 'channel' ? 'کانال' : 'گروه', message_preview: body.trim().slice(0, 80) },
+              fallbackMessage: safeMessagePreview(messageType, body.trim().slice(0, 120)),
+              placeholders: { sender_name: senderName, channel_name: channelName, channel_type: channelType === 'channel' ? 'کانال' : 'گروه', message_preview: safeMessagePreview(messageType, body.trim().slice(0, 80)) },
               senderId: currentUserId,
               senderName,
               senderAvatarUrl: senderProfile?.avatar_url ?? null,
@@ -256,7 +257,7 @@ export function ChannelInputBar({
         read_by: [currentUserId],
       }));
     if (failure) { toast.error(failure); return; }
-    await notifyMembers('🎤 پیام صوتی');
+    await notifyMembers(safeMessagePreview(messageType, '🎤 پیام صوتی'));
     setAudioBlob(null);
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     setAudioUrl(null); setRecordingSeconds(0); setRecordingState('idle');
@@ -392,7 +393,7 @@ export function ChannelInputBar({
         }));
       if (failure) { toast.error(failure); return; }
       const label = file.type.startsWith('image') ? 'تصویر' : file.type.startsWith('video') ? 'ویدیو' : file.type.startsWith('audio') ? 'صدا' : 'فایل';
-      await notifyMembers(`${label}: ${file.name}`);
+      await notifyMembers(safeMessagePreview(messageType, `${label}: ${file.name}`));
       resetText(); onCancelReply(); onSent();
     } catch { toast.error('خطا در ارسال فایل'); }
     finally { toast.dismiss(pending); setSending(false); if (fileInputRef.current) fileInputRef.current.value = ''; }

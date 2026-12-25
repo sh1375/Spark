@@ -6,6 +6,7 @@ import { useState, useRef, useEffect } from 'react';
 import { Send, Smile, Paperclip, Mic, AtSign, Code, Loader as Loader2, X, Reply, CircleAlert as AlertCircle, TriangleAlert as AlertTriangle, Lock, MessageCircle, Bold, Italic, Quote, List, Link, Image, Undo, Redo, CircleStop as StopCircle, MicOff, Strikethrough } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { insertNotification } from '../../lib/notifications';
+import { safeMessagePreview } from '../../features/messaging/confidentialPreview';
 import { EmojiPicker } from './EmojiPicker';
 import type { ChatMessage, ChatMessageType, UserProfile } from './types';
 import toast from 'react-hot-toast';
@@ -253,10 +254,10 @@ export function ChatInputBar({
             category: 'chat',
             eventType: 'message',
             fallbackTitle: currentUserName || 'پیام جدید',
-            fallbackMessage: body.trim().slice(0, 120),
+            fallbackMessage: safeMessagePreview(messageType, body.trim().slice(0, 120)),
             placeholders: {
               sender_name: currentUserName || '',
-              message_preview: body.trim().slice(0, 80),
+              message_preview: safeMessagePreview(messageType, body.trim().slice(0, 80)),
             },
             senderId: currentUserId,
             senderName: currentUserName || null,
@@ -273,10 +274,10 @@ export function ChatInputBar({
               category: 'chat',
               eventType: 'mention',
               fallbackTitle: `${currentUserName || 'کاربر'} شما را منشن کرد`,
-              fallbackMessage: body.trim().slice(0, 120),
+              fallbackMessage: safeMessagePreview(messageType, body.trim().slice(0, 120)),
               placeholders: {
                 sender_name: currentUserName || '',
-                message_preview: body.trim().slice(0, 80),
+                message_preview: safeMessagePreview(messageType, body.trim().slice(0, 80)),
               },
               senderId: currentUserId,
               senderName: currentUserName || null,
@@ -292,10 +293,10 @@ export function ChatInputBar({
             category: 'chat',
             eventType: 'mention',
             fallbackTitle: `${currentUserName || 'کاربر'} شما را منشن کرد`,
-            fallbackMessage: body.trim().slice(0, 120),
+            fallbackMessage: safeMessagePreview(messageType, body.trim().slice(0, 120)),
             placeholders: {
               sender_name: currentUserName || '',
-              message_preview: body.trim().slice(0, 80),
+              message_preview: safeMessagePreview(messageType, body.trim().slice(0, 80)),
             },
             senderId: currentUserId,
             senderName: currentUserName || null,
@@ -338,10 +339,10 @@ export function ChatInputBar({
         category: 'chat',
         eventType: 'message',
         fallbackTitle: currentUserName || 'پیام صوتی',
-        fallbackMessage: '🎤 پیام صوتی',
+        fallbackMessage: safeMessagePreview(messageType, '🎤 پیام صوتی'),
         placeholders: {
           sender_name: currentUserName || '',
-          message_preview: 'پیام صوتی',
+          message_preview: safeMessagePreview(messageType, 'پیام صوتی'),
         },
         senderId: currentUserId,
         senderName: currentUserName || null,
@@ -583,8 +584,8 @@ export function ChatInputBar({
           category: 'chat',
           eventType: 'message',
           fallbackTitle: currentUserName || 'فایل جدید',
-          fallbackMessage: `${fileTypeLabel}: ${file.name}`,
-          placeholders: { sender_name: currentUserName || '', message_preview: `${fileTypeLabel}: ${file.name}` },
+          fallbackMessage: safeMessagePreview(messageType, `${fileTypeLabel}: ${file.name}`),
+          placeholders: { sender_name: currentUserName || '', message_preview: safeMessagePreview(messageType, `${fileTypeLabel}: ${file.name}`) },
           senderId: currentUserId,
           senderName: currentUserName || null,
           senderAvatarUrl: currentUserAvatarUrl || null,

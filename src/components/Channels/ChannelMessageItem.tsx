@@ -10,6 +10,7 @@ import { MessageStatusButton, messageActionClass, messageToolbarClass } from '..
 import { ForwardModal } from '../Chat/ForwardModal';
 import { supabase } from '../../lib/supabase';
 import { insertNotification } from '../../lib/notifications';
+import { safeMessagePreview } from '../../features/messaging/confidentialPreview';
 import toast from 'react-hot-toast';
 import type { MessageWithMeta, ChannelProfile, MemberRole, ChannelMessage } from './types';
 import type { ChatThemeSettings } from '../Chat/chatTheme';
@@ -659,8 +660,8 @@ function ChannelMessageItemInner({
           category: 'channel',
           eventType: 'new_message',
           fallbackTitle: `پیگیری از ${senderName}`,
-          fallbackMessage: `پیگیری: "${(msg.body || '').slice(0, 80)}"`,
-          placeholders: { sender_name: senderName, message_preview: (msg.body || '').slice(0, 80) },
+          fallbackMessage: `پیگیری: "${safeMessagePreview(msg.message_type, (msg.body || '').slice(0, 80))}"`,
+          placeholders: { sender_name: senderName, message_preview: safeMessagePreview(msg.message_type, (msg.body || '').slice(0, 80)) },
           senderId: currentUserId,
           senderName,
           senderAvatarUrl: senderProfile?.avatar_url ?? null,
