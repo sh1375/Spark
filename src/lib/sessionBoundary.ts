@@ -41,7 +41,7 @@ export function navigationScope(): string {
   if (scope) return scope;
   const storage = browserStorage('sessionStorage');
   try { scope = storage?.getItem('spark_navigation_scope') || null; } catch {}
-  scope ||= crypto.randomUUID();
+  scope ||= typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16)).join('-');
   try { storage?.setItem('spark_navigation_scope', scope); } catch {}
   return scope;
 }
