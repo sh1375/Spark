@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Disposable, actual Supabase runtime. No production service/volume/credential reuse.
 set -euo pipefail
-[[ $# == 10 ]] || { echo "Usage: $0 DB_IMAGE AUTH_IMAGE REST_IMAGE STORAGE_IMAGE EDGE_IMAGE PYTHON_IMAGE SCHEMA_DIR FUNCTIONS_DIR DENO_CACHE_DIR SEED_SQL"; exit 64; }
+[[ $# == 10 || $# == 11 ]] || { echo "Usage: $0 DB_IMAGE AUTH_IMAGE REST_IMAGE STORAGE_IMAGE EDGE_IMAGE PYTHON_IMAGE SCHEMA_DIR FUNCTIONS_DIR DENO_CACHE_DIR SEED_SQL [DISPOSABLE_PRE_FIXTURE_SQL]"; exit 64; }
 dbimg="$1"; authimg="$2"; restimg="$3"; storageimg="$4"; edgeimg="$5"; pyimg="$6"
 schema="$(realpath -e "$7")"; source="$(realpath -e "$8")"; cache="$(realpath -e "$9")"; seed="$(realpath -e "${10}")"
+pre_sql=""; if [[ $# == 11 ]]; then pre_sql="$(realpath -e "${11}")"; [[ -f "$pre_sql" ]] || exit 65; fi
 for img in "$dbimg" "$authimg" "$restimg" "$storageimg" "$edgeimg" "$pyimg"; do docker image inspect "$img" >/dev/null; done
 [[ -d "$schema" && -d "$source/main" && -d "$source/minutes-attachment-upload" && -d "$cache" && -f "$seed" && -f "$schema/app-schema.dump" && -f "$schema/native-policies.sql" && -f "$schema/extensions.sql" && "$(stat -c %a "$schema")" == 700 ]] || exit 65
 # No accidental use of production cache/edge writable bind mounts. Copy reviewed source/cache to disposable staging.
@@ -174,16 +175,31 @@ for i in range(60):
  except Exception: time.sleep(2)
 else: raise SystemExit("Native auth/storage not ready")'
 mark restore_extensions
- docker exec -i "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 <"$schema/extensions.sql" >/dev/null
+ # Accept earlier metadata-only exports too: system schema creation is never valid.
+sed -E 's/CREATE SCHEMA IF NOT EXISTS (pg_[A-Za-z0-9_]+|information_schema);[[:space:]]*//g' "$schema/extensions.sql" | docker exec -i "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 >/dev/null
 mark restore_app_schema
 # Enforce schema-only at restore too; skip just the already-created public schema.
 docker cp "$schema/app-schema.dump" "$pg:/tmp/spark-asvs-app-schema.dump"
-docker exec "$pg" pg_restore -l /tmp/spark-asvs-app-schema.dump | sed -E '/ SCHEMA - public /d' >"$work/restore.list"
+docker exec "$pg" pg_restore -l /tmp/spark-asvs-app-schema.dump > "$work/restore.list"
+# Skip schema/extension definitions only if already present, never their app tables/ACLs.
+while IFS= read -r existing; do
+ [[ "$existing" =~ ^[[:alnum:]_]+$ ]] || exit 66
+ sed -i -E "/ SCHEMA - ${existing} /d" "$work/restore.list"
+done < <(docker exec "$pg" psql -U "$db_admin" -d postgres -XAt -c "SELECT nspname FROM pg_namespace WHERE nspname IN ('public','private','extensions')")
+while IFS= read -r existing; do
+ [[ "$existing" =~ ^[[:alnum:]_-]+$ ]] || exit 66
+ sed -i -E "/ EXTENSION - ${existing}([[:space:]]|$)/d" "$work/restore.list"
+done < <(docker exec "$pg" psql -U "$db_admin" -d postgres -XAt -c "SELECT extname FROM pg_extension")
 docker cp "$work/restore.list" "$pg:/tmp/spark-asvs-restore.list"
 docker exec "$pg" pg_restore -U "$db_admin" -d postgres --schema-only --exit-on-error --use-list=/tmp/spark-asvs-restore.list /tmp/spark-asvs-app-schema.dump >/dev/null
 mark restore_native_policies
  docker exec -i "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 <"$schema/native-policies.sql" >/dev/null
 docker exec "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 -c "ALTER ROLE authenticator SET pgrst.db_pre_request='public.spark_assert_live_session_v1'; NOTIFY pgrst,'reload config'; NOTIFY pgrst,'reload schema';" >/dev/null
+if [[ -n "$pre_sql" ]]; then
+ mark pre_fixture_sql
+ docker exec -i "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 <"$pre_sql"
+ echo PRE_FIXTURE_SQL_PASS
+fi
 mark copy_deno_cache
 # Populate fresh disposable DENO cache volume from a reviewed offline source (never attach live volume).
 run --rm --user 0:0 --entrypoint python3 -v "$cache:/seed:ro" -v "$net-deno:/dest" "$pyimg" -B -c 'import shutil;shutil.copytree("/seed","/dest",dirs_exist_ok=True)'

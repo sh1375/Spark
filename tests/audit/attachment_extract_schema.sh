@@ -9,7 +9,15 @@ umask 077
 # Read-only metadata; pg_dump itself starts a read-only transaction. No globals/roles dump, no auth/user/object rows.
 docker exec "$db" pg_dump -U postgres -d "$name" --format=custom --schema-only --schema=public --schema=private --no-comments --no-security-labels >"$out/app-schema.dump"
 # Extension names/schemas only, never extension table contents.
-docker exec "$db" psql -U postgres -d "$name" -XAt -v ON_ERROR_STOP=1 -c "SELECT format('CREATE SCHEMA IF NOT EXISTS %I; CREATE EXTENSION IF NOT EXISTS %I WITH SCHEMA %I;', n.nspname,e.extname,n.nspname) FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname<>'plpgsql' ORDER BY e.extname" >"$out/extensions.sql"
+docker exec -i "$db" psql -U postgres -d "$name" -XAt -v ON_ERROR_STOP=1 >"$out/extensions.sql" <<'SQL'
+SELECT format('DO $ext$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname=%L) THEN %s EXECUTE %L; END IF; END $ext$;',
+ e.extname,
+ CASE WHEN n.nspname='information_schema' OR n.nspname LIKE 'pg_%' THEN ''
+      ELSE format('EXECUTE %L;',format('CREATE SCHEMA IF NOT EXISTS %I',n.nspname)) END,
+ format('CREATE EXTENSION %I WITH SCHEMA %I VERSION %L',e.extname,n.nspname,e.extversion))
+ FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+ WHERE e.extname<>'plpgsql' ORDER BY e.extname;
+SQL
 # Restore app-specific policies and triggers on existing native schemas, never the native migration tables themselves.
 docker exec -i "$db" psql -U postgres -d "$name" -XAt -v ON_ERROR_STOP=1 >"$out/native-policies.sql" <<'SQL'
 BEGIN READ ONLY;
