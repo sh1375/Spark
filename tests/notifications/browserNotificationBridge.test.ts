@@ -14,22 +14,22 @@ before(async () => {
 });
 after(async () => { await server.close(); });
 async function fixture(permission = 'default', ios = false) {
-  const storage = new Map<string,string>(); const workerMessages: any[] = [], rpc: any[] = [], nativeNotifications: any[] = [];
+  const storage = new Map<string,string>(); const workerMessages: any[] = [], sessionMessages: any[] = [], rpc: any[] = [], nativeNotifications: any[] = [];
   let requests = 0, invokes = 0, unsubscribed = 0;
   const subscription = { endpoint: 'https://push.example.test/temporary', options: {}, toJSON: () => ({ keys: { p256dh: 'key', auth: 'auth' } }), unsubscribe: async () => { unsubscribed++; return true; } };
   const serviceWorker = Object.assign(new EventTarget(), { getRegistration: async () => registration, ready: Promise.resolve(undefined), register: async () => registration });
-  const registration = { active: { postMessage: (value: any) => workerMessages.push(value) }, pushManager: { getSubscription: async () => subscription, subscribe: async () => subscription } };
+  const registration = { active: { postMessage: (value: any) => (value.type === 'SPARK_REALTIME_NOTIFICATION' ? workerMessages : sessionMessages).push(value) }, pushManager: { getSubscription: async () => subscription, subscribe: async () => subscription } };
   const window = Object.assign(new EventTarget(), { isSecureContext: true, location: { origin: 'https://spark.test' }, matchMedia: () => ({ matches: false }), atob: globalThis.atob });
   const document = { visibilityState: 'visible' };
-  class Notification { constructor(title: string, options: any) { nativeNotifications.push({ title, ...options }); } static permission = permission; static async requestPermission() { requests++; this.permission = 'granted'; return 'granted'; } }
+  class Notification { constructor(title: string, options: any) { nativeNotifications.push({ title, ...options }); } close() {} static permission = permission; static async requestPermission() { requests++; this.permission = 'granted'; return 'granted'; } }
   Object.defineProperty(globalThis,'window',{value:window,configurable:true});
   Object.defineProperty(globalThis,'document',{value:document,configurable:true});
   Object.defineProperty(globalThis,'Notification',{value:Notification,configurable:true});
   Object.defineProperty(globalThis,'navigator',{value:{serviceWorker,userAgent:ios?'iPhone':'Desktop',platform:'',maxTouchPoints:0},configurable:true});
-  Object.defineProperty(globalThis,'localStorage',{value:{getItem:(key:string)=>storage.get(key)??null,setItem:(key:string,value:string)=>storage.set(key,value)},configurable:true});
+  Object.defineProperty(globalThis,'localStorage',{value:{getItem:(key:string)=>storage.get(key)??null,setItem:(key:string,value:string)=>storage.set(key,value),removeItem:(key:string)=>storage.delete(key)},configurable:true});
   (globalThis as any).__pushClient = { functions: { async invoke() { invokes++; return { data: { publicKey: 'AQID' }, error: null }; } }, async rpc(name: string,args: any) { rpc.push({name,args}); return { data: name === 'get_my_pwa_push_config' ? {publicKey:'AQID'} : null, error: null }; } };
   const bridge = await server.ssrLoadModule(`/src/lib/pwaNotificationBridge.ts?test=${++counter}`);
-  return { bridge, window, Notification, workerMessages, nativeNotifications, rpc, storage, client:(globalThis as any).__pushClient, stats:()=>({requests,invokes,unsubscribed}) };
+  return { bridge, window, Notification, workerMessages, sessionMessages, nativeNotifications, rpc, storage, client:(globalThis as any).__pushClient, stats:()=>({requests,invokes,unsubscribed}) };
 }
 test('desktop web registers without PWA installation; permission is requested only by explicit activation', async () => {
   const h = await fixture(); const stop = h.bridge.startPwaNotificationBridge('owner',true);
@@ -38,7 +38,7 @@ test('desktop web registers without PWA installation; permission is requested on
   assert.equal(h.bridge.getBrowserPushState().status,'ready'); assert.deepEqual(h.rpc.slice(0,2).map((call:any)=>call.name),['get_my_pwa_push_config','upsert_my_pwa_push_subscription']); assert.equal(h.stats().invokes,0);
   await h.bridge.notifyBrowser({id:'one',user_id:'owner'},'owner'); await h.bridge.notifyBrowser({id:'one',user_id:'owner'},'owner');
   await h.bridge.notifyBrowser({id:'read',read:true},'owner'); await h.bridge.notifyBrowser({id:'other',user_id:'other'},'owner');
-  assert.equal(h.workerMessages.length,1); stop(); await tick();
+  assert.equal(h.workerMessages.length,1); assert.ok(h.sessionMessages.some(m => m.type==='SPARK_SESSION_STARTED' && m.userId==='owner')); assert.equal(h.workerMessages[0].payload.userId, 'owner'); stop(); await tick();
 });
 test('denied permission and iPhone browser display actionable status without a registration attempt', async () => {
   const denied = await fixture('denied'); const a=denied.bridge.startPwaNotificationBridge('owner',true);
