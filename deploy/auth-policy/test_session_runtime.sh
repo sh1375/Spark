@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # No production network, volumes, user records or secrets are used.
 set -euo pipefail
-[[ $# == 3 ]] || { echo "Usage: $0 AUTH_IMAGE POSTGRES_IMAGE POSTGREST_IMAGE"; exit 64; }
+[[ $# == 3 || ( $# == 4 && "$4" == --jwt ) ]] || { echo "Usage: $0 AUTH_IMAGE POSTGRES_IMAGE POSTGREST_IMAGE [--jwt]"; exit 64; }
 auth="$1"; db="$2"; restimg="$3"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 docker image inspect "$auth" "$db" "$restimg" spark-scanner-local:v3 >/dev/null
@@ -184,3 +184,9 @@ assert denied(c) and refresh_denied(c) and allowed(other),"reactivation restored
 fresh=login(email1);assert allowed(fresh) and allowed(other)
 print("NATIVE_SESSION_REST_PASS")
 PY
+
+# Optional independent JWT verification using the same proven isolated native services.
+if [[ "${4:-}" == --jwt ]]; then
+  docker run --rm -i --network "$net" --network-alias jwt-key-sink -e "TEST_JWT_SECRET=$jwt" \
+    --entrypoint python3 spark-scanner-local:v3 -B - < "$root/deploy/auth-policy/jwt_native_probe.py"
+fi
