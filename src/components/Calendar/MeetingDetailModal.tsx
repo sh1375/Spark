@@ -1,3 +1,4 @@
+import { safeTelHref } from '../../lib/safeNavigationUrl';
 import type { MeetingSmsReceipt, SmsAttempt } from '../../types/supabaseExtensions';
 import { useHistoryOverlay } from '../../app/navigation/navigationGuards';
 import { dispatchRecurringMeetingDelivery } from '../../features/meetings/services/dispatchRecurringMeetingDelivery';
@@ -515,7 +516,7 @@ const getJalaliDate = (): string => {
                 <p className="text-xs text-gray-400 mb-0.5">نماینده</p>
                 <p className="text-sm font-semibold dark:text-white">{m.representative}</p>
                 {m.phone && (
-                  <a href={`tel:${m.phone}`} className="text-xs text-blue-500 flex items-center gap-1 mt-0.5">
+                  <a href={safeTelHref(m.phone) ?? undefined} className="text-xs text-blue-500 flex items-center gap-1 mt-0.5">
                     <Phone className="w-3 h-3" />{m.phone}
                   </a>
                 )}

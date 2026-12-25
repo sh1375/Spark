@@ -159,7 +159,7 @@ export function PendingMeetingsModal({ onClose, onUpdate }: PendingMeetingsModal
           status_type: 'approved',
           user_id: user.id
         }])
-        .select()
+        .select('id')
         .single();
       
       if (error) throw error;

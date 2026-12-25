@@ -20,7 +20,7 @@ export async function createPrimaryMeeting(
   const { data, error } = await supabase
     .from('meetings')
     .insert([record])
-    .select()
+    .select('id')
     .single();
   if (error) throw error;
 

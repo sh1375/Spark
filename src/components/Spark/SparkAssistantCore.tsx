@@ -114,7 +114,7 @@ export function SparkAssistant({
         command_type: type,
         status: 'pending',
         payload,
-      }).select().maybeSingle();
+      }).select('id').maybeSingle();
       return data?.id || null;
     } catch {
       return null;
@@ -127,7 +127,7 @@ export function SparkAssistant({
       status,
       result_summary: summary,
       error_message: errorMessage || null,
-    }).eq('id', id).select().maybeSingle();
+    }).eq('id', id).select('id,command_text,command_type,status,result_summary,payload,error_message,created_at').maybeSingle();
     if (data && onNewLogEntry) onNewLogEntry(data as SparkLog);
   };
 

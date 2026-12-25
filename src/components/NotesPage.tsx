@@ -357,7 +357,7 @@ export function NotesPage({ currentUserId: propUserId }: { currentUserId?: strin
           user_id: userId,
           status: 'active'
         }])
-        .select()
+        .select('id,creator_id,creator_name,reminder_creator_id,reminder_creator_name,sms_include_content,title,content,drawing_data,note_type,created_at,remind_at,reminder_user_ids,reminder_sent_at,user_id,status,file_url,file_type,file_name,file_size')
         .single();
 
       if (error) throw error;
@@ -393,7 +393,7 @@ export function NotesPage({ currentUserId: propUserId }: { currentUserId?: strin
           user_id: userId,
           status: 'active'
         }])
-        .select()
+        .select('id,creator_id,creator_name,reminder_creator_id,reminder_creator_name,sms_include_content,title,content,drawing_data,note_type,created_at,remind_at,reminder_user_ids,reminder_sent_at,user_id,status,file_url,file_type,file_name,file_size')
         .single();
 
       if (error) throw error;

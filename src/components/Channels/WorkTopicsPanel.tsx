@@ -257,7 +257,7 @@ function CreateTaskForm({ channelId, currentUserId, members, onCreated, onCancel
         created_by: currentUserId,
         status: 'open',
         due_date: dueDate || null,
-      }).select().maybeSingle();
+      }).select('id').maybeSingle();
       if (error || !task) { toast.error('خطا: ' + error?.message); return; }
 
       for (const uid of selectedIds) {

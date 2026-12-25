@@ -36,3 +36,36 @@ export function safeMessengerConnectUrl(input: unknown, messenger: 'telegram' | 
       [...url.searchParams.keys()].some(key => key !== 'start')) return null;
   return url.href;
 }
+
+// Notification destinations must be ordinary same-origin web documents, not
+// Blob URLs that happen to carry the same origin or untrusted protocol URLs.
+export function safeSameOriginNavigationUrl(input: unknown, base: string): string | null {
+  if (typeof input !== 'string' || !input || unsafeCharacters.test(input) || input.startsWith('//')) return null;
+  try {
+    const origin = new URL(base);
+    if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password) return null;
+    const url = new URL(input, origin);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.origin !== origin.origin) return null;
+    return url.href;
+  } catch { return null; }
+}
+
+// Construct one recipient only; never let a stored address create mailto
+// query fields (bcc, subject, body) or additional recipients.
+export function safeMailtoHref(input: unknown): string | null {
+  if (typeof input !== 'string' || input.length > 254 || !/^[^@\s\u0000-\u0020\u007f<>()[\]\\,;:"?&#%]+@[^@\s\u0000-\u0020\u007f<>()[\]\\,;:"?&#%/]+$/.test(input)) return null;
+  const [local, domain] = input.split('@');
+  try {
+    const host = new URL('https://' + domain);
+    if (host.username || host.password || host.port || host.pathname !== '/' || host.search || host.hash) return null;
+    return 'mailto:' + encodeURIComponent(local) + '@' + host.hostname;
+  } catch { return null; }
+}
+
+// Accept a single dialable number with familiar visual separators only.
+export function safeTelHref(input: unknown): string | null {
+  if (typeof input !== 'string' || input.length > 64 || /[\u0000-\u001f\u007f]/.test(input)) return null;
+  const digits = input.replace(/[۰-۹]/g, c => String(c.charCodeAt(0)-0x06f0))
+    .replace(/[٠-٩]/g, c => String(c.charCodeAt(0)-0x0660)).replace(/[ ()-]/g, '');
+  return /^\+?[0-9]{3,32}$/.test(digits) ? 'tel:' + digits : null;
+}

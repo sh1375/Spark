@@ -1,3 +1,14 @@
+// Mirror the app's same-origin navigation policy in this standalone worker.
+function safeSparkActionUrl(input, base) {
+  if (typeof input !== 'string' || !input || /[\u0000-\u0020\u007f\\]/.test(input) || input.startsWith('//')) return null;
+  try {
+    const origin = new URL(base);
+    if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password) return null;
+    const url = new URL(input, origin);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.origin !== origin.origin) return null;
+    return url.href;
+  } catch { return null; }
+}
 // Both Web Push and Realtime enter the same serialized, persistent deduplication
 // path. A push arriving after an open-page notification must not alert twice.
 let notificationQueue = Promise.resolve();
@@ -29,11 +40,7 @@ async function showSparkNotification(payload) {
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   const visible = windows.filter(client => client.visibilityState === 'visible');
   const target = visible.find(client => client.focused) || visible[0];
-  let actionUrl = '/';
-  try {
-    const parsed = new URL(payload.actionUrl || '/', self.location.origin);
-    if (parsed.origin === self.location.origin) actionUrl = parsed.href;
-  } catch { /* Keep a same-origin default. */ }
+  const actionUrl = safeSparkActionUrl(payload.actionUrl || '/', self.location.origin) || '/';
   if (generation!==sessionGeneration || !await activeAccount(payload.userId)) return;
   await self.registration.showNotification(payload.title || 'اسپارک', {
     body: payload.body || 'یک اعلان جدید در اسپارک دارید.',
@@ -90,11 +97,7 @@ self.addEventListener('message', event => {
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  let targetUrl = new URL('/', self.location.origin).href;
-  try {
-    const parsed = new URL(event.notification?.data?.actionUrl || '/', self.location.origin);
-    if (parsed.origin === self.location.origin) targetUrl = parsed.href;
-  } catch { /* Keep a same-origin default. */ }
+  const targetUrl = safeSparkActionUrl(event.notification?.data?.actionUrl || '/', self.location.origin) || new URL('/', self.location.origin).href;
   event.waitUntil((async () => {
     if (!await activeAccount(event.notification?.data?.userId)) return;
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

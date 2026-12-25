@@ -361,7 +361,7 @@ function BroadcastTab({ currentUserId, isAdmin }: { currentUserId: string | null
       sender_id: currentUserId,
       scope: form.scope,
       target_group_ids: form.scope === 'group' ? form.target_group_ids : [],
-    }).select().maybeSingle();
+    }).select('id').maybeSingle();
 
     if (error || !msg) { toast.error('خطا در ارسال پیام'); setSending(false); return; }
 

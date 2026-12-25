@@ -255,7 +255,7 @@ export function TagModal({ messageId, currentTags, currentUserId, onClose, onCha
     if (!name || busy || loadingTags) return;
     setBusy(true);
     setErrorMessage('');
-    const { data, error } = await supabase.from('chat_tags').insert({ user_id: currentUserId, name, color: newTagColor }).select().maybeSingle();
+    const { data, error } = await supabase.from('chat_tags').insert({ user_id: currentUserId, name, color: newTagColor }).select('id,name,color,user_id').maybeSingle();
     setBusy(false);
     if (error) {
       setErrorMessage('افزودن تگ انجام نشد.');

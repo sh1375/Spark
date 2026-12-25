@@ -1,3 +1,4 @@
+import { safeMailtoHref } from '../lib/safeNavigationUrl';
 import { useLiveData, LIVE_DATA } from '../shared/realtime/useLiveData';
 import { formatJalaliTimestampDateOnly } from '../lib/minutesDate';
 import React, { useState, useEffect } from 'react';
@@ -215,7 +216,7 @@ export function ContactsEmailPage({ currentUserId: propUserId }: { currentUserId
                       </div>
                       <div className="min-w-0">
                         <h3 className="truncate text-sm font-bold text-slate-800 dark:text-white">{contact.name}</h3>
-                        <a href={`mailto:${contact.email}`} className="mt-0.5 block truncate text-[11px] text-cyan-600 hover:text-cyan-700 dark:text-cyan-300">{contact.email}</a>
+                        <a href={safeMailtoHref(contact.email) ?? undefined} className="mt-0.5 block truncate text-[11px] text-cyan-600 hover:text-cyan-700 dark:text-cyan-300">{contact.email}</a>
                       </div>
                     </div>
                     <div className="flex flex-shrink-0 items-center gap-1">

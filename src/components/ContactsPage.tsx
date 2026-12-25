@@ -1,3 +1,4 @@
+import { safeTelHref } from '../lib/safeNavigationUrl';
 import { useLiveData, LIVE_DATA } from '../shared/realtime/useLiveData';
 import { formatJalaliTimestampDateOnly } from '../lib/minutesDate';
 import React, { useEffect, useRef, useState } from 'react';
@@ -651,7 +652,7 @@ export function ContactsPage({ currentUserId: propUserId }: { currentUserId?: st
                         )}
                         {contact.phone ? (
                           <a
-                            href={`tel:${contact.phone}`}
+                            href={safeTelHref(contact.phone) ?? undefined}
                             className="flex min-w-0 items-center gap-1.5 text-xs font-bold text-slate-700 transition hover:text-cyan-600 dark:text-slate-300 dark:hover:text-cyan-300"
                           >
                             <Phone className="h-3.5 w-3.5 flex-shrink-0 text-cyan-500" />

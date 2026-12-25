@@ -33,6 +33,11 @@ Deno.serve(withCors(async (req: Request) => {
     return json({ error: 'VAPID_CONFIG_READ_FAILED', code: configError?.code || 'CONFIG_EMPTY' }, 503);
   }
 
+  // GET may read an existing public key, but it must never initialize or write one.
+  if (req.method !== "POST") return Response.json({ error: "PWA_PUSH_INITIALIZATION_REQUIRES_POST" }, {
+    status: 405, headers: { ...corsHeaders, "Allow": "POST, OPTIONS", "Cache-Control": "no-store" },
+  });
+
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   const service = createClient(supabaseUrl, serviceRoleKey, {

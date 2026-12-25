@@ -8,7 +8,7 @@ import {
 } from "../_shared/requireFullAuthAccess.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
 
@@ -222,6 +222,9 @@ async function authorize(req: Request): Promise<"service" | "admin" | null> {
 
 export async function handleRahyab(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
+  if (req.method !== "POST") return Response.json({ ok: false, error: "METHOD_NOT_ALLOWED" }, {
+    status: 405, headers: { ...corsHeaders, "Allow": "POST, OPTIONS", "Cache-Control": "no-store" },
+  });
 
   try {
     // ── Authentication & authorisation ──────────────────────────────────────
@@ -434,7 +437,7 @@ export async function handleRahyab(req: Request): Promise<Response> {
         await supabase.from("rahyab_inbox").upsert(
           { row_id: parseInt(m.rowId, 10), sender: m.sender, receiver: m.receiver, message: m.message, received_at },
           { onConflict: "row_id" }
-        ).select();
+        );
       }
 
       const maxRowId = messages.reduce((max, m) => Math.max(max, parseInt(m.rowId || "0", 10)), lastRowId);

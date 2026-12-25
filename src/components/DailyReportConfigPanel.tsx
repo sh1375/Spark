@@ -184,7 +184,7 @@ export function DailyReportConfigPanel() {
     if (config.id) {
       ({ error } = await supabase.from('daily_report_config').update(payload).eq('id', config.id));
     } else {
-      const { data, error: e } = await supabase.from('daily_report_config').insert(payload).select().maybeSingle();
+      const { data, error: e } = await supabase.from('daily_report_config').insert(payload).select('id').maybeSingle();
       error = e;
       if (data) setConfig(c => { const next = { ...c, id: data.id }; loadedSnapshot.current = JSON.stringify(next); return next; });
     }
@@ -216,7 +216,7 @@ export function DailyReportConfigPanel() {
       const { error } = await supabase.from('daily_report_config').update(payload).eq('id', config.id);
       saveOk = !error;
     } else {
-      const { data, error } = await supabase.from('daily_report_config').insert(payload).select().maybeSingle();
+      const { data, error } = await supabase.from('daily_report_config').insert(payload).select('id').maybeSingle();
       saveOk = !error;
       if (data) setConfig(c => { const next = { ...c, id: data.id }; loadedSnapshot.current = JSON.stringify(next); return next; });
     }

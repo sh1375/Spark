@@ -627,7 +627,7 @@ export function CalendarMeetingForm({ onSuccess, onCancel, prefillData, calendar
           linked, pattern);
         toast.success(`${ids.length} نوبت ثبت شد؛ اطلاع‌رسانی سری طبق تنظیمات در صف قرار گرفت`);
       } else {
-        const { data: meeting, error: meetingError } = await supabase.from('meetings').insert([record]).select().single();
+        const { data: meeting, error: meetingError } = await supabase.from('meetings').insert([record]).select('id').single();
         if (meetingError) throw meetingError;
         if (!meeting) throw new Error('جلسه ثبت نشد؛ لطفاً دوباره تلاش کنید');
         await saveNewMeetingDetails({
@@ -850,7 +850,7 @@ export function CalendarMeetingForm({ onSuccess, onCancel, prefillData, calendar
         company: newExternalCompany.trim() || null,
         position: newExternalPosition.trim() || null,
         user_id: userId,
-      }]).select().single();
+      }]).select('id,name,email,phone,company,position,user_id,created_at').single();
       if (error) throw error;
       if (data) {
         setContacts(previous => [...previous, data]);

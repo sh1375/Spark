@@ -1,3 +1,4 @@
+import { safeTelHref } from '../../lib/safeNavigationUrl';
 import React from 'react';
 import { Clock, MapPin, ChevronRight, Calendar, Users } from 'lucide-react';
 import { JALAALI_MONTHS, JALAALI_WEEKDAYS, jalaaliToDate, jsDayToWeekday } from './utils';
@@ -74,7 +75,7 @@ export function ListView(p: CalendarViewProps) {
                             <div>
                               <p className="mb-0.5 text-[10px] text-slate-400">نماینده</p>
                               <p className="text-xs font-bold text-slate-700 dark:text-white">{m.representative}</p>
-                              {m.phone && <a href={`tel:${m.phone}`} className="mt-0.5 block text-[10px] text-cyan-600 dark:text-cyan-300">{m.phone}</a>}
+                              {m.phone && <a href={safeTelHref(m.phone) ?? undefined} className="mt-0.5 block text-[10px] text-cyan-600 dark:text-cyan-300">{m.phone}</a>}
                             </div>
                           </div>
                         )}

@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { safeSameOriginNavigationUrl } from './safeNavigationUrl';
 import { playNotificationSound, unlockNotificationSound } from './notificationSound';
 import { DEVICE_PUSH_OPT_OUT } from './sessionBoundary';
 
@@ -220,7 +221,7 @@ export async function notifyBrowser(row: NotificationRow, userId: string): Promi
       const notification = new Notification('اسپارک', { body: subject, tag: row.id, icon: '/icons/icon-192x192.png', silent: document.visibilityState === 'visible' });
       desktopNotifications.add(notification);
       notification.onclose = () => { desktopNotifications.delete(notification); };
-      notification.onclick = () => { window.focus(); notification.close(); const url = new URL(row.action_url || '/', window.location.origin); if (url.origin === window.location.origin) window.location.assign(url.href); };
+      notification.onclick = () => { window.focus(); notification.close(); const url = safeSameOriginNavigationUrl(row.action_url || '/', window.location.origin); if (url) window.location.assign(url); };
       if (document.visibilityState === 'visible') playNotificationSound();
       if (row.id) delivered.add(row.id);
     } catch { /* In-app notification remains available. */ }

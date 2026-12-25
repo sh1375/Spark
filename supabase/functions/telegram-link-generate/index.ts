@@ -83,6 +83,6 @@ Deno.serve(withCors(async (req: Request) => {
     if (insertErr) return json({ ok: false, error: "خطا در تولید توکن: " + insertErr.message }, 500);
   }
 
-  const url = `https://t.me/${botUsername}?start=${token}`;
+  const url = `https://t.me/${botUsername}?start=${encodeURIComponent(token)}`;
   return json({ ok: true, url, token, expires_at: expiresAt });
 }));

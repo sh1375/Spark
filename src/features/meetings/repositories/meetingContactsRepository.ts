@@ -40,7 +40,7 @@ export async function createExternalMeetingContact(
       position: input.position ?? null,
       user_id: input.userId,
     }])
-    .select()
+    .select('id,name,email,phone,company,position,user_id,created_at')
     .single();
   if (error) throw error;
   return data;

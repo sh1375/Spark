@@ -147,7 +147,7 @@ export function TasksPage({ prefillDescription, prefillSourceMessageId, onPrefil
     const request = ++taskRequestRef.current;
     setRefreshing(true);
     try {
-      const nextTasks = await loadAllTaskPages((from, to) => supabase.from('tasks').select('*', { count: from === 0 ? 'exact' : undefined })
+      const nextTasks = await loadAllTaskPages((from, to) => supabase.from('tasks').select('id,title,description,status,priority,due_date,assignee,archived,created_at,user_id,source_message_id,current_assignee_id,created_by_id,start_date,personal_project_id,project_id,progress_percent,estimated_minutes,tags,actual_minutes,parent_task_id,reminder_at', { count: from === 0 ? 'exact' : undefined })
         .order('created_at', { ascending: false }).order('id').range(from, to));
       if (request !== taskRequestRef.current) return;
       setTasks(nextTasks);
@@ -289,7 +289,7 @@ export function TasksPage({ prefillDescription, prefillSourceMessageId, onPrefil
           source_message_id: createSourceMessageId,
           source_message_body: createInitialDescription || null,
         })
-        .select()
+        .select('id')
         .single();
 
       if (error || !inserted) throw error || new Error('task-insert-failed');

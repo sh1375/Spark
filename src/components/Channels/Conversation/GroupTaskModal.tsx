@@ -31,7 +31,7 @@ export function GroupTaskModal({ msg, mentionedUsers, channelId, currentUserId, 
         created_by: currentUserId,
         status: 'open',
         due_date: groupDueDate.toISOString(),
-      }).select().maybeSingle();
+      }).select('id').maybeSingle();
       if (error || !task) { toast.error('خطا در ایجاد اقدام: ' + error?.message); return; }
 
       for (const u of mentionedUsers) {

@@ -9,7 +9,7 @@ import { handleDispatchMode, handleExternalMode } from "./requestModes.ts";
 import { evaluateSmsDeliveryPolicy, loadSmsDeliveryPolicy, queueDeferredSms } from "../_shared/smsDeliveryPolicy.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey, X-Meeting-Worker-Token",
 };
 
@@ -59,6 +59,9 @@ export async function handleSendSms(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
   }
+  if (req.method !== "POST") return Response.json({ ok: false, error: "METHOD_NOT_ALLOWED" }, {
+    status: 405, headers: { ...corsHeaders, "Allow": "POST, OPTIONS", "Cache-Control": "no-store" },
+  });
 
   const json = (data: unknown, status = 200) =>
     new Response(JSON.stringify(data), {

@@ -245,7 +245,7 @@ export function ChatInputBar({
           message_type: messageType,
           reply_to_id: replyingTo?.id || null,
           mentioned_user_ids: mentionedIds.length > 0 ? mentionedIds : null,
-        }).select().single();
+        }).select('id').single();
         if (error) { toast.error('خطا در ارسال پیام'); return; }
         // Notify recipient (direct message)
         if (otherUserId) {
