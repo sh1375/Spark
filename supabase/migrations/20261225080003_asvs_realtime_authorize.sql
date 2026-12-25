@@ -1,5 +1,4 @@
 -- A single trusted narrow RPC for the Realtime transport guard.
-BEGIN;
 CREATE OR REPLACE FUNCTION public.spark_realtime_authorize_v1()
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=''
 AS $$
@@ -20,4 +19,3 @@ $$;
 REVOKE ALL ON FUNCTION public.spark_realtime_authorize_v1() FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.spark_realtime_authorize_v1() TO authenticated;
 NOTIFY pgrst,'reload schema';
-COMMIT;

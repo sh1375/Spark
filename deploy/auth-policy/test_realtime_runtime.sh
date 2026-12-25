@@ -341,7 +341,7 @@ if [[ -n "$denoimg" ]]; then
  REVOKE ALL ON FUNCTION public.get_my_auth_access_state_v3() FROM PUBLIC;
  GRANT EXECUTE ON FUNCTION public.get_my_auth_access_state_v3() TO authenticated;
 SQL
- docker exec -i "$pg" psql -U "$db_admin" -v ON_ERROR_STOP=1 -f - <"$root/supabase/migrations/20261225080003_asvs_realtime_authorize.sql"
+ docker exec -i "$pg" psql -U "$db_admin" --single-transaction -v ON_ERROR_STOP=1 -f - <"$root/supabase/migrations/20261225080003_asvs_realtime_authorize.sql"
  echo FIXTURE_GUARD_TYPECHECK
  docker run --rm --network "$net" -v "$root/deploy/realtime-guard:/guard:ro" --entrypoint deno "$denoimg" check --no-remote /guard/server.ts /guard/gate_test.ts
  echo FIXTURE_GUARD_UNIT_TESTS
