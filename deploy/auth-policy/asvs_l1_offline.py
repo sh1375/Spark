@@ -202,7 +202,7 @@ def create_synthetic_nss(directory):
         # Fixed, non-secret identities only; readable by an isolated worker.
         path.chmod(0o644)
 
-def isolated_prefix(work, nss):
+def isolated_prefix(work, nss, unprivileged=False):
     # No host root bind, home, Docker socket, database sockets, /etc/spark,
     # credentials or host network. A dedicated network namespace may have
     # loopback for local synthetic fixtures only. No fallback to host execution.
@@ -211,9 +211,21 @@ def isolated_prefix(work, nss):
           "--tmpfs","/tmp","--dir","/home","--dir","/home/synthetic",
           "--dir","/etc","--bind",str(work),"/work",
           "--chdir","/work"]
+    if unprivileged:
+        # Keep network/filesystem isolation; run synthetic nginx as a mapped
+        # non-root uid so it need not chown to an unmapped worker identity.
+        args[2:2]=["--uid","65534","--gid","65534"]
     for path in ("/bin","/sbin","/lib","/lib64","/etc/ld.so.cache"):
         if Path(path).exists():
             args.extend(["--ro-bind",path,path])
+    # Debian/Ubuntu awk points through /etc/alternatives. Link only to the
+    # trusted resolved system executable, not the host alternatives directory.
+    awk=shutil.which("awk",path=OFFLINE_PATH)
+    if awk and Path(awk).is_symlink() and os.readlink(awk)=="/etc/alternatives/awk":
+        resolved=Path(awk).resolve(strict=True)
+        if not str(resolved).startswith("/usr/") or not resolved.is_file():
+            raise RuntimeError("unexpected awk system executable")
+        args.extend(["--dir","/etc/alternatives","--symlink",str(resolved),"/etc/alternatives/awk"])
     # Synthetic local identity lookups for nginx, never host account records.
     for name in SYNTHETIC_NSS:
         args.extend(["--ro-bind",str(nss/name),"/etc/"+name])
@@ -276,7 +288,8 @@ def main():
             commands.extend([("build-typescript",["node","node_modules/typescript/bin/tsc"]),
                              ("build-vite",["node","node_modules/vite/bin/vite.js","build"])])
             for name,cmd in commands:
-                steps.append(execute_step(name,prefix+cmd,ROOT,env,out))
+                case_prefix=isolated_prefix(work,nss,unprivileged=True) if name in ("studio-basic-cookie","browser-cors") else prefix
+                steps.append(execute_step(name,case_prefix+cmd,ROOT,env,out))
     except (OSError,ValueError,RuntimeError,subprocess.CalledProcessError) as exc:
         blocker = str(exc) if isinstance(exc,RuntimeError) else type(exc).__name__
         steps.append({"name":"runner-readiness","status":"BLOCKED","exit_code":None,"error":blocker})

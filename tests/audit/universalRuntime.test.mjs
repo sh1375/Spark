@@ -6,18 +6,20 @@ import vm from 'node:vm';
 import {transform} from 'esbuild';
 import {withCors} from '../../supabase/functions/_shared/cors.ts';
 import {dispatchLocalSms} from '../../supabase/functions/_shared/localSms.ts';
+import {dashboardSummary,dashboardDecisions} from '../../supabase/functions/management-dashboard/response.ts';
 
 const origins='https://shahrmeeting.ir,https://org.invalid:8443,http://192.0.2.1';
 const read=k=>({SPARK_ALLOWED_ORIGINS:origins,PHONE_LOGIN_ALLOWED_ORIGINS:'same-origin'})[k];
-async function load(name, authorized=false) {
+async function load(name, authorized=false, accessCalls=[]) {
   const codeFor=async path=>(await transform(readFileSync('supabase/functions/'+path+'.ts','utf8')
     .replace(/^import\s+(?:(?!;)[\s\S])*?;\s*/gm,'').replace(/^export /gm,''),{loader:'ts'})).code;
   let handler;
   const context={Request,Response,URL,console,TextEncoder,
     withCors:fn=>withCors(fn,read),Deno:{serve:fn=>handler=fn,env:{get:read}},
-    requireFullAuthAccess:async()=>({ok:authorized,userId:'fixture',userClient:{rpc:async()=>({data:authorized})}}),
+    requireFullAuthAccess:async()=>({ok:name==='management-dashboard'||authorized,userId:'fixture',userClient:{rpc:async(rpcName)=>{accessCalls.push(rpcName);return {data:authorized};}}}),
     deniedResponse:()=>new Response(null,{status:403}),
-    createClient:()=>({rpc:async()=>({data:{synthetic:true}})})};
+    dashboardSummary,dashboardDecisions,
+    createClient:()=>({rpc:async()=>({data:{stats:{total_tasks:7,internal_only:'synthetic'},internal_only:'synthetic'}})})};
   if(name==='send-sms') vm.runInNewContext(await codeFor(name+'/handler'),context);
   vm.runInNewContext(await codeFor(name+'/index'),context);
   return handler;
@@ -42,9 +44,19 @@ for(const name of ['management-dashboard','session-management','admin-users','cu
 }
 test('Dashboard POST still evaluates its access RPC with and without Origin',async()=>{
   for(const allowed of [true,false]){
-    const handler=await load('management-dashboard',allowed);
-    for(const origin of [undefined,origins.split(',')[0]])
-      assert.equal((await handler(request(origin,'POST'))).status,allowed?200:403);
+    const calls=[];
+    const handler=await load('management-dashboard',allowed,calls);
+    for(const origin of [undefined,origins.split(',')[0]]) {
+      const response=await handler(request(origin,'POST'));
+      assert.equal(response.status,allowed?200:403);
+      if(allowed) {
+        const {data}=await response.json();
+        assert.equal(data.stats.total_tasks,7);
+        assert.equal(Object.hasOwn(data,'internal_only'),false);
+        assert.equal(Object.hasOwn(data.stats,'internal_only'),false);
+      }
+    }
+    assert.deepEqual(calls,['has_management_dashboard_access_v2','has_management_dashboard_access_v2']);
   }
 });
 test('Universal install and upgrade stage only validated operator origins',()=>{
