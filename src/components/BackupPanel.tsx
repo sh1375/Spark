@@ -1,4 +1,5 @@
 import { checkInputFile, MAX_WORKBOOK_BYTES, MAX_BACKUP_JSON_BYTES } from "../lib/fileResourceLimits";
+import { decryptBackup, encryptBackup, MAX_ENCRYPTED_BACKUP_BYTES, validBackupPassword } from '../lib/backupEncryption';
 import React, { useRef, useState } from 'react';
 import { Download, Upload, Database, Loader as Loader2, TriangleAlert as AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Info } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -39,6 +40,8 @@ function RestorePanel() {
   const [meta, setMeta] = useState<BackupMeta | null>(null);
   const [name, setName] = useState('');
   const [errorText, setErrorText] = useState('');
+  const [restorePassword, setRestorePassword] = useState('');
+  const [reading, setReading] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const strategy = 'upsert' as const;
   const [running, setRunning] = useState(false);
@@ -48,13 +51,29 @@ function RestorePanel() {
 
   const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    setName(file.name); setErrorText(''); setData(null); setMeta(null); setReport(null);
+    if (!file || reading || running) return;
+    setReading(true); setName(file.name); setErrorText(''); setData(null); setMeta(null); setReport(null);
+    setSelected(new Set());
+    let payload: ArrayBuffer | undefined;
     try {
-      checkInputFile(file,file.name.toLowerCase().endsWith('.json')?MAX_BACKUP_JSON_BYTES:MAX_WORKBOOK_BYTES);
+      const encrypted = file.name.toLowerCase().endsWith('.sparkbackup');
+      let format: 'json' | 'xlsx';
+      if (encrypted) {
+        checkInputFile(file, MAX_ENCRYPTED_BACKUP_BYTES);
+        if (!restorePassword) throw new Error('ابتدا رمز پشتیبان را وارد کنید و سپس فایل را انتخاب کنید.');
+        const decoded = await decryptBackup(await file.arrayBuffer(), restorePassword);
+        format = decoded.format;
+        payload = decoded.data;
+      } else if (file.name.toLowerCase().endsWith('.json')) {
+        checkInputFile(file, MAX_BACKUP_JSON_BYTES);
+        format = 'json'; payload = await file.arrayBuffer();
+      } else if (/\.xlsx?$/i.test(file.name)) {
+        checkInputFile(file, MAX_WORKBOOK_BYTES);
+        format = 'xlsx'; payload = await file.arrayBuffer();
+      } else throw new Error('فقط فایل پشتیبان رمزگذاری‌شده، JSON و XLSX پشتیبانی می‌شوند');
       const parsed: DataMap = {};
-      if (file.name.toLowerCase().endsWith('.json')) {
-        const obj: unknown = JSON.parse(await file.text());
+      if (format === 'json') {
+        const obj: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload));
         if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('فرمت JSON نامعتبر است');
         const record = obj as Record<string, unknown>;
         if (isBackupRow(record._meta)) {
@@ -66,8 +85,8 @@ function RestorePanel() {
           if (!Array.isArray(value) || !value.every(isBackupRow)) throw new Error(`داده جدول ${key} معتبر نیست`);
           parsed[key] = value;
         }
-      } else if (/\.xlsx?$/i.test(file.name)) {
-        const wb = await XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      } else {
+        const wb = await XLSX.read(payload, { type: 'array' });
         const labelToKey = Object.fromEntries(TABLES.map(t => [t.label.slice(0, 31), t.key]));
         for (const sheet of wb.SheetNames) {
           const key = labelToKey[sheet] ?? sheet;
@@ -77,7 +96,7 @@ function RestorePanel() {
             parsed[key] = rows;
           }
         }
-      } else throw new Error('فقط JSON و XLSX پشتیبانی می‌شوند');
+      }
       const rowCounts=Object.values(parsed).map(rows=>rows.length);
       if(rowCounts.some(n=>n>20_000)||rowCounts.reduce((a,b)=>a+b,0)>50_000)throw new Error('تعداد رکوردهای بازیابی بیش از سقف مجاز است.');
       if (!Object.keys(parsed).length) throw new Error('هیچ جدول قابل بازیابی پیدا نشد');
@@ -85,6 +104,9 @@ function RestorePanel() {
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : 'خطا در خواندن فایل');
     } finally {
+      if (payload) new Uint8Array(payload).fill(0);
+      setRestorePassword('');
+      setReading(false);
       if (fileRef.current) fileRef.current.value = '';
     }
   };
@@ -125,10 +147,13 @@ function RestorePanel() {
   const toggle = (key: string) => setSelected(prev => { const next = new Set(prev); next.has(key) ? next.delete(key) : next.add(key); return next; });
 
   return <div className="space-y-4 min-w-0">
-    <button type="button" onClick={() => fileRef.current?.click()} className="w-full p-5 border-2 border-dashed border-gray-200 dark:border-gray-600 rounded-2xl flex flex-col items-center gap-2 hover:border-emerald-400">
-      <Upload className="w-7 h-7 text-emerald-600" /><span className="text-sm break-all">{name || 'فایل پشتیبان را انتخاب کنید'}</span><span className="text-xs text-gray-400">JSON یا XLSX{meta?.version ? ` — نسخه ${meta.version}` : ''}</span>
+    <label className="block text-xs text-gray-600 dark:text-gray-300">رمز فایل پشتیبان رمزگذاری‌شده (برای فایل‌های قدیمی اختیاری)
+      <input type="password" autoComplete="off" maxLength={1024} value={restorePassword} onChange={e => setRestorePassword(e.target.value)} disabled={reading || running} className="mt-1 w-full border rounded-xl px-3 py-2 bg-transparent" />
+    </label>
+    <button type="button" disabled={reading || running} onClick={() => fileRef.current?.click()} className="w-full p-5 border-2 border-dashed border-gray-200 dark:border-gray-600 rounded-2xl flex flex-col items-center gap-2 hover:border-emerald-400">
+      <Upload className="w-7 h-7 text-emerald-600" /><span className="text-sm break-all">{name || 'فایل پشتیبان را انتخاب کنید'}</span><span className="text-xs text-gray-400">SPARKBACKUP، JSON یا XLSX{meta?.version ? ` — نسخه ${meta.version}` : ''}</span>
     </button>
-    <input ref={fileRef} type="file" accept=".json,.xlsx,.xls" className="hidden" onChange={onFile} />
+    <input ref={fileRef} type="file" accept=".sparkbackup,.json,.xlsx,.xls" className="hidden" onChange={onFile} />
     {errorText && <div className="p-3 rounded-xl bg-red-50 text-red-700 text-xs flex gap-2"><AlertTriangle className="w-4 h-4 flex-shrink-0" />{errorText}</div>}
     {data && <>
       <div className="p-3 rounded-xl border text-right">
@@ -148,6 +173,8 @@ function RestorePanel() {
 export function BackupPanel() {
   const [selected, setSelected] = useState<Set<string>>(new Set(TABLES.map(t => t.key)));
   const [format, setFormat] = useState<'json' | 'xlsx'>('json');
+  const [ backupPassword, setBackupPassword ] = useState('');
+  const [ backupPasswordConfirm, setBackupPasswordConfirm ] = useState('');
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState<Record<string, Status>>({});
   const [progress, setProgress] = useState({ done: 0, total: 0 });
@@ -156,6 +183,12 @@ export function BackupPanel() {
 
   const runBackup = async () => {
     if (!selected.size) return toast.error('حداقل یک جدول انتخاب کنید');
+    if (!validBackupPassword(backupPassword) || backupPassword !== backupPasswordConfirm) {
+      return toast.error('رمز مستقل پشتیبان را با حداقل ۱۲ کاراکتر و تکرار صحیح وارد کنید.');
+    }
+    if (!globalThis.crypto?.subtle) return toast.error('رمزنگاری پشتیبان به اتصال امن HTTPS نیاز دارد.');
+    const password = backupPassword;
+    setBackupPassword(''); setBackupPasswordConfirm('');
     setRunning(true); setProgress({ done: 0, total: selected.size });
     setStatus(Object.fromEntries([...selected].map(k => [k, 'loading' as Status])));
     const result: DataMap = {}; let done = 0; let failures = 0;
@@ -174,24 +207,39 @@ export function BackupPanel() {
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
       const counts = Object.fromEntries(Object.entries(result).map(([k, v]) => [k, v.length]));
       const total = Object.values(counts).reduce((a, b) => a + b, 0);
+      let payload: ArrayBuffer;
       if (format === 'json') {
-        saveBlob(new Blob([JSON.stringify({ _meta: { version: BACKUP_VERSION, schema_version: 3, created_at: new Date().toISOString(), table_count: Object.keys(result).length, total_rows: total, row_counts: counts, includes_storage_files: false }, ...result }, null, 2)], { type: 'application/json' }), `spark_backup_v3_${stamp}.json`);
+        payload = await new Blob([JSON.stringify({ _meta: { version: BACKUP_VERSION, schema_version: 3, created_at: new Date().toISOString(), table_count: Object.keys(result).length, total_rows: total, row_counts: counts, includes_storage_files: false }, ...result })], { type: 'application/json' }).arrayBuffer();
       } else {
         const wb = XLSX.utils.book_new();
         TABLES.forEach(cfg => { if (result[cfg.key]) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(result[cfg.key]), cfg.label.slice(0, 31)); });
-        await XLSX.writeFile(wb, `spark_backup_v3_${stamp}.xlsx`);
+        payload = await (await XLSX.writeBlob(wb)).arrayBuffer();
       }
-      failures ? toast.error(`${failures.toLocaleString('fa-IR')} جدول خوانده نشد؛ به این فایل به‌عنوان Backup کامل اتکا نکنید`) : toast.success(`پشتیبان ${Object.keys(result).length} جدول و ${total.toLocaleString('fa-IR')} ردیف ایجاد شد`);
+      try {
+        const protectedFile = await encryptBackup(payload, format, password);
+        saveBlob(protectedFile, `spark_backup_v3_${stamp}.sparkbackup`);
+      } finally { new Uint8Array(payload).fill(0); }
+      toast.success(`پشتیبان رمزگذاری‌شده ${Object.keys(result).length} جدول و ${total.toLocaleString('fa-IR')} ردیف ایجاد شد`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'ایجاد پشتیبان رمزگذاری‌شده ممکن نشد.');
     } finally { setRunning(false); }
   };
 
   return <div className="space-y-5 min-w-0" dir="rtl">
     <div className="flex items-start gap-3"><div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center flex-shrink-0"><Database className="w-5 h-5 text-blue-500" /></div><div className="min-w-0"><h3 className="font-bold dark:text-white">پشتیبان‌گیری از داده‌های سامانه</h3><p className="text-sm text-gray-500">نسخه {BACKUP_VERSION} — {TABLES.length} جدول، خواندن کامل از مسیر امن ادمین</p></div></div>
-    <div className="bg-white dark:bg-gray-800 rounded-2xl border p-4"><div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><button onClick={() => setFormat('json')} className={`py-2.5 rounded-xl border ${format === 'json' ? 'bg-blue-500 text-white' : ''}`}>JSON — مناسب Restore</button><button onClick={() => setFormat('xlsx')} className={`py-2.5 rounded-xl border ${format === 'xlsx' ? 'bg-blue-500 text-white' : ''}`}>Excel (.xlsx)</button></div><div className="mt-3 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-xl text-xs flex items-start gap-2"><Info className="w-4 h-4 flex-shrink-0" />فایل‌های باینری Supabase Storage داخل JSON/Excel نیستند؛ پیوست‌ها به‌صورت فراداده و مسیر فایل ذخیره می‌شوند.</div></div>
+    <div className="bg-white dark:bg-gray-800 rounded-2xl border p-4"><div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><button onClick={() => setFormat('json')} className={`py-2.5 rounded-xl border ${format === 'json' ? 'bg-blue-500 text-white' : ''}`}>JSON داخل پشتیبان رمزگذاری‌شده</button><button onClick={() => setFormat('xlsx')} className={`py-2.5 rounded-xl border ${format === 'xlsx' ? 'bg-blue-500 text-white' : ''}`}>Excel داخل پشتیبان رمزگذاری‌شده</button></div><div className="mt-3 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-xl text-xs flex items-start gap-2"><Info className="w-4 h-4 flex-shrink-0" />فایل‌های باینری Supabase Storage داخل JSON/Excel نیستند؛ پیوست‌ها به‌صورت فراداده و مسیر فایل ذخیره می‌شوند.</div></div>
     <div className="bg-white dark:bg-gray-800 rounded-2xl border p-4 min-w-0"><div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3"><span className="text-sm">{selected.size} از {TABLES.length} جدول</span><div className="flex gap-2"><button onClick={() => setSelected(new Set(TABLES.map(t => t.key)))} className="text-xs px-3 py-1.5 bg-blue-50 rounded-lg">همه</button><button onClick={() => setSelected(new Set())} className="text-xs px-3 py-1.5 bg-gray-100 rounded-lg">هیچ‌کدام</button></div></div><div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-[28rem] overflow-y-auto">{TABLES.map(cfg => <TableRow key={cfg.key} cfg={cfg} selected={selected.has(cfg.key)} onToggle={() => toggle(cfg.key)} status={status[cfg.key] || 'idle'} />)}</div></div>
     {running && <div className="p-4 bg-blue-50 rounded-2xl text-sm">در حال پشتیبان‌گیری: {progress.done} / {progress.total}</div>}
-    <div className="p-3 bg-amber-50 dark:bg-amber-900/20 rounded-xl text-xs flex items-start gap-2"><AlertTriangle className="w-4 h-4 flex-shrink-0" />فایل پشتیبان ممکن است شامل تنظیمات حساس باشد؛ آن را رمزگذاری و فقط در محل مجاز نگهداری کنید.</div>
-    <button onClick={runBackup} disabled={running || !selected.size} className="w-full py-3 bg-blue-500 text-white rounded-2xl disabled:opacity-50 flex justify-center items-center gap-2">{running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}دریافت پشتیبان ({selected.size} جدول)</button>
+    <div className="p-3 bg-amber-50 dark:bg-amber-900/20 rounded-xl text-xs flex items-start gap-2"><AlertTriangle className="w-4 h-4 flex-shrink-0" />پشتیبان به‌صورت رمزگذاری‌شده ذخیره می‌شود. رمز مستقل را در محل مجاز نگه دارید؛ بدون آن امکان بازیابی وجود ندارد.</div>
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <label className="text-xs">رمز مستقل پشتیبان (حداقل ۱۲ کاراکتر)
+        <input type="password" autoComplete="new-password" maxLength={1024} value={backupPassword} onChange={e => setBackupPassword(e.target.value)} disabled={running} className="mt-1 w-full border rounded-xl px-3 py-2 bg-transparent" />
+      </label>
+      <label className="text-xs">تکرار رمز پشتیبان
+        <input type="password" autoComplete="new-password" maxLength={1024} value={backupPasswordConfirm} onChange={e => setBackupPasswordConfirm(e.target.value)} disabled={running} className="mt-1 w-full border rounded-xl px-3 py-2 bg-transparent" />
+      </label>
+    </div>
+    <button onClick={runBackup} disabled={running || !selected.size || !backupPassword || !backupPasswordConfirm} className="w-full py-3 bg-blue-500 text-white rounded-2xl disabled:opacity-50 flex justify-center items-center gap-2">{running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}دریافت پشتیبان ({selected.size} جدول)</button>
     <div className="border-t pt-5"><button onClick={() => setRestoreOpen(v => !v)} className="w-full flex items-center gap-3 text-right"><Upload className="w-5 h-5 text-emerald-600" /><div className="flex-1"><h3 className="font-bold dark:text-white">بازیابی / وارد کردن پشتیبان</h3><p className="text-sm text-gray-500">Restore نسخه 3 با ترتیب وابستگی</p></div>{restoreOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</button>{restoreOpen && <div className="mt-4"><RestorePanel /></div>}</div>
   </div>;
 }

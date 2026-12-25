@@ -87,7 +87,7 @@ async function createExcelWorkbook() {
 
 // ── writeFile — builds xlsx buffer and triggers browser download ───────────────
 
-export async function writeFile(wb: Workbook, filename: string): Promise<void> {
+export async function writeBlob(wb: Workbook): Promise<Blob> {
   const ejWb = await createExcelWorkbook();
 
   for (const { name, sheet } of wb._ordered) {
@@ -108,9 +108,13 @@ export async function writeFile(wb: Workbook, filename: string): Promise<void> {
   }
 
   const buffer = await ejWb.xlsx.writeBuffer();
-  const blob = new Blob([buffer], {
+  return new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
+}
+
+export async function writeFile(wb: Workbook, filename: string): Promise<void> {
+  const blob = await writeBlob(wb);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
