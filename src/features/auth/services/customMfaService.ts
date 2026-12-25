@@ -33,11 +33,11 @@ export function createCustomMfaChallenge(factorType: Exclude<CustomMfaFactor, 't
 
 export async function verifyCustomMfaChallenge(challengeId: string, code: string): Promise<CustomMfaGrantResponse> {
   const result = await invoke<CustomMfaGrantResponse & {exchange_proof?: string}>({ mode: 'verify', challenge_id: challengeId, code });
-  if (!result.ok) return result;
+  if (!result.ok) return {ok:false,error:result.error};
   if (!result.exchange_proof) throw new Error('MFA_EXCHANGE_FAILED');
   await exchangeSmsMfaProof(result.exchange_proof, {
     publicApiKey: import.meta.env.VITE_SUPABASE_ANON_KEY as string,
-    request: fetch,
+    request: (input, init) => fetch(input, init),
     getAccessToken: async () => (await supabase.auth.getSession()).data.session?.access_token ?? null,
     saveSession: async (credentials) => {
       const {data,error} = await supabase.auth.setSession(credentials);
