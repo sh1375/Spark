@@ -52,29 +52,31 @@ export async function uploadMinuteAttachment(
   const v = validateAttachment(file);
   if (!v.ok) throw new Error(v.error || 'فایل نامعتبر است.');
 
-  // 1. Call Edge Function: validates JWT, runs begin RPC (derives path), creates signed upload URL server-side.
+  // 1. Authenticate and send metadata and file in the request body. No URL capability is issued.
   const { data: session } = await supabase.auth.getSession();
   const token = session?.session?.access_token;
   if (!token) throw new Error('برای بارگذاری پیوست باید وارد شوید.');
 
+  const form = new FormData();
+  form.append('file', file, file.name.trim());
+  form.append('metadata', JSON.stringify({
+    minute_id: opts.minuteId,
+    agenda_result_id: opts.agendaResultId ?? null,
+    decision_id: opts.decisionId ?? null,
+    original_filename: file.name.trim(),
+    mime_type: v.mime || file.type || 'application/octet-stream',
+    size_bytes: file.size,
+    description: opts.description ?? null,
+    attachment_kind: opts.attachmentKind ?? 'general',
+    revision_number: opts.revisionNumber ?? null,
+  }));
   const efRes = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/minutes-attachment-upload`, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${token}`,
       'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
-      'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
-      minute_id: opts.minuteId,
-      agenda_result_id: opts.agendaResultId ?? null,
-      decision_id: opts.decisionId ?? null,
-      original_filename: file.name.trim(),
-      mime_type: v.mime || file.type || 'application/octet-stream',
-      size_bytes: file.size,
-      description: opts.description ?? null,
-      attachment_kind: opts.attachmentKind ?? 'general',
-      revision_number: opts.revisionNumber ?? null,
-    }),
+    body: form,
   });
   if (!efRes.ok) {
     const errBody = await efRes.json().catch(() => ({}));
@@ -82,23 +84,9 @@ export async function uploadMinuteAttachment(
   }
   const begin = await efRes.json() as {
     attachment_id: string;
-    storage_path: string;
-    upload_token: string;
   };
   const attachmentId = begin.attachment_id;
-  const storagePath = begin.storage_path;
-
-  // 2. Upload through the Storage SDK so signed-upload payload/headers match the Storage API contract.
-  const contentType = v.mime || file.type || 'application/octet-stream';
-  const { error: uploadErr } = await supabase.storage
-    .from(ATTACHMENT_BUCKET)
-    .uploadToSignedUrl(storagePath, begin.upload_token, file, {
-      contentType,
-      cacheControl: '3600',
-    });
-  if (uploadErr) {
-    throw new Error('بارگذاری فایل ناموفق بود: ' + uploadErr.message);
-  }
+  // Storage upload has completed in the authenticated Edge Function.
   opts.onProgress?.(100);
 
   // 3. Finalize: backend verifies object exists + size matches, sets ready, writes audit.
@@ -133,7 +121,7 @@ function translateRpcError(msg?: string): string {
   if (msg.includes('INVALID_MIME')) return 'نوع فایل مجاز نیست.';
   if (msg.includes('AUTH_REQUIRED')) return 'برای بارگذاری پیوست باید وارد شوید.';
   if (msg.includes('begin_failed')) return 'شروع فرآیند بارگذاری ناموفق بود. لطفاً دوباره تلاش کنید.';
-  if (msg.includes('signed_url_failed')) return 'ساخت لینک بارگذاری ناموفق بود. لطفاً دوباره تلاش کنید.';
+  if (msg.includes('upload_failed')) return 'بارگذاری فایل ناموفق بود. لطفاً دوباره تلاش کنید.';
   if (msg.includes('Unauthorized')) return 'برای بارگذاری پیوست باید وارد شوید.';
   if (msg.includes('Missing required fields')) return 'اطلاعات فایل ناقص است.';
   return 'ساخت رکورد پیوست ناموفق بود.';
@@ -194,11 +182,12 @@ export async function getAttachmentDownloadUrl(attachmentId: string): Promise<st
   });
   if (error) throw new Error(translateSignedError(error.message));
   const path = data as string;
-  const { data: urlData, error: urlErr } = await supabase.storage
+  const { data: file, error: downloadErr } = await supabase.storage
     .from(ATTACHMENT_BUCKET)
-    .createSignedUrl(path, 300);
-  if (urlErr || !urlData?.signedUrl) throw new Error('ساخت لینک دانلود ناموفق بود.');
-  return urlData.signedUrl;
+    .download(path);
+  if (downloadErr || !file) throw new Error('دانلود فایل ناموفق بود.');
+  // Local browser object URL, never transmitted to the server. Callers must revoke after download.
+  return URL.createObjectURL(file);
 }
 
 function translateSignedError(msg: string): string {
