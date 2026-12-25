@@ -8,10 +8,16 @@ net="$1"; gateway="$2"; image="$3"; fixture="$4"
 docker image inspect "$image" >/dev/null
 # Require explicit network label and no outside connectivity.
 [[ "$(docker network inspect -f '{{.Internal}} {{index .Labels "spark.asvs.fixture"}}' "$net")" == "true 1" ]] || { echo "ISOLATION_REQUIRED"; exit 65; }
-mapfile -t ids < <(docker network inspect -f '{{range $id,$v := .Containers}}{{$id}}{{println}}{{end}}' "$net")
+# Docker's Go template appends a newline after the range; do not treat that
+# blank line as a container ID. Inspect must itself succeed (not a silent
+# process-substitution failure), and every nonblank result must be a full ID.
+inventory="$(docker network inspect -f '{{range $id,$v := .Containers}}{{$id}}{{println}}{{end}}' "$net")"
+mapfile -t ids < <(printf '%s\n' "$inventory" | sed '/^[[:space:]]*$/d')
 (( ${#ids[@]} > 0 )) || exit 65
 for id in "${ids[@]}"; do
+  [[ "$id" =~ ^[0-9a-f]{64}$ ]] || { echo INVALID_FIXTURE_CONTAINER_INVENTORY; exit 65; }
   [[ "$(docker inspect -f '{{index .Config.Labels "spark.asvs.fixture"}}' "$id")" == 1 ]] || exit 65
+  [[ "$(docker inspect -f '{{.Name}}' "$id")" == "/$net-"* ]] || exit 65
   [[ "$(docker inspect -f '{{len .NetworkSettings.Networks}}' "$id")" == 1 ]] || exit 65
   [[ "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$id")" == 0 ]] || exit 65
   [[ "$(docker inspect -f '{{.HostConfig.Privileged}}' "$id")" == false ]] || exit 65
