@@ -67,7 +67,7 @@ def write_path(path,data,mode):
     finally:
         if os.path.exists(name):os.unlink(name)
 def once(txt,old,new):
-    need(txt.count(old)==1,"expected unique template/config anchor")
+    need(txt.count(old)==1,"expected unique template/config anchor: "+old.strip()[:120])
     return txt.replace(old,new,1)
 def line_add(txt,anchor,items):
     pat=r"(?m)^([ \t]*)"+re.escape(anchor)+r"([ \t]*)$"
@@ -122,7 +122,7 @@ def main():
     compose_src=old[COMPOSE].decode()
     compose_src=line_add(compose_src,"GOTRUE_DB_DRIVER: postgres",["GOTRUE_DB_MAX_POOL_SIZE: 10","GOTRUE_DB_MAX_IDLE_POOL_SIZE: 10","GOTRUE_DB_CONN_MAX_IDLE_TIME: 1s"])
     compose_src=line_add(compose_src,"image: envoyproxy/envoy:v1.39.6",["dns_opt:","  - ndots:1","dns_search: ."])
-    compose_src=once(compose_src,'IMGPROXY_USE_ETAG: "true"','IMGPROXY_USE_ETAG: "false"')
+    compose_src=once(compose_src,"IMGPROXY_USE_ETAG: 'true'",'IMGPROXY_USE_ETAG: "false"')
     compose_src=line_add(compose_src,'IMGPROXY_USE_ETAG: "false"',['IMGPROXY_JPEG_PROGRESSIVE: "true"','IMGPROXY_FORMAT_QUALITY: jpeg=80,avif=62,webp=80','IMGPROXY_MAX_SRC_FILE_SIZE: 52428800','IMGPROXY_MAX_ANIMATION_FRAMES: 150'])
     lds=old[LDS].decode()
     lds=once(lds,'if string.sub(auth_header, 1, 7) ~= "Bearer " then','if string.lower(string.sub(auth_header, 1, 7)) ~= "bearer " then')
