@@ -1,3 +1,4 @@
+import { boundedBackupJson } from "../_shared/backupAdmission.ts";
 import { withCors } from "../_shared/cors.ts";
 import { recordAccessDenial } from "../_shared/accessDenialAudit.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
@@ -374,16 +375,28 @@ Deno.serve(withCors(async (req: Request) => {
       return json({ error: "ADMIN_REQUIRED" }, 403);
     }
 
-    const body = await req.json() as { table?: string; offset?: number; limit?: number };
-    const table = String(body.table || "");
-    if (!ALLOWED_TABLES.has(table)) return json({ error: "TABLE_NOT_ALLOWED" }, 400);
+    // This request contains only a table name and pagination controls, never
+    // backup contents. Bound it before parsing, and reject ambiguous coercions.
+    const bounded = await boundedBackupJson(req, 16 * 1024);
+    if (!bounded.ok) return json({ error: bounded.status === 413 ? "BACKUP_SIZE_LIMIT" : "INVALID_PAYLOAD" }, bounded.status);
+    if (!bounded.data || typeof bounded.data !== "object" || Array.isArray(bounded.data)) return json({ error: "INVALID_PAYLOAD" }, 400);
+    const body = bounded.data as Record<string, unknown>;
+    const table = body.table;
+    if (typeof table !== "string" || !ALLOWED_TABLES.has(table)) return json({ error: "TABLE_NOT_ALLOWED" }, 400);
 
-    const offset = Math.max(0, Number.isFinite(Number(body.offset)) ? Math.floor(Number(body.offset)) : 0);
-    const limit = Math.min(1000, Math.max(1, Number.isFinite(Number(body.limit)) ? Math.floor(Number(body.limit)) : 1000));
+    const offset = body.offset === undefined ? 0 : body.offset;
+    const requestedLimit = body.limit === undefined ? 1000 : body.limit;
+    if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0 ||
+        typeof requestedLimit !== "number" || !Number.isSafeInteger(requestedLimit) || requestedLimit < 1) {
+      return json({ error: "INVALID_PAGINATION" }, 400);
+    }
+    const limit = Math.min(1000, requestedLimit);
+    if (!Number.isSafeInteger(offset + limit - 1)) return json({ error: "INVALID_PAGINATION" }, 400);
     const keys = TABLE_PK[table];
     if (!keys?.length) return json({ error: "BACKUP_STABLE_KEY_UNAVAILABLE" }, 409);
     // Intentional complete administrator backup: a restore requires every stored column,
-    // except derived credential-presence flags stripped from the result below.
+    // except derived credential-presence flags and chat preview caches
+    // that are already discarded on restore.
     let query = (client as any).from(table).select("*");
     for (const key of keys) query = query.order(key, { ascending: true });
     const { data, error } = await query.range(offset, offset + limit - 1);
@@ -395,10 +408,12 @@ Deno.serve(withCors(async (req: Request) => {
       table,
       offset,
       limit,
-      // Presence flags are generated from the stored credentials; omit these
-      // derived fields so backups remain restore-compatible across versions.
+      // Generated fields and cached previews are not restore inputs. Never
+      // export stale cached confidential text in addition to the source message.
       rows: (data ?? []).map((row: Record<string, unknown>) => {
         const result = { ...row };
+        if (table === 'chat_conversations') delete result.last_message_text;
+        if (table === 'channels') delete result.last_message_preview;
         if (table === 'sms_providers') for (const key of ['api_key_configured','username_configured','password_configured','token_configured']) delete result[key];
         if (table === 'social_channel_configs') for (const key of ['bot_token_configured','webhook_secret_configured','redis_url_configured','ext_supabase_service_key_configured']) delete result[key];
         if (table === 'hr_sso_config') for (const key of ['api_key_configured','client_secret_configured']) delete result[key];

@@ -191,7 +191,7 @@ async function loadIds(client: ReturnType<typeof adminClient>, table: string, co
 function sanitizeRows(table: string, rows: Record<string, unknown>[], userIds: Set<string>) {
   const required = REQUIRED_USER_FKS[table] ?? [];
   const nullable = NULLABLE_USER_FKS[table] ?? [];
-  const clean: Record<string, unknown>[] = [];
+  const clean: { row: Record<string, unknown>; sourceRow: number }[] = [];
   const skipped: RowError[] = [];
 
   rows.forEach((source, index) => {
@@ -203,21 +203,22 @@ function sanitizeRows(table: string, rows: Record<string, unknown>[], userIds: S
     if (table === 'sms_providers') for (const key of ['api_key_configured','username_configured','password_configured','token_configured']) delete row[key];
     if (table === 'hr_sso_config') for (const key of ['api_key_configured','client_secret_configured']) delete row[key];
     if (table === 'social_channel_configs') for (const key of ['bot_token_configured','webhook_secret_configured','redis_url_configured','ext_supabase_service_key_configured']) delete row[key];
-    const id = String(row.id ?? row.user_id ?? row.token ?? row.event_key ?? "");
     for (const col of required) {
       const value = row[col];
-      if (value != null && String(value) !== "" && !userIds.has(String(value))) {
-        skipped.push({ row: index + 2, id, reason: "کاربر مرجع در مقصد وجود ندارد", dependency: `${col}=${String(value).slice(0, 8)}…` });
+      if (value != null && value !== "" && (typeof value !== "string" || !userIds.has(value))) {
+        // The source row number and field name are sufficient for correction.
+        // Do not echo backup identifiers, link tokens or foreign-key values.
+        skipped.push({ row: index + 2, id: "", reason: "کاربر مرجع در مقصد وجود ندارد", dependency: col });
         return;
       }
     }
     for (const col of nullable) {
       const value = row[col];
-      if (value != null && String(value) !== "" && !userIds.has(String(value))) row[col] = null;
+      if (value != null && value !== "" && (typeof value !== "string" || !userIds.has(value))) row[col] = null;
     }
     // notification_outbox is an operational queue and intentionally is not part of backup.
     if (table === "minutes_decision_reminders") row.outbox_id = null;
-    clean.push(row);
+    clean.push({ row, sourceRow: index + 2 });
   });
   return { clean, skipped };
 }
@@ -237,17 +238,16 @@ async function restoreTable(
   let inserted = 0;
   let updated = 0;
   let failed = 0;
-  const errors: RowError[] = [...skipped];
+  const errors: RowError[] = skipped.slice(0, MAX_ERRORS);
 
   for (let i = 0; i < clean.length; i += BATCH_SIZE) {
     const batch = clean.slice(i, i + BATCH_SIZE);
-    const { error } = await (client as any).from(table).upsert(batch, { onConflict: conflict });
+    const { error } = await (client as any).from(table).upsert(batch.map(entry => entry.row), { onConflict: conflict });
     if (!error) {
-      for (const row of batch) existing.has(String(row[pk] ?? "")) ? updated++ : inserted++;
+      for (const { row } of batch) existing.has(String(row[pk] ?? "")) ? updated++ : inserted++;
       continue;
     }
-    for (let j = 0; j < batch.length; j++) {
-      const row = batch[j];
+    for (const { row, sourceRow } of batch) {
       const { error: rowError } = await (client as any).from(table).upsert(row, { onConflict: conflict });
       if (!rowError) {
         existing.has(String(row[pk] ?? "")) ? updated++ : inserted++;
@@ -255,8 +255,8 @@ async function restoreTable(
         failed++;
         if (errors.length < MAX_ERRORS) {
           errors.push({
-            row: i + j + 2,
-            id: String(row.id ?? row.user_id ?? row.token ?? row.event_key ?? ""),
+            row: sourceRow,
+            id: "",
             reason: "خطای بازیابی",
             code: rowError.code,
           });
@@ -296,6 +296,19 @@ Deno.serve(withCors(async (req: Request) => {
     for (const [name, rows] of Object.entries(payload.tables)) {
       if (!ALLOWED_TABLES.has(name)) { rejectedTables.push(name); continue; }
       if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== "object" || Array.isArray(row))) return json({ error: "INVALID_TABLE_ROWS", table: name }, 400);
+      // User references are UUID strings (or null/absent). Validate the
+      // shape for all rows before any table is mutated; never coerce objects.
+      const userColumns = [...(REQUIRED_USER_FKS[name] ?? []), ...(NULLABLE_USER_FKS[name] ?? [])];
+      if (rows.some(source => userColumns.some(col => {
+        const value = (source as Record<string, unknown>)[col];
+        return value != null && typeof value !== "string";
+      }))) return json({ error: "INVALID_USER_REFERENCE", table: name }, 400);
+      const pk = TABLE_PK[name] ?? "id";
+      if (rows.some(source => {
+        const value = (source as Record<string, unknown>)[pk];
+        return value != null && typeof value !== "string" &&
+          !(typeof value === "number" && Number.isFinite(value));
+      })) return json({ error: "INVALID_ROW_KEY", table: name }, 400);
       totalRows+=rows.length;
       if(rows.length>20_000||totalRows>50_000)return json({error:"BACKUP_ROW_LIMIT"},413);
       if(name==="minutes_attachments"&&rows.some(row=>!validRestoredMinutePath(row as Record<string,unknown>)))
