@@ -26,12 +26,16 @@ BEGIN
 END $$;
 insert into auth.users(id,created_at,updated_at,raw_app_meta_data,raw_user_meta_data)
 select user_id,now(),now(),'{}','{}' from mfa_rotation_user;
+-- Use the exact canonical account-lifecycle guard context for this synthetic
+-- profile operation only; transaction-local, reset immediately, no trigger change.
+select set_config('app.account_lifecycle_write','true',true) is not null;
 insert into public.profiles(user_id,full_name,is_admin,account_status,is_active,profile_completion_status,registration_source,mfa_method,mfa_enrollment_required)
 select user_id,'Temporary MFA rotation fixture',false,'ACTIVE',true,'COMPLETE','imported','sms',true from mfa_rotation_user
 on conflict (user_id) do update set full_name=excluded.full_name,is_admin=excluded.is_admin,
  account_status=excluded.account_status,is_active=excluded.is_active,
  profile_completion_status=excluded.profile_completion_status,registration_source=excluded.registration_source,
  mfa_method=excluded.mfa_method,mfa_enrollment_required=excluded.mfa_enrollment_required;
+select set_config('app.account_lifecycle_write','false',true) is not null;
 -- Exact deployed evaluator requires this per-user active factor. The hash is
 -- synthetic and no actual phone, SMS or global security setting is involved.
 insert into public.custom_mfa_factors(user_id,factor_type,factor_status,phone_hash,metadata)
