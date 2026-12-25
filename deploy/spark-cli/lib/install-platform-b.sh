@@ -288,6 +288,7 @@ server {
 }
 EOF
   spark_same_origin_patch_nginx_file /etc/nginx/sites-available/spark || return 1
+  spark_browser_cors_patch_nginx_file /etc/nginx/sites-available/spark || return 1
 }
 
 test_nginx_production() {

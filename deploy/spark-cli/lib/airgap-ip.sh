@@ -552,6 +552,7 @@ server {
     location / { try_files \$uri \$uri/ /index.html; expires -1; }
 }
 EOF_NGINX
+  spark_browser_cors_patch_nginx_file /etc/nginx/sites-available/spark || return 1
   ln -sfn /etc/nginx/sites-available/spark /etc/nginx/sites-enabled/spark
   rm -f /etc/nginx/sites-enabled/default /etc/nginx/sites-enabled/spark-bootstrap /etc/nginx/sites-enabled/spark-livekit
 }

@@ -5,6 +5,14 @@
 # browser no longer depends on it. This module is loaded late from runtime-fixes
 # so it overrides the legacy production env/build validation hooks.
 
+# Use the same validated allowlist as Edge. The candidate must be checked
+# with nginx -t before reload by the owning deployment transaction.
+spark_browser_cors_patch_nginx_file() {
+  local origins
+  origins="$(spark_edge_origins)" || return 1
+  python3 "$(dirname -- "${BASH_SOURCE[0]}")/browser-cors.py" "$1" "$origins"
+}
+
 spark_same_origin_patch_nginx_file() {
   local file="${1:-/etc/nginx/sites-available/spark}"
   [[ -f "$file" ]] || { fail "Nginx production config not found: $file"; return 1; }
@@ -177,7 +185,7 @@ spark_upgrade_upload_routes() {
   local file="${1:-/etc/nginx/sites-available/spark}" candidate backup
   [[ -f "$file" ]] || return 0
   candidate="$(mktemp)" || return 1
-  if ! cp "$file" "$candidate" || ! APP_DOMAIN="${APP_DOMAIN:-_}" spark_same_origin_patch_nginx_file "$candidate" 1; then
+  if ! cp "$file" "$candidate" || ! APP_DOMAIN="${APP_DOMAIN:-_}" spark_same_origin_patch_nginx_file "$candidate" 1 || ! spark_browser_cors_patch_nginx_file "$candidate"; then
     rm -f "$candidate"
     return 1
   fi
@@ -201,7 +209,7 @@ spark_same_origin_ensure_nginx() {
   backup="${file}.pre-same-origin-$(date +%Y%m%d%H%M%S)"
   cp -a "$file" "$backup" || return 1
 
-  if ! spark_same_origin_patch_nginx_file "$file"; then
+  if ! spark_same_origin_patch_nginx_file "$file" || ! spark_browser_cors_patch_nginx_file "$file"; then
     cp -a "$backup" "$file"
     return 1
   fi
