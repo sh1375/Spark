@@ -91,7 +91,7 @@ direct="/storage/v1/object/task-attachments/"+urllib.parse.quote(task_path,safe=
 headers={"Content-Type":"text/plain","x-upsert":"false"}
 denied(req("POST",direct,None,payload,headers),"anonymous task write")
 ok(req("POST",direct,"owner",payload,headers),"authorized task upload")
-row=dict(task_id=task,file_name=filename,file_path=task_path,file_size=len(payload),file_type="text/plain",uploaded_by=owner)
+row=dict(task_id=task,file_name=filename,file_path=task_path,file_size=len(payload),mime_type="text/plain",uploaded_by=owner)
 response=json.loads(ok(req("POST","/rest/v1/task_attachments","owner",row,{"Prefer":"return=representation"}),"authorized task row"))
 assert len(response)==1
 task_attachment=checked_uuid(response[0]["id"])

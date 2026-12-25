@@ -20,7 +20,24 @@ cleanup() {
  exit "$rc"
 }
 trap cleanup EXIT
-cp -a -- "$source" "$work/functions"
+# Copy only reviewed source files necessary for this one Edge route. No .env,
+# private keys, runtime config, secrets, unrelated function folders or symlinks.
+mkdir "$work/functions"
+for sub in main _shared minutes-attachment-upload; do
+ [[ -d "$source/$sub" && ! -L "$source/$sub" ]] || exit 65
+ while IFS= read -r -d '' f; do
+   rel="${f#"$source"/}"
+   case "$rel" in
+      *.ts|*.tsx|*.js|*.mjs|*/deno.json|*/deno.jsonc|*/deno.lock|*/import_map.json)
+          mkdir -p -- "$work/functions/$(dirname "$rel")"
+          cp -- "$f" "$work/functions/$rel" ;;
+   esac
+ done < <(find "$source/$sub" -type f -print0)
+done
+for cfg in deno.json deno.jsonc deno.lock import_map.json; do
+ [[ ! -f "$source/$cfg" || -L "$source/$cfg" ]] || cp -- "$source/$cfg" "$work/functions/$cfg"
+done
+[[ -f "$work/functions/main/index.ts" && -f "$work/functions/minutes-attachment-upload/index.ts" ]] || exit 65
 docker network create --internal --label spark.asvs.fixture=1 "$net" >/dev/null
 for v in "$net-db-data" "$net-storage-data" "$net-deno"; do docker volume create --label spark.asvs.fixture=1 "$v" >/dev/null; done
 run(){ docker run --pull=never --label spark.asvs.fixture=1 --network "$net" "$@"; }
