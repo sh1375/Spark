@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # No production network, volumes, user records or secrets are used.
 set -euo pipefail
-[[ $# == 3 || ( $# == 4 && "$4" == --jwt ) ]] || { echo "Usage: $0 AUTH_IMAGE POSTGRES_IMAGE POSTGREST_IMAGE [--jwt]"; exit 64; }
+[[ $# == 3 || ( $# == 4 && ( "$4" == --jwt || "$4" == --mfa ) ) ]] || { echo "Usage: $0 AUTH_IMAGE POSTGRES_IMAGE POSTGREST_IMAGE [--jwt|--mfa]"; exit 64; }
 auth="$1"; db="$2"; restimg="$3"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 docker image inspect "$auth" "$db" "$restimg" spark-scanner-local:v3 >/dev/null
@@ -28,6 +28,7 @@ docker run -d --name "$api" --network "$net" --network-alias api --memory 1g \
   -e GOTRUE_JWT_AUD=authenticated -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated -e GOTRUE_DB_NAMESPACE=auth -e "GOTRUE_JWT_SECRET=$jwt" -e GOTRUE_JWT_EXP=3600 \
   -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=true \
   -e GOTRUE_PASSWORD_MIN_LENGTH=8 -e GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD=true \
+  -e GOTRUE_MFA_TOTP_ENROLL_ENABLED=true -e GOTRUE_MFA_TOTP_VERIFY_ENABLED=true \
   "$auth" >/dev/null
 
 # Wait for migrations in the isolated GoTrue instance. No production service is touched.
@@ -189,4 +190,8 @@ PY
 if [[ "${4:-}" == --jwt ]]; then
   docker run --rm -i --network "$net" --network-alias jwt-key-sink -e "TEST_JWT_SECRET=$jwt" \
     --entrypoint python3 spark-scanner-local:v3 -B - < "$root/deploy/auth-policy/jwt_native_probe.py"
+fi
+
+if [[ "${4:-}" == --mfa ]]; then
+  docker run --rm -i --network "$net" --entrypoint python3 spark-scanner-local:v3 -B - < "$root/deploy/auth-policy/mfa_native_probe.py"
 fi
