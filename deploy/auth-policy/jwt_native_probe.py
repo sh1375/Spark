@@ -8,6 +8,7 @@ KEY=os.environ["TEST_JWT_SECRET"].encode()
 ATTACKER_KEY=os.urandom(64)
 FULL=os.environ.get("TEST_JWT_FULL")=="1"
 GUARDED=os.environ.get("TEST_RT_GUARDED")=="1"
+TOPIC="realtime:asvs-jwt-fixture"
 FAILURES=[]
 def enc(value):return base64.urlsafe_b64encode(value).rstrip(b"=")
 def obj(value):return enc(json.dumps(value,separators=(",",":")).encode())
@@ -243,7 +244,6 @@ if FULL:
     # the test JWT. Import only the stand-alone WS class definitions, not the probe.
     import socket,select,struct
     ANON=os.environ["TEST_ANON"]
-    TOPIC="realtime:asvs-jwt-fixture"
     RT_HOST="guard" if GUARDED else "realtime-dev.supabase-realtime"
     RT_PORT=8098 if GUARDED else 4000
     RT_PATH="/realtime/v1/websocket" if GUARDED else "/socket/websocket"
