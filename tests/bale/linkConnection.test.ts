@@ -1,4 +1,5 @@
 import { withCors } from "../../supabase/functions/_shared/cors.ts";
+import { safeMessengerConnectUrl } from "../../src/lib/safeNavigationUrl.ts";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -45,7 +46,7 @@ const clickSource=source.slice(start,end).replace('const handleConnect =','globa
 for(const scenario of ['open','blocked','server-failure','invalid-url'])test(`connect click handles ${scenario} without losing the browser gesture`,async()=>{
  const order:string[]=[];const errors:string[]=[];const links:any[]=[];let polls=0;let closed=false;
  const popup={opener:{},closed:false,location:{replace:(url:string)=>order.push('navigate:'+url)},close(){closed=true;}};
- const sandbox:any={URL,window:{open(){order.push('open');return scenario==='blocked'?null:popup;}},
+ const sandbox:any={URL,safeMessengerConnectUrl,window:{open(){order.push('open');return scenario==='blocked'?null:popup;}},
   setConnecting:(v:boolean)=>order.push('connecting:'+v),setConnectUrl:(url:any)=>links.push(url),startPolling:()=>polls++,
   supabase:{auth:{getSession:async()=>{order.push('session');return {data:{session:{access_token:'session-token'}}};}}},
   fetch:async()=>{order.push('fetch');return {json:async()=>scenario==='server-failure'?{ok:false,error:'سرویس آماده نیست'}
