@@ -1,3 +1,4 @@
+import { boundedBackupJson, validRestoredMinutePath } from "../_shared/backupAdmission.ts";
 import { withCors } from "../_shared/cors.ts";
 import { recordAccessDenial } from "../_shared/accessDenialAudit.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
@@ -282,15 +283,23 @@ Deno.serve(withCors(async (req: Request) => {
       return json({ error: "ADMIN_REQUIRED" }, 403);
     }
 
-    const payload = await req.json() as { tables?: Record<string, unknown[]>; strategy?: "upsert" | "replace" };
+    const bounded=await boundedBackupJson(req);
+    if(!bounded.ok)return json({error:bounded.status===413?"BACKUP_SIZE_LIMIT":"INVALID_PAYLOAD"},bounded.status);
+    if(!bounded.data||typeof bounded.data!=="object"||Array.isArray(bounded.data))return json({error:"INVALID_PAYLOAD"},400);
+    const payload = bounded.data as { tables?: Record<string, unknown[]>; strategy?: "upsert" | "replace" };
     if (!payload.tables || typeof payload.tables !== "object" || Array.isArray(payload.tables)) return json({ error: "INVALID_PAYLOAD" }, 400);
     if (payload.strategy !== "upsert" && payload.strategy !== "replace") return json({ error: "INVALID_STRATEGY" }, 400);
 
     const tables: Record<string, Record<string, unknown>[]> = {};
     const rejectedTables: string[] = [];
+    let totalRows=0;
     for (const [name, rows] of Object.entries(payload.tables)) {
       if (!ALLOWED_TABLES.has(name)) { rejectedTables.push(name); continue; }
       if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== "object" || Array.isArray(row))) return json({ error: "INVALID_TABLE_ROWS", table: name }, 400);
+      totalRows+=rows.length;
+      if(rows.length>20_000||totalRows>50_000)return json({error:"BACKUP_ROW_LIMIT"},413);
+      if(name==="minutes_attachments"&&rows.some(row=>!validRestoredMinutePath(row as Record<string,unknown>)))
+        return json({error:"INVALID_ATTACHMENT_PATH",table:name},400);
       tables[name] = rows as Record<string, unknown>[];
     }
 

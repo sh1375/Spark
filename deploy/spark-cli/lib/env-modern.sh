@@ -129,7 +129,7 @@ complete_reference_env_defaults() {
   # Keep email/password login enabled for existing users while public sign-up
   # remains disabled for this internal application.
   env_set "$file" COMPOSE_FILE "docker-compose.yml"
-  env_set "$file" DASHBOARD_USERNAME "supabase"
+  spark_validate_existing_dashboard_username "$file" || return 1
   env_set "$file" JWT_EXPIRY "3600"
   env_set "$file" ENABLE_EMAIL_SIGNUP "true"
   env_set "$file" DISABLE_SIGNUP "true"
@@ -169,7 +169,7 @@ test_extended_supabase_env() {
   env_expect_exact "$file" POSTGRES_DB "postgres" || return 1
   env_expect_exact "$file" POSTGRES_PORT "5432" || return 1
   env_expect_exact "$file" JWT_EXPIRY "3600" || return 1
-  env_expect_exact "$file" DASHBOARD_USERNAME "supabase" || return 1
+  spark_validate_existing_dashboard_username "$file" || return 1
   env_expect_exact "$file" ENABLE_EMAIL_SIGNUP "true" || return 1
   env_expect_exact "$file" DISABLE_SIGNUP "true" || return 1
   env_expect_exact "$file" DOCKER_SOCKET_LOCATION "/var/run/docker.sock" || return 1

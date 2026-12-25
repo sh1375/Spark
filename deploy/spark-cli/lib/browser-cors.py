@@ -59,6 +59,10 @@ def render(config, raw):
         "    proxy_hide_header Access-Control-Allow-Origin;\n"
         "    add_header Access-Control-Allow-Origin $spark_browser_allowed_origin always;\n"
         "    add_header Vary Origin always;\n"
+        "    set $spark_storage_context \"\";\n"
+        "    if ($uri ~* \"^/storage/v1/object/upload/sign/portal-assets(/|$)\") { return 403; }\n"
+        "    if ($uri ~* \"^/storage/v1/(object|render/image)/\") { set $spark_storage_context \"sandbox; default-src 'none'; script-src 'none'; object-src 'none'; frame-ancestors 'none'\"; }\n"
+        "    add_header Content-Security-Policy $spark_storage_context always;\n"
         "    " + END + "\n"
     )
     covered = 0
@@ -73,6 +77,11 @@ def render(config, raw):
         # unfamiliar custom configurations instead of silently weakening them.
         if re.search(r"(?mi)^[ \t]*(?:add_header\s+Access-Control-Allow-Origin\b|proxy_hide_header\b|proxy_pass_header\s+Access-Control-Allow-Origin\b)", block):
             raise ValueError("Conflicting custom CORS proxy directives")
+        # Nginx add_header is inherited only when no location-level add_header
+        # exists. Refuse custom Storage overrides that would drop the sandbox.
+        for storage in re.finditer(r"(?ms)^[ \t]*location[^\n{]*/storage/v1[^\n{]*\{[^{}]*\}", block):
+            if re.search(r"(?mi)^[ \t]*add_header\s+", storage.group()):
+                raise ValueError("Storage location would override response context headers")
         count += 1
         covered += routes
         start = block.index("\n") + 1

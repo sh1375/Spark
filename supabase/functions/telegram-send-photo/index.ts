@@ -1,3 +1,4 @@
+import { telegramBotApiUrl } from "../_shared/telegramUrls.ts";
 import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2.111.0";
@@ -89,7 +90,8 @@ Deno.serve(withCors(async (req: Request) => {
   }
 
   // ── Build Telegram request server-side ────────────────────────────────────────
-  const token = profile.telegram_token.trim().replace(/^bot/i, "");
+  const upstreamUrl = telegramBotApiUrl(profile.telegram_token, "sendPhoto");
+  if (!upstreamUrl) return json({ ok: false, error: "توکن بات تلگرام نامعتبر است" }, 400);
 
   const caption =
     `درخواست جلسه جدید\n\nموضوع: ${meeting.subject}\nاولویت: ${
@@ -128,17 +130,17 @@ Deno.serve(withCors(async (req: Request) => {
   // ── Call Telegram API from server (token never leaves this function) ──────────
   try {
     const res = await fetch(
-      `https://api.telegram.org/bot${token}/sendPhoto`,
-      { method: "POST", body: formData },
+      upstreamUrl,
+      { method: "POST", redirect: "error", body: formData },
     );
     const result = await res.json().catch(() => ({}));
-    if (!res.ok || !result.ok) {
-      console.error("[telegram-send-photo] Telegram API error:", result.description);
-      return json({ ok: false, error: result.description || "خطا در ارسال به تلگرام" }, 502);
+    if (!res.ok || result?.ok !== true) {
+      console.error("[telegram-send-photo] Telegram API failure", { status: res.status });
+      return json({ ok: false, error: "خطا در ارسال به تلگرام" }, 502);
     }
     return json({ ok: true, message: "درخواست با موفقیت به تلگرام ارسال شد" });
-  } catch (e: any) {
-    console.error("[telegram-send-photo] network error:", e?.message);
+  } catch {
+    console.error("[telegram-send-photo] network request failed");
     return json({ ok: false, error: "خطای شبکه هنگام ارسال به تلگرام" }, 502);
   }
 }));

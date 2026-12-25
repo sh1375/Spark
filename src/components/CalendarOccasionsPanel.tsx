@@ -1,3 +1,4 @@
+import { checkInputFile, MAX_WORKBOOK_BYTES } from "../lib/fileResourceLimits";
 import { useLiveData, LIVE_DATA } from '../shared/realtime/useLiveData';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { CalendarDays, Plus, Trash2, CreditCard as Edit2, Download, Upload, ChevronDown, Check, Loader as Loader2, Save, RefreshCw, Sun, Moon, Star, CircleAlert as AlertCircle, EllipsisVertical as MoreVertical, Copy, Search } from 'lucide-react';
@@ -245,6 +246,7 @@ export function CalendarOccasionsPanel() {
   const importXlsx = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    try{checkInputFile(file,MAX_WORKBOOK_BYTES);}catch{toast.error('حجم فایل Excel نامعتبر یا بیش از ۱۰ مگابایت است.');return;}
     const reader = new FileReader();
     reader.onload = async ev => {
       try {

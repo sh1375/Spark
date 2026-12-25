@@ -35,7 +35,11 @@ trap cleanup EXIT
 # Copy only reviewed source files necessary for this one Edge route. No .env,
 # private keys, runtime config, secrets, unrelated function folders or symlinks.
 mkdir "$work/functions"
-for sub in main _shared minutes-attachment-upload; do
+business_mode="${SPARK_BUSINESS_FIXTURE_MODE:-legacy}"
+[[ "$business_mode" == legacy || "$business_mode" == business-unavailable ]] || exit 65
+subdirs=(main _shared minutes-attachment-upload)
+[[ "$business_mode" == legacy ]] || subdirs+=(task-attachment-upload)
+for sub in "${subdirs[@]}"; do
  [[ -d "$source/$sub" && ! -L "$source/$sub" ]] || exit 65
  while IFS= read -r -d '' f; do
    rel="${f#"$source"/}"
@@ -309,4 +313,4 @@ mark edge_authenticated_readiness
 run --rm -i --user 0:0 --cap-drop ALL --security-opt no-new-privileges --read-only \
  -v "$work/edge_readiness.py:/edge_readiness.py:ro" --entrypoint python3 "$pyimg" -B /edge_readiness.py authenticated <"$work/fixture.json"
 mark native_attachment_tests
-bash "$(dirname "$0")/attachment_native.sh" "$net" gateway "$pyimg" "$work/fixture.json"
+bash "$(dirname "$0")/attachment_native.sh" "$net" gateway "$pyimg" "$work/fixture.json" "$business_mode"

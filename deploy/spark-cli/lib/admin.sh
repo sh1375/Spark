@@ -190,7 +190,7 @@ show_studio_connection_info() {
   external_access_requirements || return 1
   dashboard_user="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_USERNAME)"
   dashboard_password="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_PASSWORD)"
-  dashboard_user="${dashboard_user:-supabase}"
+  spark_dashboard_username_valid "$dashboard_user" || { fail "DASHBOARD_USERNAME missing or invalid; explicit Studio repair required."; return 1; }
   [[ -n "$dashboard_password" ]] || { fail "DASHBOARD_PASSWORD not found."; return 1; }
   state="CLOSED"; studio_external_is_open && state="OPEN"
   printf '\n%s%sSupabase Studio access%s\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
@@ -360,7 +360,7 @@ open_supabase_studio_access() {
 
   dashboard_user="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_USERNAME)"
   dashboard_password="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_PASSWORD)"
-  dashboard_user="${dashboard_user:-supabase}"
+  spark_dashboard_username_valid "$dashboard_user" || { fail "DASHBOARD_USERNAME missing or invalid; explicit Studio repair required."; return 1; }
   [[ -n "$dashboard_password" ]] || { fail "DASHBOARD_PASSWORD not available."; return 1; }
 
   if studio_external_is_open; then

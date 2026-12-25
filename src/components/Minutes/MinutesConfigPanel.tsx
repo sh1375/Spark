@@ -147,7 +147,7 @@ export function MinutesConfigPanel({ currentUserId }: MinutesConfigPanelProps) {
 
   const extractStoragePath = (url: string): string | null => {
     try {
-      const u = new URL(url);
+      const u = new URL(url, window.location.origin);
       const prefix = `/object/public/${LOGO_STORAGE_BUCKET}/`;
       const idx = u.pathname.indexOf(prefix);
       if (idx === -1) return null;
@@ -169,17 +169,14 @@ export function MinutesConfigPanel({ currentUserId }: MinutesConfigPanelProps) {
     setUploading(true);
     setLogoError(false);
     try {
-      const ext = (file.name.split('.').pop() || 'png').toLowerCase();
-      const normalizedExt = ext === 'jpg' ? 'jpeg' : ext;
-      const path = `${LOGO_STORAGE_PREFIX}${Date.now()}.${normalizedExt}`;
-      const { error: uploadError } = await supabase.storage
-        .from(LOGO_STORAGE_BUCKET)
-        .upload(path, file, { upsert: true });
-      if (uploadError) throw uploadError;
-      const { data: urlData } = supabase.storage
-        .from(LOGO_STORAGE_BUCKET)
-        .getPublicUrl(path);
-      const publicUrl = urlData.publicUrl;
+      const form=new FormData();
+      form.append('key','minutes_logo_url');
+      form.append('file',file);
+      const {data:result,error:uploadError}=await supabase.functions.invoke('portal-asset-upload',{body:form});
+      const publicUrl=result?.path;
+      if(uploadError||typeof publicUrl!=='string'||!publicUrl.startsWith('/storage/v1/object/public/portal-assets/minutes/logo/'))throw Error('LOGO_UPLOAD_FAILED');
+      const path=extractStoragePath(publicUrl);
+      if(!path)throw Error('LOGO_PATH_INVALID');
 
       const logoEntry = cfg('minutes_logo_url');
       if (logoEntry) {

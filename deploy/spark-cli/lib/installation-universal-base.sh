@@ -311,6 +311,20 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     }
 
+    location = /functions/v1/task-attachment-upload {
+        proxy_read_timeout 130s;
+        client_max_body_size 50m;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_set_header X-Spark-Client-IP $remote_addr;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $spark_forwarded_host;
+        proxy_set_header X-Forwarded-Proto $spark_forwarded_proto;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
     location = /functions/v1/minutes-attachment-upload {
         proxy_read_timeout 130s;
         client_max_body_size 21m;
@@ -548,7 +562,7 @@ spark_universal_studio_health() {
   local dashboard_user dashboard_password
   dashboard_user="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_USERNAME)"
   dashboard_password="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_PASSWORD)"
-  dashboard_user="${dashboard_user:-supabase}"
+  spark_dashboard_username_valid "$dashboard_user" || { fail "DASHBOARD_USERNAME missing or invalid; explicit Studio repair required."; return 1; }
   [[ -n "$dashboard_password" ]] || return 1
   curl --noproxy '*' -fsSkL --connect-timeout 5 --max-time 15 \
     -u "${dashboard_user}:${dashboard_password}" \
@@ -589,7 +603,7 @@ show_studio_connection_info() {
   external_access_requirements || return 1
   dashboard_user="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_USERNAME)"
   dashboard_password="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_PASSWORD)"
-  dashboard_user="${dashboard_user:-supabase}"
+  spark_dashboard_username_valid "$dashboard_user" || { fail "DASHBOARD_USERNAME missing or invalid; explicit Studio repair required."; return 1; }
   [[ -n "$dashboard_password" ]] || { fail "DASHBOARD_PASSWORD not found."; return 1; }
   host="$(spark_universal_studio_host)"
   state="CLOSED"; studio_external_is_open && state="OPEN"

@@ -188,6 +188,8 @@ server {
     add_header Referrer-Policy "no-referrer" always;
 
     location ^~ /realtime/v1/ {
+        set \$spark_realtime_transport "\$scheme:\$uri";
+        if (\$spark_realtime_transport ~ "^http:/realtime/v1/websocket(?:/|\$)") { return 403; }
         access_log off;
         proxy_pass http://127.0.0.1:8098;
         proxy_http_version 1.1;

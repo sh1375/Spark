@@ -103,7 +103,7 @@ install_step_4() {
     run_logged "Copy pinned Supabase Docker snapshot" \
       cp -a "${SUPABASE_SOURCE}/docker/." "$SUPABASE_ROOT/" || return 1
     run_logged "Create primary Supabase .env" \
-      cp "${SUPABASE_ROOT}/.env.example" "${SUPABASE_ROOT}/.env" || return 1
+      spark_create_fresh_supabase_env "${SUPABASE_ROOT}/.env.example" "${SUPABASE_ROOT}/.env" || return 1
     chmod 600 "${SUPABASE_ROOT}/.env"
     if [[ ! -f "${SUPABASE_ROOT}/.supabase-version" ]]; then
       cat >"${SUPABASE_ROOT}/.supabase-version" <<EOF_SUPABASE_VERSION

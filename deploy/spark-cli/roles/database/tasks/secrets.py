@@ -48,6 +48,12 @@ class DatabaseSecretsTask(OperationTask):
     def apply(self, ctx: ExecutionContext) -> TaskResult:
         provider = self._provider(ctx)
         changed = False
+        # A partial existing store needs explicit repair, not a new identity
+        # that could desynchronize an already deployed Studio gateway.
+        if not provider.exists("DASHBOARD_USERNAME") and any(
+            provider.exists(key) for key in REQUIRED_DATABASE_SECRETS if key != "DASHBOARD_USERNAME"
+        ):
+            return TaskResult.failed("existing secret store lacks DASHBOARD_USERNAME; explicit Studio repair required")
         for key in REQUIRED_DATABASE_SECRETS:
             generator = generic_generator_for(key)
             if generator is not None and not provider.exists(key):

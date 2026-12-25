@@ -9,6 +9,12 @@ GUARDED = re.compile(r'^[ \t]*proxy_pass[ \t]+http://127\.0\.0\.1:8098[ \t]*;[ \
 ALL_PROXY = re.compile(r'^\s*proxy_pass\b[^;]*;', re.M)
 ANY_RT = re.compile(r'^\s*location\s+[^\n{]*realtime[^\n{]*\{', re.M | re.I)
 LOG_OFF = re.compile(r'^[ \t]*access_log[ \t]+off;[ \t]*$', re.M)
+TLS_SET = "set $spark_realtime_transport \"$scheme:$uri\";"
+TLS_GATE = "if ($spark_realtime_transport ~ \"^http:/realtime/v1/websocket(?:/|$)\") { return 403; }"
+def has_tls_gate(body):
+    lines=[line.strip() for line in body.splitlines()]
+    return lines.count(TLS_SET)==1 and lines.count(TLS_GATE)==1 and lines.index(TLS_SET)<lines.index(TLS_GATE)
+
 def blocks(text):
     matches=list(LOCATION.finditer(text))
     if len(matches) != len(list(ANY_RT.finditer(text))):
@@ -25,6 +31,11 @@ def render(text):
         new=DIRECT.sub(lambda _: start.group(1)+"    proxy_pass http://127.0.0.1:8098;", body)
         if not LOG_OFF.search(new):
             new="\n"+start.group(1)+"    access_log off;"+new
+        if not has_tls_gate(new):
+            if "$spark_realtime_transport" in new:
+                raise SystemExit("REFUSED: unrecognized Realtime transport gate")
+            indent=start.group(1)+"    "
+            new="\n"+indent+TLS_SET+"\n"+indent+TLS_GATE+new
         edits.append((start.end(),end.start(),new))
     for a,b,v in reversed(edits): text=text[:a]+v+text[b:]
     return text,len(edits)
@@ -34,8 +45,8 @@ def check():
     count=0
     for _,_,body in blocks(result.stdout):
         count+=1
-        if not GUARDED.search(body) or len(ALL_PROXY.findall(body))!=1 or not LOG_OFF.search(body):
-            raise SystemExit("REFUSED: active Realtime route bypasses guard or logs requests")
+        if not GUARDED.search(body) or len(ALL_PROXY.findall(body))!=1 or not LOG_OFF.search(body) or not has_tls_gate(body):
+            raise SystemExit("REFUSED: active Realtime route bypasses guard, lacks WSS gate or logs requests")
     if not count: raise SystemExit("REFUSED: no explicit Realtime routes")
     print("REALTIME_ROUTE_GUARDED="+str(count))
 def main():

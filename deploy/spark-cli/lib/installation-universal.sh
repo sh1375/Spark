@@ -44,7 +44,7 @@ spark_universal_studio_health() {
   local dashboard_user dashboard_password
   dashboard_user="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_USERNAME)"
   dashboard_password="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_PASSWORD)"
-  dashboard_user="${dashboard_user:-supabase}"
+  spark_dashboard_username_valid "$dashboard_user" || { fail "DASHBOARD_USERNAME missing or invalid; explicit Studio repair required."; return 1; }
   [[ -n "$dashboard_password" ]] || return 1
   curl --noproxy '*' -fsSL --connect-timeout 5 --max-time 15 \
     -u "${dashboard_user}:${dashboard_password}" \
@@ -55,7 +55,7 @@ spark_universal_studio_gateway_health() {
   local dashboard_user dashboard_password
   dashboard_user="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_USERNAME)"
   dashboard_password="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_PASSWORD)"
-  dashboard_user="${dashboard_user:-supabase}"
+  spark_dashboard_username_valid "$dashboard_user" || { fail "DASHBOARD_USERNAME missing or invalid; explicit Studio repair required."; return 1; }
   [[ -n "$dashboard_password" ]] || return 1
   curl --noproxy '*' -fsSL --connect-timeout 5 --max-time 15 \
     -u "${dashboard_user}:${dashboard_password}" \
@@ -108,7 +108,7 @@ show_studio_connection_info() {
   require_file "${SUPABASE_ROOT}/.env" || return 1
   dashboard_user="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_USERNAME)"
   dashboard_password="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_PASSWORD)"
-  dashboard_user="${dashboard_user:-supabase}"
+  spark_dashboard_username_valid "$dashboard_user" || { fail "DASHBOARD_USERNAME missing or invalid; explicit Studio repair required."; return 1; }
   [[ -n "$dashboard_password" ]] || { fail "DASHBOARD_PASSWORD not found."; return 1; }
   host="$(spark_universal_studio_host)"
   state="CLOSED"; studio_external_is_open && state="OPEN"
