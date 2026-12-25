@@ -30,7 +30,7 @@ def signup(tag):
     return result
 def seed(session,expired=False,enrollment=False):
     c=claims(session["access_token"]);raw=os.urandom(32)
-    status,d=rest("/rpc/spark_test_seed_sms_exchange_fixture",SERVICE,{"p_user_id":c["sub"],"p_session_id":c["session_id"],"p_proof_hash":hashlib.sha256(raw).hexdigest(),"p_expired":expired,"p_enrollment":enrollment})
+    status,d=rest("/rpc/spark_test_seed_sms_exchange_fixture",SERVICE,{"p_user_id":c["sub"],"p_session_id":c["session_id"],"p_proof_hash":hashlib.sha256(raw).hexdigest(),"p_expired":expired,"p_enrollment":enrollment,"p_generation":generation(session["access_token"])})
     assert status==200 and d.get("ok"),("synthetic challenge/proof seed failed",status)
     return raw.hex()
 def exchange(session,proof):return auth("/spark/sms-mfa-exchange",session["access_token"],{"proof":proof})
@@ -46,10 +46,10 @@ def old_denied(old):
     deny(auth("/user",old["access_token"])[0],"old native access")
     deny(canonical(old["access_token"])[0],"old REST generation")
     deny(auth("/token?grant_type=refresh_token",data={"refresh_token":old["refresh_token"]})[0],"old native refresh")
-def positive_new(old,issued):
+def positive_new(old,issued,expected_aal="aal1"):
     assert issued.get("access_token") and issued.get("refresh_token"),"new native credentials missing"
     assert issued["access_token"]!=old["access_token"] and issued["refresh_token"]!=old["refresh_token"]
-    assert generation(issued["access_token"])==1 and claims(issued["access_token"]).get("aal")=="aal1","native SMS generation/assurance mismatch"
+    assert generation(issued["access_token"])==generation(old["access_token"])+1 and claims(issued["access_token"]).get("aal")==expected_aal,"native SMS generation/assurance mismatch"
     assert claims(issued["access_token"])["session_id"]==claims(old["access_token"])["session_id"],"unexpected native sid replacement"
     assert auth("/user",issued["access_token"])[0]==200,"new native access denied"
     assert canonical(issued["access_token"])==(200,ALLOW_LEVEL),"new generation authorization denied"
@@ -91,3 +91,20 @@ assert status==200,("enrollment exchange",status)
 positive_new(enrolled_old,enrolled_new);old_denied(enrolled_old)
 deny(exchange(enrolled_new,enrolled_proof)[0],"enrollment proof replay")
 print("SMS_MFA_NATIVE_ENROLLMENT_EXCHANGE_PASS")
+
+if not GRANT_ONLY:
+    # Begin actual switch from currently authorized SMS to TOTP.
+    status, intent=rest("/rpc/begin_mfa_method_switch",renewed["access_token"],{"p_to_method":"totp"})
+    assert status==200 and intent.get("ok") and intent.get("requires_current_factor_proof"),("actual begin switch",status,intent.get("error"))
+    intent_id=intent["intent_id"]
+    status, before=rest("/rpc/confirm_mfa_method_switch_current",renewed["access_token"],{"p_intent_id":intent_id})
+    assert status==200 and before.get("error")=="CURRENT_FACTOR_PROOF_REQUIRED",("stale MFA proof accepted",status,before.get("error"))
+    stepup=seed(renewed)
+    status, before=rest("/rpc/confirm_mfa_method_switch_current",renewed["access_token"],{"p_intent_id":intent_id})
+    assert status==200 and before.get("error")=="CURRENT_FACTOR_PROOF_REQUIRED",("unexchanged OTP proof accepted",status,before.get("error"))
+    status, stepped=exchange(renewed,stepup)
+    assert status==200,("fresh SMS switch proof exchange",status)
+    positive_new(renewed,stepped);old_denied(renewed)
+    status, confirmed=rest("/rpc/confirm_mfa_method_switch_current",stepped["access_token"],{"p_intent_id":intent_id})
+    assert status==200 and confirmed.get("ok") and confirmed.get("current_method_verified_at"),("actual switch current confirmation",status,confirmed.get("error"))
+    print("SMS_MFA_NATIVE_SWITCH_CURRENT_PROOF_PASS")
