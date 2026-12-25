@@ -1,6 +1,7 @@
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckSquare, FileText, FolderKanban, Link2, Plus, Trash2, Upload, Bell, Clock3, GitBranch } from 'lucide-react';
+import { messages, type Failure } from '../../../supabase/functions/_shared/chatPolicy';
 import { TASK_ATTACHMENT_ACCEPT, taskFileMetadata } from '../../lib/taskAttachmentValidation';
 import { supabase } from '../../lib/supabase';
 import toast from 'react-hot-toast';
@@ -96,23 +97,26 @@ export function ActionCapabilitiesPanel({ task, onTaskChanged }: { task: Capabil
     if (!admission.ok) return toast.error(admission.message);
     setBusy(true);
     try {
-      const { data: auth } = await supabase.auth.getUser();
-      const uid = auth.user?.id;
-      if (!uid) throw new Error('no-user');
-      const safeName = file.name.replace(/[^a-zA-Z0-9._\-\u0600-\u06FF]/g, '_');
-      const path = `${uid}/${task.id}/${crypto.randomUUID()}-${safeName}`;
-      const { error: upErr } = await supabase.storage.from('task-attachments').upload(path, file, { upsert: false, contentType: admission.mime });
-      if (upErr) throw upErr;
-      const { error: rowErr } = await supabase.from('task_attachments').insert({ task_id: task.id, file_name: file.name, file_path: path, file_size: file.size, mime_type: admission.mime });
-      if (rowErr) {
-        await supabase.storage.from('task-attachments').remove([path]);
-        throw rowErr;
+      const { data: session }=await supabase.auth.getSession();
+      const token=session?.session?.access_token;
+      if(!token) throw new Error(messages.ACCESS);
+      const query=new URLSearchParams({task:task.id,size:String(file.size)});
+      const response=await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/task-attachment-upload?${query}`,{
+        method:'POST',
+        headers:{Authorization:`Bearer ${token}`,apikey:import.meta.env.VITE_SUPABASE_ANON_KEY,
+          'Content-Type':admission.mime,'X-Spark-File-Name':encodeURIComponent(file.name)},
+        body:file,
+      });
+      if(!response.ok){
+        const err=await response.json().catch(()=>({}));
+        const code=typeof err.error==='string'?err.error:'UNKNOWN';
+        throw new Error(Object.prototype.hasOwnProperty.call(messages,code)?messages[code as Failure]:'بارگذاری فایل ناموفق بود');
       }
       toast.success('فایل اضافه شد');
       await load();
     } catch (error) {
       console.error('[action-capabilities] upload failed', error);
-      toast.error('بارگذاری فایل ناموفق بود');
+      toast.error(error instanceof Error ? error.message : 'بارگذاری فایل ناموفق بود');
     } finally {
       setBusy(false);
     }

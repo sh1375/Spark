@@ -50,6 +50,21 @@ def protect_upload(match):
         return route
     return route.replace('client_max_body_size 50m;', 'client_max_body_size 50m;\n        proxy_request_buffering off;\n        proxy_buffering off;\n        proxy_set_header X-Spark-Client-IP $remote_addr;')
 text = re.sub(r'(?ms)^    location = /functions/v1/chat-attachment-upload \{.*?^    }', protect_upload, text)
+# Business attachment endpoints use the same validated upstream boundary and
+# scanner timeout as chat. Task bodies are raw 50MiB; minutes use multipart.
+def ensure_business_upload(match):
+    route = match.group(0)
+    begin = text.rfind('server {', 0, match.start())
+    end = text.find('\n}', match.end())
+    if begin < 0 or end < 0:
+        raise SystemExit('Cannot identify upload server boundary')
+    server = text[begin:end]
+    for slug, limit in [('task-attachment-upload','50m'),('minutes-attachment-upload','21m')]:
+        if f'location = /functions/v1/{slug} ' not in server:
+            route += '\n\n' + match.group(0).replace('/chat-attachment-upload','/'+slug).replace('client_max_body_size 50m;',f'client_max_body_size {limit};')
+    return route
+text = re.sub(r'(?ms)^    location = /functions/v1/chat-attachment-upload \{.*?^    }', ensure_business_upload, text)
+
 if marker in text or os.environ['UPLOAD_ONLY']=='1':
     path.write_text(text, encoding='utf-8')
     raise SystemExit(0)
@@ -106,6 +121,34 @@ routes = r'''
     location = /functions/v1/chat-attachment-upload {
         proxy_read_timeout 130s;
         client_max_body_size 50m;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_set_header X-Spark-Client-IP $remote_addr;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location = /functions/v1/task-attachment-upload {
+        proxy_read_timeout 130s;
+        client_max_body_size 50m;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_set_header X-Spark-Client-IP $remote_addr;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location = /functions/v1/minutes-attachment-upload {
+        proxy_read_timeout 130s;
+        client_max_body_size 21m;
         proxy_request_buffering off;
         proxy_buffering off;
         proxy_set_header X-Spark-Client-IP $remote_addr;

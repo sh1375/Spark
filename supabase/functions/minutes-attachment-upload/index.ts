@@ -1,3 +1,5 @@
+import { inspectBusinessAttachment } from "../_shared/businessAttachmentScan.ts";
+import { extension } from "../_shared/chatPolicy.ts";
 import { validateMinutesPayload } from "../_shared/minutesPayload.ts";
 import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
@@ -24,6 +26,7 @@ Deno.serve(withCors(async (req: Request) => {
     return json({ error: "Method not allowed" }, 405);
   }
 
+  const deadline=performance.now()+110_000;
   const authResult = await requireFullAuthAccess(req);
   if (!authResult.ok) return deniedResponse();
 
@@ -93,6 +96,12 @@ Deno.serve(withCors(async (req: Request) => {
   if (!validateMinutesPayload(body.original_filename, body.mime_type, file.type, bytes)) {
     return json({ error: "INVALID_FORMAT" }, 415);
   }
+  // A caller-visible minute must exist before consuming scanner resources.
+  // Existing begin RPC below remains the definitive write authorization.
+  const { data: visibleMinute, error: visibleErr }=await authResult.userClient!.from("minutes").select("id").eq("id",body.minute_id).maybeSingle();
+  if(visibleErr||!visibleMinute)return json({error:"ACCESS"},403);
+  const scanned=await inspectBusinessAttachment(bytes,extension(body.original_filename),body.mime_type,deadline);
+  if(!scanned.ok)return json({error:scanned.code},scanned.status);
   // Existing begin RPC validates the owner/target, publication state, extension and MIME,
   // and derives the trusted storage path. No caller-supplied path is accepted.
   const adminClient = createClient(supabaseUrl, serviceRoleKey);

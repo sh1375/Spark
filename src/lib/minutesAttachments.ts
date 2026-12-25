@@ -118,6 +118,11 @@ function translateRpcError(msg?: string): string {
   if (msg.includes('INVALID_INPUT')) return 'نام فایل یا اطلاعات نامعتبر است.';
   if (msg.includes('INVALID_KIND')) return 'نوع پیوست نامعتبر است.';
   if (msg.includes('INVALID_EXTENSION')) return 'پسوند فایل مجاز نیست. فایل باید یکی از انواع pdf, doc, docx, xls, xlsx, ppt, pptx, jpg, jpeg, png, webp, txt, zip باشد.';
+  if (msg.includes('MALWARE')) return 'آنتی‌ویروس محتوای آلوده یا مشکوک شناسایی کرد. فایل ارسال نشد.';
+  if (msg.includes('SCANNER')) return 'سرویس بررسی امنیت فایل موقتاً در دسترس نیست. لطفاً بعداً تلاش کنید.';
+  if (msg.includes('BUSY')) return 'ظرفیت بررسی تکمیل است. کمی بعد تلاش کنید.';
+  if (msg.includes('SCAN_LIMIT') || msg.includes('ARCHIVE_CONTENT') || msg.includes('ENCRYPTED_CONTENT')) return 'بررسی کامل فایل ممکن نیست؛ حجم، ساختار یا رمز فایل را بررسی کنید.';
+  if (msg.includes('CONTENT') || msg.includes('FORMAT')) return 'فرمت یا محتوای فایل در بررسی امنیتی رد شد.';
   if (msg.includes('INVALID_FORMAT')) return 'محتوای فایل با نوع یا پسوند اعلام‌شده سازگار نیست.';
   if (msg.includes('INVALID_MIME')) return 'نوع فایل مجاز نیست.';
   if (msg.includes('AUTH_REQUIRED')) return 'برای بارگذاری پیوست باید وارد شوید.';

@@ -1,0 +1,4 @@
+-- Explicit risk-approved operator rollback only; this reopens direct task bytes.
+-- Do not remove any existing membership, SELECT, or DELETE policy.
+DROP POLICY IF EXISTS spark_task_attachment_server_insert ON storage.objects;
+DROP POLICY IF EXISTS spark_task_attachment_server_update ON storage.objects;
