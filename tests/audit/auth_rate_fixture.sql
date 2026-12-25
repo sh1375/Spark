@@ -26,7 +26,7 @@ BEGIN
    END IF;
    IF has_function_privilege('anon',f,'EXECUTE') OR has_function_privilege('authenticated',f,'EXECUTE')
       OR NOT has_function_privilege('service_role',f,'EXECUTE') THEN
-     RAISE EXCEPTION 'BLOCKED: RPC execution boundary mismatch';
+     RAISE EXCEPTION 'BLOCKED: RPC execution boundary mismatch signature=% anon=% authenticated=% service=%', f, has_function_privilege('anon',f,'EXECUTE'), has_function_privilege('authenticated',f,'EXECUTE'), has_function_privilege('service_role',f,'EXECUTE');
    END IF;
  END LOOP;
  IF pg_get_function_result('public.consume_password_login_rate_limit_v1(text,text,text,integer,integer,integer)'::regprocedure) NOT IN ('json','jsonb') THEN
@@ -42,7 +42,7 @@ BEGIN
       RAISE EXCEPTION 'BLOCKED: unreviewed table trigger';
    END IF;
    IF has_table_privilege('anon',r,'SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('authenticated',r,'SELECT,INSERT,UPDATE,DELETE') THEN
-      RAISE EXCEPTION 'BLOCKED: private rate table grants mismatch';
+      RAISE EXCEPTION 'BLOCKED: private rate table grants mismatch relation=% anon=% authenticated=%', r, has_table_privilege('anon',r,'SELECT,INSERT,UPDATE,DELETE'), has_table_privilege('authenticated',r,'SELECT,INSERT,UPDATE,DELETE');
    END IF;
  END LOOP;
  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='private.password_login_rate_limit'::regclass AND attname='identifier_hash' AND atttypid='text'::regtype)

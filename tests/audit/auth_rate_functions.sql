@@ -12,7 +12,7 @@ FROM pg_proc p WHERE oid IN (
  'public.consume_password_login_rate_limit_v1(text,text,text,integer,integer,integer)'::regprocedure,
  'public.consume_phone_otp_login_rate_limit_v2(text,text,text,integer,integer,integer)'::regprocedure
 );
-SELECT format('REVOKE ALL ON FUNCTION %s FROM PUBLIC;',p.oid::regprocedure)
+SELECT format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role;',p.oid::regprocedure)
 FROM pg_proc p WHERE oid IN (
  'public.consume_password_login_rate_limit_v1(text,text,text,integer,integer,integer)'::regprocedure,
  'public.consume_phone_otp_login_rate_limit_v2(text,text,text,integer,integer,integer)'::regprocedure
