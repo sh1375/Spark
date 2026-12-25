@@ -32,6 +32,7 @@ with open(out,"w",encoding="utf-8") as f:
     f.write("SPARK_RT_ANON_KEY="+values[0]+"\nSPARK_RT_ORIGINS="+origin+"\nSPARK_RT_BIND_HOST=127.0.0.1\nSPARK_RT_PORT=8098\n")
 os.chmod(out,0o600)
 PY
+python3 -B "$source/test_route.py"
 # Direct native gateway/listener must not be externally published.
 if ss -H -ltn | awk '$4 ~ /:(4000|8000|8098)$/ && $4 !~ /^127\.0\.0\.1:/ && $4 !~ /^\[::1\]:/ { bad=1 } END { exit bad?0:1 }'; then
  echo "REFUSED: nonloopback native or guard listener"; exit 66
@@ -59,7 +60,7 @@ start_guard() {
   --user 65532:65532 --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m \
   --cap-drop ALL --security-opt no-new-privileges --memory 512m --pids-limit 128 \
   --env-file "$env" -e DENO_DIR=/tmp/deno -v "$release:/guard:ro" --entrypoint deno "$image" \
-  run --no-remote --allow-env --allow-net=127.0.0.1:8000,127.0.0.1:8098 /guard/server.ts >/dev/null
+  run --no-remote --allow-env=SPARK_RT_ANON_KEY,SPARK_RT_AUTH_URL,SPARK_RT_WEBSOCKET_UPSTREAM,SPARK_RT_BROADCAST_UPSTREAM,SPARK_RT_ORIGINS,SPARK_RT_BIND_HOST,SPARK_RT_PORT --allow-net=127.0.0.1:8000,127.0.0.1:8098 /guard/server.ts >/dev/null
 }
 restore_guard() {
  docker rm -f "$name" >/dev/null 2>&1 || true
