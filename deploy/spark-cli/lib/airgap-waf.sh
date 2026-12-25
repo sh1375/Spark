@@ -176,6 +176,10 @@ server {
     location ^~ /storage/v1/object/sign/minutes-attachments/ { return 403; }
     location = /storage/v1/object/upload/sign/minutes-attachments { return 403; }
     location ^~ /storage/v1/object/upload/sign/minutes-attachments/ { return 403; }
+    location = /storage/v1/object/sign/task-attachments { return 403; }
+    location ^~ /storage/v1/object/sign/task-attachments/ { return 403; }
+    location = /storage/v1/object/upload/sign/task-attachments { return 403; }
+    location ^~ /storage/v1/object/upload/sign/task-attachments/ { return 403; }
 
     location ^~ /storage/v1/ {
         client_max_body_size 50m;
@@ -276,6 +280,10 @@ server {
     location ^~ /storage/v1/object/sign/minutes-attachments/ { return 403; }
     location = /storage/v1/object/upload/sign/minutes-attachments { return 403; }
     location ^~ /storage/v1/object/upload/sign/minutes-attachments/ { return 403; }
+    location = /storage/v1/object/sign/task-attachments { return 403; }
+    location ^~ /storage/v1/object/sign/task-attachments/ { return 403; }
+    location = /storage/v1/object/upload/sign/task-attachments { return 403; }
+    location ^~ /storage/v1/object/upload/sign/task-attachments/ { return 403; }
 
     location ^~ /storage/v1/ {
         client_max_body_size 50m;

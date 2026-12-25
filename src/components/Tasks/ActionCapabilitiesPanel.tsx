@@ -116,9 +116,18 @@ export function ActionCapabilitiesPanel({ task, onTaskChanged }: { task: Capabil
   };
 
   const openAttachment = async (a: Attachment) => {
-    const { data, error } = await supabase.storage.from('task-attachments').createSignedUrl(a.file_path, 300);
-    if (error || !data?.signedUrl) return toast.error('دریافت فایل ناموفق بود');
-    window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+    // The existing private-bucket SELECT policy authorizes this request.
+    const { data, error } = await supabase.storage.from('task-attachments').download(a.file_path);
+    if (error || !data) return toast.error('دریافت فایل ناموفق بود');
+    const url = URL.createObjectURL(data);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = a.file_name;
+    document.body.appendChild(link);
+    try { link.click(); } finally {
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
   };
 
   const deleteAttachment = async (a: Attachment) => {
