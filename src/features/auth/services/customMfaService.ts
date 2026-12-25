@@ -1,4 +1,5 @@
 import { supabase } from '../../../lib/supabase';
+import { exchangeSmsMfaProof } from './smsExchangeClient';
 import type { CustomMfaChallengeResponse, CustomMfaFactor, CustomMfaGrantResponse } from '../types/customMfa';
 
 async function invoke<T>(body: Record<string, unknown>): Promise<T> {
@@ -30,8 +31,20 @@ export function createCustomMfaChallenge(factorType: Exclude<CustomMfaFactor, 't
   return invoke<CustomMfaChallengeResponse>({ mode: 'create', factor_type: factorType });
 }
 
-export function verifyCustomMfaChallenge(challengeId: string, code: string): Promise<CustomMfaGrantResponse> {
-  return invoke<CustomMfaGrantResponse>({ mode: 'verify', challenge_id: challengeId, code });
+export async function verifyCustomMfaChallenge(challengeId: string, code: string): Promise<CustomMfaGrantResponse> {
+  const result = await invoke<CustomMfaGrantResponse & {exchange_proof?: string}>({ mode: 'verify', challenge_id: challengeId, code });
+  if (!result.ok) return result;
+  if (!result.exchange_proof) throw new Error('MFA_EXCHANGE_FAILED');
+  await exchangeSmsMfaProof(result.exchange_proof, {
+    publicApiKey: import.meta.env.VITE_SUPABASE_ANON_KEY as string,
+    request: fetch,
+    getAccessToken: async () => (await supabase.auth.getSession()).data.session?.access_token ?? null,
+    saveSession: async (credentials) => {
+      const {data,error} = await supabase.auth.setSession(credentials);
+      return !error && Boolean(data.session);
+    },
+  });
+  return {ok:true};
 }
 
 export function verifyCustomMfaRecovery(code: string): Promise<CustomMfaGrantResponse> {

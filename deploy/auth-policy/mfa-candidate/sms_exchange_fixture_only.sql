@@ -1,0 +1,41 @@
+-- TEST ONLY. Install only in disposable schema-backed native fixture.
+-- Deliberate database marker required; no production test RPC is permissible.
+CREATE FUNCTION public.spark_test_seed_sms_exchange_fixture(p_user_id uuid,p_session_id uuid,p_proof_hash text,p_expired boolean DEFAULT false)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_challenge jsonb; v_result jsonb; v_otp text; v_phone text;
+BEGIN
+ IF current_setting('spark.sms_exchange_fixture',true) IS DISTINCT FROM 'enabled'
+ OR NOT EXISTS(SELECT 1 FROM auth.users u JOIN auth.sessions a ON a.user_id=u.id
+  WHERE u.id=p_user_id AND a.id=p_session_id AND u.email LIKE 'spark-sms-exchange-fixture-%@example.invalid'
+  AND a.spark_auth_generation=0)
+ THEN RAISE EXCEPTION 'Disposable fixture only' USING ERRCODE='42501'; END IF;
+ v_otp:=encode(extensions.digest('synthetic-otp:'||p_session_id::text,'sha256'),'hex');
+ v_phone:=encode(extensions.digest('synthetic-factor:'||p_user_id::text,'sha256'),'hex');
+ PERFORM set_config('app.account_lifecycle_write','true',true);
+ INSERT INTO public.profiles(user_id,full_name,is_admin,account_status,is_active,profile_completion_status,registration_source,mfa_method,mfa_enrollment_required)
+ VALUES(p_user_id,'Disposable SMS exchange fixture',false,'ACTIVE',true,'COMPLETE','imported','sms',true)
+ ON CONFLICT(user_id) DO UPDATE SET full_name=excluded.full_name,is_admin=false,account_status='ACTIVE',is_active=true,
+ profile_completion_status='COMPLETE',registration_source='imported',mfa_method='sms',mfa_enrollment_required=true;
+ PERFORM set_config('app.account_lifecycle_write','false',true);
+ IF NOT EXISTS(SELECT 1 FROM public.custom_mfa_factors WHERE user_id=p_user_id AND factor_type='sms' AND factor_status='active') THEN
+  INSERT INTO public.custom_mfa_factors(user_id,factor_type,factor_status,phone_hash,metadata) VALUES(p_user_id,'sms','active',v_phone,'{}');
+ END IF;
+ INSERT INTO public.session_security_state(session_id,user_id,auth_epoch,idle_expiry_at,absolute_expiry_at)
+ SELECT p_session_id,p_user_id,p.auth_epoch,now()+interval '1 hour',now()+interval '2 hours' FROM public.profiles p WHERE p.user_id=p_user_id
+ ON CONFLICT(session_id) DO UPDATE SET idle_expiry_at=excluded.idle_expiry_at,absolute_expiry_at=excluded.absolute_expiry_at,auth_epoch=excluded.auth_epoch;
+ INSERT INTO private.password_gateway_session_authorizations(session_id,user_id,login_method,identifier_hash,ip_hash,auth_session_created_at)
+ SELECT p_session_id,p_user_id,'email',encode(extensions.digest('fixture-email','sha256'),'hex'),encode(extensions.digest('fixture-ip','sha256'),'hex'),now()
+ ON CONFLICT DO NOTHING;
+ v_challenge:=public.create_sms_mfa_challenge_v3(p_user_id,p_session_id,v_otp,v_phone,'login');
+ IF v_challenge->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Fixture challenge failed'; END IF;
+ v_result:=public.spark_consume_sms_mfa_exchange_v1(p_user_id,p_session_id,(v_challenge->>'challenge_id')::uuid,v_otp,0,p_proof_hash);
+ IF v_result->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Fixture consume failed'; END IF;
+ IF p_expired THEN UPDATE private.spark_sms_mfa_exchange_proofs SET expires_at=now()-interval '1 second'
+ WHERE proof_hash=p_proof_hash AND user_id=p_user_id AND session_id=p_session_id; END IF;
+ RETURN jsonb_build_object('ok',true);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.spark_test_seed_sms_exchange_fixture(uuid,uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role,supabase_auth_admin;
+GRANT EXECUTE ON FUNCTION public.spark_test_seed_sms_exchange_fixture(uuid,uuid,text,boolean) TO service_role;
+NOTIFY pgrst,'reload schema';
