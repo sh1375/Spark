@@ -303,11 +303,12 @@ export function ReportsPage() {
 
     setExporting(true);
     try {
-      const { data } = await supabase.from('meetings').select(REPORT_FIELDS.filter(field => selectedFields.includes(field.key)).map(field => field.key).join(','));
+      const { data, error } = await supabase.from('meetings').select(REPORT_FIELDS.filter(field => selectedFields.includes(field.key)).map(field => field.key).join(','));
+      if (error) throw error;
       const rows = (data || []).map(mtg => {
         const row: Record<string, string> = {};
         selectedFields.forEach(field => {
-          const value = (mtg as Record<string, unknown>)[field];
+          const value = (mtg as unknown as Record<string, unknown>)[field];
           if (field === 'request_date') {
             row['تاریخ جلسه'] = moment(value).format('jYYYY/jMM/jDD HH:mm');
           } else if (field === 'priority') {

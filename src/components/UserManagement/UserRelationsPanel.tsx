@@ -21,12 +21,14 @@ function UserRelationsPanel({ user, onBack, allProfiles }: { user: AdminProfile;
 
   const load = async () => {
     if (!liveRefreshRef.current) setLoading(true);
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('user_access_relations')
       .select('id,user_id,related_user_id,relation_type,note,created_at')
       .or(`user_id.eq.${user.user_id},related_user_id.eq.${user.user_id}`)
       .order('created_at', { ascending: false });
-    setRelations((data || []) as Relation[]);
+    if (error) { toast.error('خواندن ارتباط‌ها ممکن نشد'); setLoading(false); return; }
+    // The deployed schema includes note (validated by the read-only projection catalog check).
+    setRelations((data || []) as unknown as Relation[]);
     setLoading(false);
   };
 
