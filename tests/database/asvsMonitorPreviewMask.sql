@@ -1,16 +1,23 @@
 -- Run after migration. Synthetic users and messages only, rolled back.
+\set ON_ERROR_STOP on
 begin;
 create temp table monitor_test_users as select gen_random_uuid() user_id, gen_random_uuid() session_id,n from generate_series(1,3)n;
 grant select on monitor_test_users to authenticated;
 insert into auth.users(id,created_at,updated_at,raw_app_meta_data,raw_user_meta_data)
 select user_id,now(),now(),'{}','{}' from monitor_test_users;
 insert into public.profiles(user_id,full_name,is_admin,account_status,is_active,profile_completion_status,registration_source)
-select user_id,'Temporary monitor preview fixture',n=3,'ACTIVE',true,'COMPLETE','imported' from monitor_test_users;
+select user_id,'Temporary monitor preview fixture',n=3,'ACTIVE',true,'COMPLETE','imported' from monitor_test_users
+on conflict (user_id) do update set full_name=excluded.full_name,is_admin=excluded.is_admin,
+  account_status=excluded.account_status,is_active=excluded.is_active,
+  profile_completion_status=excluded.profile_completion_status,registration_source=excluded.registration_source;
 insert into auth.sessions(id,user_id,created_at,updated_at,aal)
 select session_id,user_id,now(),now(),'aal1' from monitor_test_users;
 insert into public.session_security_state(session_id,user_id,auth_epoch,idle_expiry_at,absolute_expiry_at)
 select s.session_id,s.user_id,p.auth_epoch,now()+interval '1 hour',now()+interval '2 hours'
 from monitor_test_users s join public.profiles p on p.user_id=s.user_id;
+insert into private.password_gateway_session_authorizations(session_id,user_id,login_method,identifier_hash,ip_hash,auth_session_created_at)
+select session_id,user_id,'email',encode(extensions.digest('monitor-preview-fixture','sha256'),'hex'),encode(extensions.digest('monitor-test-ip','sha256'),'hex'),now()
+from monitor_test_users on conflict do nothing;
 create temp table monitor_test_dialog as select gen_random_uuid() conversation_id,gen_random_uuid() channel_id;
 grant select on monitor_test_dialog to authenticated;
 insert into public.chat_conversations(id,participant_a,participant_b,created_by)

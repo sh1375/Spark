@@ -8,7 +8,10 @@ create temp table preview_users as select gen_random_uuid() id,n from generate_s
 insert into auth.users(id,created_at,updated_at,raw_app_meta_data,raw_user_meta_data)
 select id,now(),now(),'{}','{}' from preview_users;
 insert into public.profiles(user_id,full_name,account_status,is_active,profile_completion_status,registration_source)
-select id,'Temporary confidentiality preview fixture','ACTIVE',true,'COMPLETE','imported' from preview_users;
+select id,'Temporary confidentiality preview fixture','ACTIVE',true,'COMPLETE','imported' from preview_users
+on conflict (user_id) do update set full_name=excluded.full_name,
+  account_status=excluded.account_status,is_active=excluded.is_active,
+  profile_completion_status=excluded.profile_completion_status,registration_source=excluded.registration_source;
 create temp table preview_scopes as select gen_random_uuid() conversation_id,gen_random_uuid() channel_id,n from generate_series(1,2)n;
 insert into public.chat_conversations(id,participant_a,participant_b,created_by)
 select d.conversation_id,a.id,b.id,a.id from preview_scopes d,preview_users a,preview_users b where a.n=1 and b.n=d.n+1;
