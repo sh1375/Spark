@@ -188,7 +188,8 @@ server {
     add_header Referrer-Policy "no-referrer" always;
 
     location ^~ /realtime/v1/ {
-        proxy_pass http://127.0.0.1:8000;
+        access_log off;
+        proxy_pass http://127.0.0.1:8098;
         proxy_http_version 1.1;
         proxy_set_header Upgrade \$http_upgrade;
         proxy_set_header Connection \$spark_connection_upgrade;

@@ -1,3 +1,10 @@
+# Never reload a regenerated native Realtime route after guard enrollment.
+spark_rt_guard_validate_nginx() {
+  [[ ! -f /etc/spark/realtime-guard.env ]] && return 0
+  [[ -f /opt/spark-realtime-guard/route.py ]] || { echo "REFUSED: Realtime guard validator missing"; return 1; }
+  python3 /opt/spark-realtime-guard/route.py --check
+}
+
 update_rollback_runtime() {
   local old_sha="$1" backup="$2"
   warn "Rollback runtime it started."
@@ -14,7 +21,7 @@ update_rollback_runtime() {
   if [[ -f "${SUPABASE_ROOT}/docker-compose.yml" ]]; then
     (cd "$SUPABASE_ROOT" && docker compose build avatar-worker && docker compose up -d --force-recreate functions avatar-worker) || true
   fi
-  nginx -t && systemctl reload nginx || true
+  spark_rt_guard_validate_nginx && nginx -t && systemctl reload nginx || true
 }
 
 prepare_frontend_production_env() {
@@ -150,7 +157,7 @@ update_spark() (
     fi
     git -C "$SPARK_ROOT" reset --hard "$old_sha" >>"$CURRENT_LOG" 2>&1 || true
     (cd "$SUPABASE_ROOT" && docker compose build avatar-worker && docker compose up -d --force-recreate functions avatar-worker) >>"$CURRENT_LOG" 2>&1 || true
-    nginx -t >>"$CURRENT_LOG" 2>&1 && systemctl reload nginx >>"$CURRENT_LOG" 2>&1 || true
+    spark_rt_guard_validate_nginx && nginx -t >>"$CURRENT_LOG" 2>&1 && systemctl reload nginx >>"$CURRENT_LOG" 2>&1 || true
     runtime_switched=0
   }
 
@@ -262,6 +269,10 @@ update_spark() (
     return 1
   fi
   if ! run_logged "Apply Nginx gzip performance profile" spark_apply_nginx_gzip_profile; then
+    rollback_after_switch
+    return 1
+  fi
+  if ! run_logged "Realtime guard route validation" spark_rt_guard_validate_nginx; then
     rollback_after_switch
     return 1
   fi
