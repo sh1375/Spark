@@ -96,10 +96,14 @@ Deno.serve(withCors(async (req: Request) => {
   if (!validateMinutesPayload(body.original_filename, body.mime_type, file.type, bytes)) {
     return json({ error: "INVALID_FORMAT" }, 415);
   }
-  // A caller-visible minute must exist before consuming scanner resources.
-  // Existing begin RPC below remains the definitive write authorization.
-  const { data: visibleMinute, error: visibleErr }=await authResult.userClient!.from("minutes").select("id").eq("id",body.minute_id).maybeSingle();
-  if(visibleErr||!visibleMinute)return json({error:"ACCESS"},403);
+  // Read-only preflight uses exactly the reviewed begin RPC's management,
+  // target and published-state authorization, not merely read visibility.
+  const {data:eligible,error:eligibilityErr}=await authResult.userClient!.rpc("spark_minutes_attachment_preflight_v1",{
+    p_minute_id:body.minute_id,p_agenda_result_id:body.agenda_result_id??null,p_decision_id:body.decision_id??null
+  });
+  if(eligibilityErr)return json({error:"UNAVAILABLE"},503);
+  if(eligible!==true)return json({error:"ACCESS"},403);
+  // Existing begin RPC below remains the definitive fresh write authorization.
   const scanned=await inspectBusinessAttachment(bytes,extension(body.original_filename),body.mime_type,deadline);
   if(!scanned.ok)return json({error:scanned.code},scanned.status);
   // Existing begin RPC validates the owner/target, publication state, extension and MIME,

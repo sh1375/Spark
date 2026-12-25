@@ -49,3 +49,23 @@ CREATE POLICY spark_task_attachment_admitted_metadata ON public.task_attachments
 -- Make these identity/format facts immutable to authenticated users.
 CREATE POLICY spark_task_attachment_immutable_metadata ON public.task_attachments AS RESTRICTIVE
  FOR UPDATE TO authenticated USING (false) WITH CHECK (false);
+
+-- Read-only preflight mirrors the reviewed private minutes begin RPC's exact
+-- membership/target/published conditions, without creating a pending row merely
+-- to decide whether the caller is allowed to consume scanner resources.
+CREATE FUNCTION public.spark_minutes_attachment_preflight_v1(
+ p_minute_id uuid,p_agenda_result_id uuid,p_decision_id uuid
+) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $body$
+ SELECT COALESCE(
+   auth.uid() IS NOT NULL
+   AND private.is_current_session_fully_authorized()
+   AND public.spark_session_is_live_v1()
+   AND public._user_can_manage_minute_content(p_minute_id)
+   AND public._minutes_attachment_target_ok(p_minute_id,p_agenda_result_id,p_decision_id)
+   AND EXISTS(SELECT 1 FROM public.minutes m WHERE m.id=p_minute_id
+     AND (m.status IS DISTINCT FROM 'published' OR public.is_current_user_admin()
+       OR m.secretary_user_id=auth.uid() OR m.chair_user_id=auth.uid())),
+ false)
+$body$;
+REVOKE ALL ON FUNCTION public.spark_minutes_attachment_preflight_v1(uuid,uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.spark_minutes_attachment_preflight_v1(uuid,uuid,uuid) TO authenticated;

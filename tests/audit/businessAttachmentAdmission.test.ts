@@ -39,6 +39,7 @@ test("new upload route keeps authorization and scanner ahead of private write; d
   assert.ok(task.indexOf("if(!verdict.ok)")<task.indexOf('.upload(path,bytes'));
   assert.match(task,/auth\.userClient\.from\("task_attachments"\)\.insert/);
   const min=read("supabase/functions/minutes-attachment-upload/index.ts");
+  assert.ok(min.indexOf("spark_minutes_attachment_preflight_v1")<min.indexOf("await inspectBusinessAttachment"));
   assert.ok(min.indexOf("if(!scanned.ok)")<min.indexOf('"begin_minutes_attachment_upload"'));
   const migration=read("supabase/migrations/20261225150000_task_attachment_server_admission.sql");
   assert.match(migration,/AS RESTRICTIVE\s+FOR INSERT TO anon, authenticated/);
