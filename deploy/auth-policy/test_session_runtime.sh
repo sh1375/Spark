@@ -123,6 +123,9 @@ done
 # Native tables and targeted revocation checks with synthetic data, rolled back.
 docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <"$root/tests/database/asvsTargetedNativeRevoke.sql" >/dev/null
 echo TARGETED_NATIVE_SQL_PASS
+if [[ "${SPARK_TEST_MFA_GENERATION:-0}" == 1 ]]; then
+ docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$root/deploy/auth-policy/mfa-candidate/live_generation_guard.sql"
+fi
 # Prove the actual PostgREST hook from the DB role setting, not a mock gateway.
 docker run -d --name "$rest" --network "$net" --network-alias rest --memory 512m \
   -e "PGRST_DB_URI=postgres://authenticator:$pw@db:5432/postgres" \
@@ -193,5 +196,9 @@ if [[ "${4:-}" == --jwt ]]; then
 fi
 
 if [[ "${4:-}" == --mfa ]]; then
-  docker run --rm -i --network "$net" --entrypoint python3 spark-scanner-local:v3 -B - < "$root/deploy/auth-policy/mfa_native_probe.py"
+  if [[ "${SPARK_TEST_MFA_GENERATION:-0}" == 1 ]]; then
+    docker run --rm -i --network "$net" --entrypoint python3 spark-scanner-local:v3 -B - < "$root/deploy/auth-policy/mfa-candidate/mfa_generation_probe.py"
+  else
+    docker run --rm -i --network "$net" --entrypoint python3 spark-scanner-local:v3 -B - < "$root/deploy/auth-policy/mfa_native_probe.py"
+  fi
 fi
