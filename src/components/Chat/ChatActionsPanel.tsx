@@ -2,6 +2,7 @@ import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { useState, useEffect, useRef } from 'react';
 import { Search, SlidersHorizontal, X, ChevronDown, Clock, Star, Check } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { literalContainsFilter } from '../../lib/postgrestLiteralSearch';
 import { UserAvatar } from './ChatConversationItem';
 import moment from 'moment-jalaali';
 import type { UserProfile, ChatTag } from './types';
@@ -98,7 +99,7 @@ export function ChatActionsPanel({ currentUserId, onClose, onNavigateToMessage }
         .order('created_at', { ascending: false })
         .limit(50);
 
-      if (query.trim()) q = q.ilike('body', `%${query.trim()}%`);
+      if (query.trim()) q = q.filter('body', ...literalContainsFilter(query.trim()));
       if (fromDate) q = q.gte('created_at', fromDate);
 
       // Type-based filters (message_type filters combined with OR if both selected)
