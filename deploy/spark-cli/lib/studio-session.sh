@@ -3,6 +3,8 @@
 # challenge at Nginx once and use a short-lived secure session cookie afterwards.
 
 STUDIO_SESSION_TOKEN_FILE="${CONFIG_DIR}/studio-session.token"
+STUDIO_SESSION_POLICY_FILE="${CONFIG_DIR}/studio-session.policy"
+STUDIO_SESSION_POLICY_VERSION="host-prefix-v1"
 STUDIO_HTPASSWD_FILE="/etc/nginx/.spark-studio.htpasswd"
 STUDIO_SESSION_MAX_AGE=28800
 
@@ -18,14 +20,14 @@ ensure_studio_session_material() {
 
   mkdir -p "$CONFIG_DIR"
   token="$(cat "$STUDIO_SESSION_TOKEN_FILE" 2>/dev/null || true)"
-  # Keep the cookie/map key at 128 bits (32 hex chars). This is cryptographically
-  # sufficient for a random session token and fits Nginx's default map hash bucket
-  # on Ubuntu 24.04 without changing global map_hash_bucket_size.
-  if [[ ! "$token" =~ ^[A-Fa-f0-9]{32}$ ]]; then
+  # A previous configuration emitted the session cookie on 401. Rotate its
+  # token exactly once during the prefix migration; never accept the old value.
+  if [[ ! "$token" =~ ^[A-Fa-f0-9]{32}$ || "$(cat "$STUDIO_SESSION_POLICY_FILE" 2>/dev/null || true)" != "$STUDIO_SESSION_POLICY_VERSION" ]]; then
     token="$(openssl rand -hex 16)" || return 1
-    printf '%s\n' "$token" >"$STUDIO_SESSION_TOKEN_FILE"
+    (umask 077; printf '%s\n' "$token" >"$STUDIO_SESSION_TOKEN_FILE") || return 1
+    (umask 077; printf '%s\n' "$STUDIO_SESSION_POLICY_VERSION" >"$STUDIO_SESSION_POLICY_FILE") || return 1
   fi
-  chmod 600 "$STUDIO_SESSION_TOKEN_FILE"
+  chmod 600 "$STUDIO_SESSION_TOKEN_FILE" "$STUDIO_SESSION_POLICY_FILE"
 
   hash="$(printf '%s\n' "$dashboard_password" | openssl passwd -apr1 -stdin)" || return 1
   printf '%s:%s\n' "$dashboard_user" "$hash" >"$STUDIO_HTPASSWD_FILE"
@@ -34,13 +36,14 @@ ensure_studio_session_material() {
 }
 
 remove_studio_session_material() {
-  rm -f "$STUDIO_SESSION_TOKEN_FILE" "$STUDIO_HTPASSWD_FILE"
+  rm -f "$STUDIO_SESSION_TOKEN_FILE" "$STUDIO_SESSION_POLICY_FILE" "$STUDIO_HTPASSWD_FILE"
 }
 
 studio_session_configured() {
   [[ -s "$STUDIO_SESSION_TOKEN_FILE" ]] || return 1
   [[ -s "$STUDIO_HTPASSWD_FILE" ]] || return 1
-  grep -q 'spark_studio_session' /etc/nginx/sites-available/spark 2>/dev/null || return 1
+  [[ "$(cat "$STUDIO_SESSION_POLICY_FILE" 2>/dev/null || true)" == "$STUDIO_SESSION_POLICY_VERSION" ]] || return 1
+  grep -q '__Host-spark_studio_session' /etc/nginx/sites-available/spark 2>/dev/null || return 1
 }
 
 # runtime-fixes.sh already generates the correct Studio catch-all and keeps all
@@ -68,12 +71,16 @@ token=os.environ['STUDIO_TOKEN_ENV']
 basic=os.environ['STUDIO_BASIC_ENV']
 max_age=os.environ['STUDIO_MAX_AGE_ENV']
 
-session_map=f'''map $cookie_spark_studio_session $spark_studio_auth_realm {{\n    default "Spark Studio";\n    "{token}" off;\n}}\n\n'''
-if 'map $cookie_spark_studio_session $spark_studio_auth_realm' not in s:
+if 'map $cookie_spark_studio_session $spark_studio_auth_realm' in s:
+    raise SystemExit('Legacy Studio cookie map remains; refusing ambiguous configuration')
+# Nginx cookie variables cannot safely represent a hyphenated __Host- name.
+# Match the complete cookie name and exact token using boundary-anchored PCRE.
+session_map=f'''map $http_cookie $spark_studio_auth_realm {{\n    default "Spark Studio";\n    "~(?:^|;[ ]*)__Host-spark_studio_session={token}(?:;|$)" off;\n}}\n\n'''
+if 'map $http_cookie $spark_studio_auth_realm' not in s:
     s=session_map+s
 
 old='''    location / {\n        proxy_pass http://127.0.0.1:8000;\n        proxy_http_version 1.1;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $spark_connection_upgrade;\n        proxy_set_header Host 127.0.0.1:8000;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header X-Forwarded-Port 443;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_read_timeout 3600s;\n    }\n}\n'''
-new=f'''    location / {{\n        auth_basic $spark_studio_auth_realm;\n        auth_basic_user_file /etc/nginx/.spark-studio.htpasswd;\n\n        # This location defines add_header for Set-Cookie, so Nginx 1.24 does\n        # not inherit server-level API security headers. Re-declare them with\n        # always so even the expected 401 Basic Auth challenge is hardened.\n        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;\n        add_header X-Content-Type-Options "nosniff" always;\n        add_header X-Frame-Options "DENY" always;\n        add_header Referrer-Policy "no-referrer" always;\n        add_header Set-Cookie "spark_studio_session={token}; Path=/; Max-Age={max_age}; Secure; HttpOnly; SameSite=Strict" always;\n\n        proxy_pass http://127.0.0.1:8000;\n        proxy_http_version 1.1;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $spark_connection_upgrade;\n        proxy_set_header Host 127.0.0.1:8000;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header X-Forwarded-Port 443;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header Authorization "Basic {basic}";\n        proxy_read_timeout 3600s;\n    }}\n}}\n'''
+new=f'''    location / {{\n        auth_basic $spark_studio_auth_realm;\n        auth_basic_user_file /etc/nginx/.spark-studio.htpasswd;\n\n        # This location defines add_header for Set-Cookie, so Nginx 1.24 does\n        # not inherit server-level API security headers. Re-declare them with\n        # always so even the expected 401 Basic Auth challenge is hardened.\n        # Do NOT use always on Set-Cookie: 401 must never issue a bypass token.\n        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;\n        add_header X-Content-Type-Options "nosniff" always;\n        add_header X-Frame-Options "DENY" always;\n        add_header Referrer-Policy "no-referrer" always;\n        add_header Set-Cookie "__Host-spark_studio_session={token}; Path=/; Max-Age={max_age}; Secure; HttpOnly; SameSite=Strict";\n\n        proxy_pass http://127.0.0.1:8000;\n        proxy_http_version 1.1;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $spark_connection_upgrade;\n        proxy_set_header Host 127.0.0.1:8000;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header X-Forwarded-Port 443;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header Authorization "Basic {basic}";\n        proxy_read_timeout 3600s;\n    }}\n}}\n'''
 pos=s.rfind(old)
 if pos < 0:
     raise SystemExit('Studio catch-all block not found; refusing to modify other Nginx routes')

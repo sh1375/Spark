@@ -320,7 +320,7 @@ grep -q 'SPARK_EDGE_MAIN_ROUTER' "$tmp/lib/runtime-fixes.sh" || {
   echo "Spark offline-safe Edge Runtime router fix is missing." >&2
   exit 1
 }
-grep -q 'spark_studio_session' "$tmp/lib/studio-session.sh" || {
+grep -q '__Host-spark_studio_session' "$tmp/lib/studio-session.sh" || {
   echo "Spark Studio session auth module is missing." >&2
   exit 1
 }
