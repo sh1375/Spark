@@ -1,3 +1,4 @@
+import { validateMinutesPayload } from "../_shared/minutesPayload.ts";
 import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2.111.0";
@@ -85,6 +86,12 @@ Deno.serve(withCors(async (req: Request) => {
       typeof body.original_filename !== "string" || typeof body.mime_type !== "string" ||
       body.original_filename !== file.name || body.size_bytes !== file.size) {
     return json({ error: "INVALID_INPUT" }, 400);
+  }
+  // Reject malformed byte-content before making a pending DB row or Storage write.
+  let bytes: Uint8Array;
+  try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { return json({ error: "INVALID_INPUT" }, 400); }
+  if (!validateMinutesPayload(body.original_filename, body.mime_type, file.type, bytes)) {
+    return json({ error: "INVALID_FORMAT" }, 415);
   }
   // Existing begin RPC validates the owner/target, publication state, extension and MIME,
   // and derives the trusted storage path. No caller-supplied path is accepted.

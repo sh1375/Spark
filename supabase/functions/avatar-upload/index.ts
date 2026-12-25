@@ -1,3 +1,5 @@
+import { avatarDimensions } from "../_shared/avatarDimensions.ts";
+import { boundedMultipart } from "../_shared/boundedMultipart.ts";
 import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2.111.0";
@@ -264,22 +266,14 @@ Deno.serve(withCors(async (req: Request) => {
     return json({ error: "Internal error" }, 500);
   }
 
-  const contentLengthHeader = req.headers.get("Content-Length");
-  if (contentLengthHeader) {
-    const declaredLen = parseInt(contentLengthHeader, 10);
-    if (!Number.isNaN(declaredLen) && declaredLen > MAX_REQUEST_SIZE) {
-      log("warn", { requestId, userId, status: 413, errorCategory: "content_length_exceeded", declaredLen });
-      return json({ error: "Request exceeds size limit" }, 413);
-    }
+  const multipart = await boundedMultipart(req, MAX_REQUEST_SIZE);
+  if (!multipart.ok) {
+    log("warn", { requestId, userId, status: multipart.status, errorCategory: "invalid_multipart" });
+    return json({ error: multipart.status === 413 ? "Request exceeds size limit" : "Invalid form data" }, multipart.status);
   }
-
-  let formData: FormData;
-  try {
-    formData = await req.formData();
-  } catch {
-    log("warn", { requestId, userId, status: 400, errorCategory: "invalid_form" });
+  const formData = multipart.form;
+  if (formData.getAll("file").length !== 1 || formData.getAll("target_user_id").length > 1)
     return json({ error: "Invalid form data" }, 400);
-  }
 
   const file = formData.get("file");
   if (!file || !(file instanceof File)) {
@@ -292,6 +286,9 @@ Deno.serve(withCors(async (req: Request) => {
     typeof targetUserIdRaw === "string" && targetUserIdRaw.trim() !== ""
       ? targetUserIdRaw.trim()
       : null;
+
+  if (file.size === 0) return json({ error: "File is empty" }, 400);
+  if (file.size > MAX_FILE_SIZE) return json({ error: "File exceeds 2 MiB limit" }, 413);
 
   let bytes: Uint8Array;
   try {
@@ -313,6 +310,12 @@ Deno.serve(withCors(async (req: Request) => {
     return json({ error: "Unsupported file type" }, 415);
   }
 
+  const dimensions = avatarDimensions(bytes, detected.ext);
+  if (!dimensions || dimensions[0] < 1 || dimensions[1] < 1 ||
+      dimensions[0] > MAX_DIMENSION || dimensions[1] > MAX_DIMENSION ||
+      dimensions[0] * dimensions[1] > MAX_PIXELS) {
+    return json({ error: "Image dimensions rejected" }, 415);
+  }
   const declaredMime = file.type || "";
   if (declaredMime && !declaredMimeAllowed(declaredMime)) {
     return json({ error: "Declared MIME type not allowed" }, 415);

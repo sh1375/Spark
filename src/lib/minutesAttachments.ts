@@ -118,6 +118,7 @@ function translateRpcError(msg?: string): string {
   if (msg.includes('INVALID_INPUT')) return 'نام فایل یا اطلاعات نامعتبر است.';
   if (msg.includes('INVALID_KIND')) return 'نوع پیوست نامعتبر است.';
   if (msg.includes('INVALID_EXTENSION')) return 'پسوند فایل مجاز نیست. فایل باید یکی از انواع pdf, doc, docx, xls, xlsx, ppt, pptx, jpg, jpeg, png, webp, txt, zip باشد.';
+  if (msg.includes('INVALID_FORMAT')) return 'محتوای فایل با نوع یا پسوند اعلام‌شده سازگار نیست.';
   if (msg.includes('INVALID_MIME')) return 'نوع فایل مجاز نیست.';
   if (msg.includes('AUTH_REQUIRED')) return 'برای بارگذاری پیوست باید وارد شوید.';
   if (msg.includes('begin_failed')) return 'شروع فرآیند بارگذاری ناموفق بود. لطفاً دوباره تلاش کنید.';
