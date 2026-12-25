@@ -348,3 +348,6 @@ upgrade. Any later generic migration runner needs an explicit, audited
 migration-history reconciliation plan; **do not fabricate old execution
 history** merely to silence it. After deploying to production, verify
 the replacement RPCs and required grants separately.
+
+### Historical source archive boundary
+The two November 2 source files are archived byte-for-byte under `deploy/spark-cli/event-center-history/`, not generic migrations. See archive README for exact blob and SHA-256 provenance. The scoped helper's `--check` is read-only independent of these files; `--apply` verifies both staged archives and refuses any contradictory old history/objects or newer global/repair history with missing old registrations before historical DDL. It must not be used as a shortcut around missing history or a downgrade on existing installations.
