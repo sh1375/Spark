@@ -18,6 +18,7 @@ class Context(unittest.TestCase):
         self.assertEqual(count,1)
         self.assertIn('add_header Content-Security-Policy "default-src',new)
         self.assertIn('^/storage/v1/(object|render/image)/',new)
+        self.assertIn('^/storage/v1/object/upload/sign/portal-assets(/|$)',new)
         self.assertIn("sandbox; default-src 'none'; script-src 'none'",new)
         self.assertIn('add_header Content-Security-Policy $spark_storage_context always;',new)
         self.assertEqual(m.render(new,"https://spark.example")[0],new)

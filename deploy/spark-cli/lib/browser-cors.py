@@ -60,6 +60,7 @@ def render(config, raw):
         "    add_header Access-Control-Allow-Origin $spark_browser_allowed_origin always;\n"
         "    add_header Vary Origin always;\n"
         "    set $spark_storage_context \"\";\n"
+        "    if ($uri ~* \"^/storage/v1/object/upload/sign/portal-assets(/|$)\") { return 403; }\n"
         "    if ($uri ~* \"^/storage/v1/(object|render/image)/\") { set $spark_storage_context \"sandbox; default-src 'none'; script-src 'none'; object-src 'none'; frame-ancestors 'none'\"; }\n"
         "    add_header Content-Security-Policy $spark_storage_context always;\n"
         "    " + END + "\n"
