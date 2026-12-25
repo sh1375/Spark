@@ -11,6 +11,10 @@ export interface ChannelConfig {
   ext_supabase_url: string;
   ext_supabase_service_key: string;
   notes: string;
+  bot_token_configured?: boolean;
+  webhook_secret_configured?: boolean;
+  redis_url_configured?: boolean;
+  ext_supabase_service_key_configured?: boolean;
 }
 
 export interface WebhookInfo {

@@ -393,7 +393,14 @@ Deno.serve(withCors(async (req: Request) => {
       table,
       offset,
       limit,
-      rows: data ?? [],
+      // Presence flags are generated from the stored credentials; omit these
+      // derived fields so backups remain restore-compatible across versions.
+      rows: (data ?? []).map((row: Record<string, unknown>) => {
+        const result = { ...row };
+        if (table === 'sms_providers') for (const key of ['api_key_configured','username_configured','password_configured','token_configured']) delete result[key];
+        if (table === 'social_channel_configs') for (const key of ['bot_token_configured','webhook_secret_configured','redis_url_configured','ext_supabase_service_key_configured']) delete result[key];
+        return result;
+      }),
       has_more: Array.isArray(data) && data.length === limit,
     });
   } catch {

@@ -1,3 +1,4 @@
+import { SMS_CREDENTIAL_FIELDS, type SmsCredentialField, writeOnlyCredentialPatch } from '../../lib/writeOnlyCredentials';
 import { secureEndpoint } from "../../../supabase/functions/_shared/smsTransport.ts";
 import { useState } from 'react';
 import { Globe, Save, Loader as Loader2, Eye, EyeOff, Info, ChevronDown } from 'lucide-react';
@@ -28,11 +29,17 @@ export function ProviderForm({ provider, onSave, onCancel }: {
     sender_number: '', is_active: false, username: '', password: '', token: '', is_default: false,
   };
 
-  const [form, setForm] = useState<Partial<SmsProvider>>(provider ? { ...provider } : blankRest);
+  const [form, setForm] = useState<Partial<SmsProvider>>(provider ? { ...provider, api_key: '', username: '', password: '', token: '' } : blankRest);
   const [saving, setSaving] = useState(false);
   const [showPass, setShowPass] = useState(false);
+  const [clearFields, setClearFields] = useState<Set<SmsCredentialField>>(new Set());
 
   const set = (k: keyof SmsProvider, v: any) => setForm(f => ({ ...f, [k]: v }));
+  const credentialPresent = (key: SmsCredentialField) => !clearFields.has(key) && Boolean(form[key]?.trim() || (form.id && form[`${key}_configured`]));
+  const clearControl = (key: SmsCredentialField) => {
+    if (!form.id || !form[`${key}_configured`]) return null;
+    return <label className="flex items-center gap-2 text-xs text-gray-500 mt-1"><input type="checkbox" checked={clearFields.has(key)} onChange={e => { const checked = e.target.checked; if (checked) set(key, ''); setClearFields(old => { const next = new Set(old); checked ? next.add(key) : next.delete(key); return next; }); }} /> پاک کردن مقدار فعلی هنگام ذخیره</label>;
+  };
   const isRahyab = form.provider_type === 'rahyab';
   const isRahyabRest = form.provider_type === 'rahyab_rest';
 
@@ -48,7 +55,7 @@ export function ProviderForm({ provider, onSave, onCancel }: {
       return;
     }
     if (!form.title?.trim()) { toast.error('عنوان الزامی است'); return; }
-    if ((isRahyab || isRahyabRest) && !form.username?.trim() && !form.token?.trim()) {
+    if ((isRahyab || isRahyabRest) && !credentialPresent('username') && !credentialPresent('token')) {
       toast.error('نام کاربری یا توکن الزامی است'); return;
     }
     if ((isRahyab || isRahyabRest) && !form.line_number?.trim()) {
@@ -61,25 +68,22 @@ export function ProviderForm({ provider, onSave, onCancel }: {
       provider_name: form.provider_name || '',
       provider_type: form.provider_type || 'rest',
       api_url: form.api_url || '',
-      api_key: form.api_key || '',
       line_number: form.line_number || '',
       sender_number: form.sender_number || '',
       is_active: form.is_active ?? false,
-      username: form.username || '',
-      password: form.password || '',
-      token: form.token || '',
       is_public_gateway: form.is_public_gateway ?? false,
       is_default: form.is_default ?? false,
+      ...writeOnlyCredentialPatch(SMS_CREDENTIAL_FIELDS, form, clearFields, Boolean(form.id)),
     };
 
     if (form.id) {
-      const { error } = await supabase.from('sms_providers').update({
+      const { data, error } = await supabase.from('sms_providers').update({
         ...payload, updated_at: new Date().toISOString(),
-      }).eq('id', form.id);
-      if (error) { toast.error('خطا در ذخیره'); setSaving(false); return; }
+      }).eq('id', form.id).select('id').maybeSingle();
+      if (error || data?.id !== form.id) { toast.error('خطا در ذخیره'); setSaving(false); return; }
     } else {
-      const { error } = await supabase.from('sms_providers').insert([payload]);
-      if (error) { toast.error('خطا در ایجاد: ' + error.message); setSaving(false); return; }
+      const { data, error } = await supabase.from('sms_providers').insert([payload]).select('id').single();
+      if (error || !data?.id) { toast.error('خطا در ایجاد سرویس‌دهنده'); setSaving(false); return; }
     }
     toast.success(form.id ? 'سرویس‌دهنده ویرایش شد' : 'سرویس‌دهنده اضافه شد');
     setSaving(false);
@@ -93,6 +97,7 @@ export function ProviderForm({ provider, onSave, onCancel }: {
         <h4 className="font-semibold text-gray-800 dark:text-white">{form.id ? 'ویرایش سرویس‌دهنده' : 'افزودن سرویس‌دهنده جدید'}</h4>
       </div>
 
+      {form.id && <p className="text-xs text-gray-500">اعتبارنامه‌های ثبت‌شده نمایش داده نمی‌شوند. فیلد خالی مقدار قبلی را حفظ می‌کند؛ برای حذف، گزینه پاک کردن را انتخاب کنید.</p>}
       {/* Type selector */}
       <div>
         <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-2">نوع سرویس‌دهنده *</label>
@@ -124,8 +129,9 @@ export function ProviderForm({ provider, onSave, onCancel }: {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="md:col-span-2">
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">کلید API (X-API-KEY) *</label>
-            <input className={inp} value={form.api_key || ''} onChange={e => set('api_key', e.target.value)}
-              placeholder="کلید API از پنل برنامه‌نویسان sms.ir" dir="ltr" />
+            <input className={inp} disabled={clearFields.has('api_key')} type="password" autoComplete="new-password" value={form.api_key || ''} onChange={e => set('api_key', e.target.value)}
+              placeholder={form.api_key_configured ? "کلید API موجود است" : "کلید API جدید"} dir="ltr" />
+            {clearControl('api_key')}
             <p className="text-xs text-gray-400 mt-1">از پنل sms.ir ← برنامه‌نویسان ← لیست کلیدهای API دریافت کنید</p>
           </div>
           <div>
@@ -140,12 +146,14 @@ export function ProviderForm({ provider, onSave, onCancel }: {
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">نام کاربری (اختیاری)</label>
-            <input className={inp} value={form.username || ''} onChange={e => set('username', e.target.value)} dir="ltr" />
+            <input className={inp} disabled={clearFields.has('username')} value={form.username || ''} onChange={e => set('username', e.target.value)} placeholder={form.username_configured ? "نام کاربری موجود است" : ""} dir="ltr" />
+            {clearControl('username')}
           </div>
           <div className="relative">
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">کلمه عبور (اختیاری)</label>
             <input className={inp + ' pl-10'} type={showPass ? 'text' : 'password'}
-              value={form.password || ''} onChange={e => set('password', e.target.value)} dir="ltr" />
+              disabled={clearFields.has('password')} autoComplete="new-password" value={form.password || ''} onChange={e => set('password', e.target.value)} placeholder={form.password_configured ? "رمز موجود است" : ""} dir="ltr" />
+              {clearControl('password')}
             <button type="button" onClick={() => setShowPass(v => !v)} className="absolute left-3 top-8 text-gray-400 hover:text-gray-600 transition-colors">
               {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
@@ -165,18 +173,21 @@ export function ProviderForm({ provider, onSave, onCancel }: {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">توکن (اولویت اول)</label>
-              <input className={inp} value={form.token || ''} onChange={e => set('token', e.target.value)}
-                placeholder="توکن احراز هویت" dir="ltr" />
+              <input className={inp} disabled={clearFields.has('token')} type="password" autoComplete="new-password" value={form.token || ''} onChange={e => set('token', e.target.value)}
+                placeholder={form.token_configured ? "توکن موجود است" : "توکن جدید"} dir="ltr" />
+              {clearControl('token')}
             </div>
             <div>
               <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">نام کاربری</label>
-              <input className={inp} value={form.username || ''} onChange={e => set('username', e.target.value)}
-                placeholder="نام کاربری پنل رهیاب رایان" dir="ltr" />
+              <input className={inp} disabled={clearFields.has('username')} value={form.username || ''} onChange={e => set('username', e.target.value)}
+                placeholder={form.username_configured ? "نام کاربری موجود است" : "نام کاربری جدید"} dir="ltr" />
+              {clearControl('username')}
             </div>
             <div className="relative">
               <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">کلمه عبور</label>
               <input className={inp + ' pl-10'} type={showPass ? 'text' : 'password'}
-                value={form.password || ''} onChange={e => set('password', e.target.value)} dir="ltr" />
+                disabled={clearFields.has('password')} autoComplete="new-password" value={form.password || ''} onChange={e => set('password', e.target.value)} placeholder={form.password_configured ? "رمز موجود است" : ""} dir="ltr" />
+              {clearControl('password')}
               <button type="button" onClick={() => setShowPass(v => !v)} className="absolute left-3 top-8 text-gray-400 hover:text-gray-600 transition-colors">
                 {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -207,20 +218,22 @@ export function ProviderForm({ provider, onSave, onCancel }: {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">توکن (اختیاری — جایگزین نام کاربری)</label>
-              <input className={inp} value={form.token || ''} onChange={e => set('token', e.target.value)}
-                placeholder="اگر توکن دارید اینجا وارد کنید" dir="ltr" />
+              <input className={inp} disabled={clearFields.has('token')} type="password" autoComplete="new-password" value={form.token || ''} onChange={e => set('token', e.target.value)}
+                placeholder={form.token_configured ? "توکن موجود است" : "توکن جدید"} dir="ltr" />
+              {clearControl('token')}
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">نام کاربری {form.token?.trim() ? '(نادیده گرفته می‌شود — توکن فعال است)' : '*'}</label>
-              <input className={inp} value={form.username || ''} onChange={e => set('username', e.target.value)}
-                placeholder="نام کاربری پنل رهیاب" dir="ltr"
-                disabled={!!form.token?.trim()} />
+              <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">نام کاربری {credentialPresent('token') ? '(نادیده گرفته می‌شود — توکن فعال است)' : '*'}</label>
+              <input className={inp} disabled={clearFields.has('username')} value={form.username || ''} onChange={e => set('username', e.target.value)}
+                placeholder={form.username_configured ? "نام کاربری موجود است" : "نام کاربری جدید"} dir="ltr" />
+              {clearControl('username')}
             </div>
             <div className="relative">
               <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">کلمه عبور *</label>
               <input className={inp + ' pl-10'} type={showPass ? 'text' : 'password'}
-                value={form.password || ''} onChange={e => set('password', e.target.value)}
-                placeholder="حداقل ۵ کاراکتر" dir="ltr" />
+                disabled={clearFields.has('password')} autoComplete="new-password" value={form.password || ''} onChange={e => set('password', e.target.value)}
+                placeholder={form.password_configured ? "رمز موجود است" : "رمز جدید"} dir="ltr" />
+              {clearControl('password')}
               <button type="button" onClick={() => setShowPass(v => !v)} className="absolute left-3 top-8 text-gray-400 hover:text-gray-600 transition-colors">
                 {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>

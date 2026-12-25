@@ -1,3 +1,4 @@
+import { SOCIAL_CREDENTIAL_FIELDS, type SocialCredentialField, writeOnlyCredentialPatch } from '../../lib/writeOnlyCredentials';
 import { CredentialIdentityField } from '../ui/CredentialIdentityField';
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { useState, useRef, useEffect, useCallback } from 'react';
@@ -12,7 +13,7 @@ import type { ChannelConfig, WebhookInfo } from './types';
 import { BLANK, inp, inpMono } from './types';
 
 // ─── Bale Webhook Manager ─────────────────────────────────────────────────────
-function BaleWebhookManager({ webhookUrl, webhookSecret }: { webhookUrl: string; webhookSecret: string }) {
+function BaleWebhookManager({ webhookUrl, webhookSecretConfigured }: { webhookUrl: string; webhookSecretConfigured: boolean }) {
   const [webhookInfo, setWebhookInfo] = useState<WebhookInfo | null>(null);
   const [loadingInfo, setLoadingInfo] = useState(false);
   const [loadingSet, setLoadingSet] = useState(false);
@@ -46,8 +47,7 @@ function BaleWebhookManager({ webhookUrl, webhookSecret }: { webhookUrl: string;
     setLoadingSet(true);
     try {
       const params: Record<string, unknown> = { url: webhookUrl.trim() };
-      const secret = webhookSecret?.trim();
-      if (!secret) { toast.error("ابتدا کلید درگاه را ذخیره کنید."); return; }
+      if (!webhookSecretConfigured) { toast.error("ابتدا کلید درگاه را ذخیره کنید."); return; }
       // Only the verified ingress may attach the authentication header.
       const data = await callProxy('bale', 'setWebhook', params);
       if (data.ok || data.result === true) {
@@ -320,21 +320,27 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
   const [testingSupabase, setTestingSupabase] = useState(false);
   const [supabaseTestResult, setSupabaseTestResult] = useState<'idle' | 'ok' | 'error'>('idle');
   const [webhookUrlError, setWebhookUrlError] = useState('');
+  const [clearFields, setClearFields] = useState<Set<SocialCredentialField>>(new Set());
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const loadedConfig = useRef<string | null>(null);
   const configSnapshot = useRef(''); configSnapshot.current = JSON.stringify(config);
   const liveRefreshRef = useLiveData(LIVE_DATA.social, async () => {
-    if (!saving && !testing && loadedConfig.current === configSnapshot.current) await load();
+    if (!saving && !testing && clearFields.size === 0 && loadedConfig.current === configSnapshot.current) await load();
   });
 
   const load = useCallback(async () => {
     if (!liveRefreshRef.current) setLoading(true);
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('social_channel_configs')
-      .select('*')
+      .select('id,channel,bot_username,default_chat_id,is_active,webhook_url,ext_supabase_url,notes,bot_token_configured,webhook_secret_configured,redis_url_configured,ext_supabase_service_key_configured')
       .eq('channel', channel)
       .maybeSingle();
-    if (data) { const next = { ...BLANK, ...data } as ChannelConfig; loadedConfig.current = JSON.stringify(next); setConfig(next); } else { loadedConfig.current = configSnapshot.current; }
+    if (error) { setLoadFailed(true); toast.error('خواندن تنظیمات پیام‌رسان ممکن نشد'); setLoading(false); return; }
+    setLoadFailed(false);
+    const next = { ...BLANK, channel, ...(data || {}), bot_token: '', webhook_secret: '', redis_url: '', ext_supabase_service_key: '' } as ChannelConfig;
+    for (const key of ['bot_username','default_chat_id','webhook_url','ext_supabase_url','notes'] as const) next[key] ??= '';
+    loadedConfig.current = JSON.stringify(next); setConfig(next); setClearFields(new Set());
     setLoading(false);
   }, [channel]);
 
@@ -348,7 +354,13 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
     }
   };
 
+  const credentialPresent = (key: SocialCredentialField) => !clearFields.has(key) && Boolean(config[key].trim() || (config.id && config[`${key}_configured`]));
+  const clearControl = (key: SocialCredentialField) => {
+    if (!config.id || !config[`${key}_configured`]) return null;
+    return <label className="flex items-center gap-2 text-xs text-gray-500 mt-1"><input type="checkbox" checked={clearFields.has(key)} onChange={e => { const checked = e.target.checked; if (checked) set(key, ''); setClearFields(old => { const next = new Set(old); checked ? next.add(key) : next.delete(key); return next; }); }} /> پاک کردن مقدار فعلی هنگام ذخیره</label>;
+  };
   const save = async () => {
+    if (loadFailed || loading) return;
     if (channel === 'bale' && config.webhook_url.trim()) {
       try {
         const url = new URL(config.webhook_url);
@@ -358,26 +370,28 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
         return;
       }
     }
-    if (!config.bot_token.trim()) { toast.error('توکن بات الزامی است'); return; }
+    if (!credentialPresent('bot_token')) { toast.error('توکن بات الزامی است'); return; }
     setSaving(true);
     const payload = {
       channel,
-      bot_token: config.bot_token.trim(),
       bot_username: config.bot_username.trim(),
       default_chat_id: config.default_chat_id.trim(),
       is_active: config.is_active,
       webhook_url: config.webhook_url.trim(),
-      webhook_secret: config.webhook_secret.trim(),
-      redis_url: config.redis_url.trim(),
       ext_supabase_url: config.ext_supabase_url.trim(),
-      ext_supabase_service_key: config.ext_supabase_service_key.trim(),
       notes: config.notes.trim(),
       updated_at: new Date().toISOString(),
+      ...writeOnlyCredentialPatch(SOCIAL_CREDENTIAL_FIELDS, Object.fromEntries(SOCIAL_CREDENTIAL_FIELDS.map(key => [key, config[key].trim()])), clearFields, Boolean(config.id)),
     };
-    const { error } = await supabase.from('social_channel_configs')
-      .upsert(payload, { onConflict: 'channel' });
-    if (error) { toast.error('خطا در ذخیره: ' + error.message); }
-    else { toast.success(`تنظیمات ${label} ذخیره شد`); load(); }
+    const { data, error } = config.id
+      ? await supabase.from('social_channel_configs').update(payload).eq('id', config.id).eq('channel', channel).select('id').maybeSingle()
+      : await supabase.from('social_channel_configs').insert(payload).select('id').single();
+    if (error || !data?.id) { toast.error('ذخیره تنظیمات پیام‌رسان تأیید نشد'); }
+    else {
+      toast.success(`تنظیمات ${label} ذخیره شد`);
+      setConfig(old => ({ ...old, bot_token: '', webhook_secret: '', redis_url: '', ext_supabase_service_key: '' }));
+      setClearFields(new Set()); await load();
+    }
     setSaving(false);
   };
 
@@ -407,6 +421,8 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
   };
 
   const getBotInfo = async () => {
+    if (config.bot_token.trim()) { toast.error('ابتدا توکن جدید را ذخیره کنید و سپس تست بگیرید.'); return; }
+    if (!config.bot_token_configured) { toast.error('ابتدا توکن بات را ذخیره کنید.'); return; }
     setTokenStatus('idle');
     try {
       const data = await callProxy(channel, 'getMe');
@@ -431,6 +447,7 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
     const arr = new Uint8Array(64);
     crypto.getRandomValues(arr);
     const secret = Array.from(arr).map(b => chars[b % chars.length]).join('');
+    setClearFields(old => { const next = new Set(old); next.delete('webhook_secret'); return next; });
     set('webhook_secret', secret);
     toast.success('Secret Token تولید شد');
   };
@@ -488,6 +505,7 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
 
       <div className="p-5 space-y-5">
         <SetupGuide channel={channel} />
+        {config.id && <p className="text-xs text-gray-500">مقادیر محرمانه ثبت‌شده نمایش داده نمی‌شوند. فیلد خالی مقدار قبلی را حفظ می‌کند؛ برای حذف پارامتر اختیاری، گزینه پاک کردن را انتخاب کنید.</p>
 
         {/* ── REQUIRED ── */}
         <SectionHeader icon={<Key className="w-3.5 h-3.5 text-gray-500" />} title="پارامترهای الزامی" />
@@ -508,7 +526,7 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
                 type={showToken ? 'text' : 'password'}
                 value={config.bot_token}
                 onChange={e => { set('bot_token', e.target.value); setTokenStatus('idle'); }}
-                placeholder="123456789:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
+                placeholder={config.bot_token_configured ? "توکن موجود است" : "توکن جدید بات"}
                 dir="ltr"
               />
               <button type="button" onClick={() => setShowToken(v => !v)}
@@ -613,7 +631,7 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
           <>
             {/* Webhook Manager */}
             <SectionHeader icon={<Webhook className="w-3.5 h-3.5 text-teal-500" />} title="مدیریت Webhook" />
-            <BaleWebhookManager webhookUrl={config.webhook_url} webhookSecret={config.webhook_secret} />
+            <BaleWebhookManager webhookUrl={config.webhook_url} webhookSecretConfigured={Boolean(config.webhook_secret_configured)} />
 
             {/* Optional params */}
             <SectionHeader
@@ -633,8 +651,8 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
                   <SecretInput
                     identity={`${config.bot_username || channel}-webhook`}
                     value={config.webhook_secret}
-                    onChange={v => set('webhook_secret', v)}
-                    placeholder="a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8s9T0u1V2w3X4y5Z6a7b8c9d0e1F2"
+                    onChange={v => { if (!clearFields.has('webhook_secret')) set('webhook_secret', v); }}
+                    placeholder={config.webhook_secret_configured ? "کلید موجود است" : "کلید جدید وب‌هوک"}
                   />
                 </div>
                 <button
@@ -647,7 +665,8 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
                   تولید
                 </button>
               </div>
-              {config.webhook_secret && (
+              {clearControl('webhook_secret')}
+              {credentialPresent('webhook_secret') && (
                 <p className="text-xs text-amber-600 dark:text-amber-400 mt-1 flex items-center gap-1">
                   <Shield className="w-3 h-3" /> کلید فقط برای درگاه احرازشده است و به بله ارسال نمی‌شود.
                 </p>
@@ -662,11 +681,12 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
               />
               <input
                 className={inpMono}
-                name="redis_url" aria-label="آدرس Redis" value={config.redis_url}
+                name="redis_url" aria-label="آدرس Redis" type="password" autoComplete="new-password" disabled={clearFields.has('redis_url')} value={config.redis_url}
                 onChange={e => set('redis_url', e.target.value)}
-                placeholder="redis://localhost:6379/0"
+                placeholder={config.redis_url_configured ? "نشانی موجود است" : "redis://localhost:6379/0"}
                 dir="ltr"
               />
+              {clearControl('redis_url')}
             </div>
 
             {/* Supabase block */}
@@ -720,9 +740,10 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
                 <SecretInput
                   identity={config.ext_supabase_url || `${channel}-supabase`}
                   value={config.ext_supabase_service_key}
-                  onChange={v => set('ext_supabase_service_key', v)}
-                  placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                  onChange={v => { if (!clearFields.has('ext_supabase_service_key')) set('ext_supabase_service_key', v); }}
+                  placeholder={config.ext_supabase_service_key_configured ? "کلید موجود است" : "کلید جدید"}
                 />
+                {clearControl('ext_supabase_service_key')}
               </div>
             </div>
 
@@ -753,7 +774,7 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
         </div>
 
         {/* Save */}
-        <button onClick={save} disabled={saving}
+        <button onClick={save} disabled={saving || loadFailed}
           className="w-full flex items-center justify-center gap-2 py-2.5 bg-blue-500 hover:bg-blue-600 disabled:opacity-60 text-white rounded-xl text-sm font-medium transition shadow-sm">
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
           {saving ? 'در حال ذخیره...' : 'ذخیره تنظیمات'}
