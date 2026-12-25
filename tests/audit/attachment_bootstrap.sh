@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Disposable, actual Supabase runtime. No production service/volume/credential reuse.
 set -euo pipefail
-[[ $# == 10 || $# == 11 ]] || { echo "Usage: $0 DB_IMAGE AUTH_IMAGE REST_IMAGE STORAGE_IMAGE EDGE_IMAGE PYTHON_IMAGE SCHEMA_DIR FUNCTIONS_DIR DENO_CACHE_DIR SEED_SQL [DISPOSABLE_PRE_FIXTURE_SQL]"; exit 64; }
-dbimg="$1"; authimg="$2"; restimg="$3"; storageimg="$4"; edgeimg="$5"; pyimg="$6"
-schema="$(realpath -e "$7")"; source="$(realpath -e "$8")"; cache="$(realpath -e "$9")"; seed="$(realpath -e "${10}")"
-pre_sql=""; if [[ $# == 11 ]]; then pre_sql="$(realpath -e "${11}")"; [[ -f "$pre_sql" ]] || exit 65; fi
-for img in "$dbimg" "$authimg" "$restimg" "$storageimg" "$edgeimg" "$pyimg"; do docker image inspect "$img" >/dev/null; done
+[[ $# == 11 || $# == 12 ]] || { echo "Usage: $0 DB_IMAGE AUTH_IMAGE REST_IMAGE STORAGE_IMAGE EDGE_IMAGE REALTIME_IMAGE PYTHON_IMAGE SCHEMA_DIR FUNCTIONS_DIR DENO_CACHE_DIR SEED_SQL [DISPOSABLE_PRE_FIXTURE_SQL]"; exit 64; }
+dbimg="$1"; authimg="$2"; restimg="$3"; storageimg="$4"; edgeimg="$5"; rtimg="$6"; pyimg="$7"
+schema="$(realpath -e "$8")"; source="$(realpath -e "$9")"; cache="$(realpath -e "${10}")"; seed="$(realpath -e "${11}")"
+pre_sql=""; if [[ $# == 12 ]]; then pre_sql="$(realpath -e "${12}")"; [[ -f "$pre_sql" ]] || exit 65; fi
+for img in "$dbimg" "$authimg" "$restimg" "$storageimg" "$edgeimg" "$rtimg" "$pyimg"; do docker image inspect "$img" >/dev/null; done
 [[ -d "$schema" && -d "$source/main" && -d "$source/minutes-attachment-upload" && -d "$cache" && -f "$seed" && -f "$schema/app-schema.dump" && -f "$schema/native-policies.sql" && -f "$schema/extensions.sql" && "$(stat -c %a "$schema")" == 700 ]] || exit 65
 # No accidental use of production cache/edge writable bind mounts. Copy reviewed source/cache to disposable staging.
 umask 077
 suffix="$(openssl rand -hex 6)"; net="spark-asvs-attachment-$suffix"; work="$(mktemp -d "/tmp/$net.XXXXXX")"
-pg="$net-db"; auth="$net-auth"; rest="$net-rest"; storage="$net-storage"; edge="$net-edge"; gateway="$net-gateway"
+pg="$net-db"; auth="$net-auth"; rest="$net-rest"; storage="$net-storage"; edge="$net-edge"; gateway="$net-gateway"; realtime="$net-realtime"
 stage=prepare
 mark(){ stage="$1"; printf 'ATTACH_STAGE=%s\n' "$stage"; }
 cleanup() {
@@ -18,13 +18,13 @@ cleanup() {
  if (( rc != 0 )); then
    printf 'ATTACH_FAILED_STAGE=%s EXIT=%s\n' "$stage" "$rc" >&2
    # Only exact disposable fixture container names; no production logs or inspect env.
-   for name in "$pg" "$auth" "$rest" "$storage" "$gateway" "$edge"; do
+   for name in "$pg" "$auth" "$rest" "$storage" "$realtime" "$gateway" "$edge"; do
      [[ "$(docker inspect -f '{{index .Config.Labels "spark.asvs.fixture"}}' "$name" 2>/dev/null || true)" == 1 ]] || continue
      docker inspect -f 'fixture={{.Name}} state={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$name" >&2 || true
      docker logs --tail 70 "$name" 2>&1 | sed -e "s/${pw:-__unused_fixture_pw__}/[fixture-password]/g" -e "s/${jwt:-__unused_fixture_secret__}/[fixture-JWT-secret]/g" -e "s/${anon:-__unused_fixture_anon__}/[fixture-anon]/g" -e "s/${service:-__unused_fixture_service__}/[fixture-service]/g" >&2 || true
    done
  fi
- for name in "$gateway" "$edge" "$storage" "$rest" "$auth" "$pg"; do docker rm -f -v "$name" >/dev/null 2>&1 || true; done
+ for name in "$gateway" "$edge" "$realtime" "$storage" "$rest" "$auth" "$pg"; do docker rm -f -v "$name" >/dev/null 2>&1 || true; done
  docker network rm "$net" >/dev/null 2>&1 || true
  docker volume rm "$net-db-data" "$net-db-config" "$net-storage-data" "$net-deno" >/dev/null 2>&1 || true
  # Only remove the exact directory generated above.
@@ -75,7 +75,7 @@ run -d --name "$pg" --network-alias db --memory 2g --shm-size 256m \
  -e "PGPASSWORD=$pw" -e "POSTGRES_PASSWORD=$pw" -e PGDATABASE=postgres -e POSTGRES_DB=postgres \
  -e "JWT_SECRET=$jwt" -e JWT_EXP=3600 -e PGDATA=/var/lib/postgresql/data \
  -v "$net-db-data:/var/lib/postgresql/data" -v "$net-db-config:/etc/postgresql-custom" \
- "$dbimg" postgres -c config_file=/etc/postgresql/postgresql.conf -c log_min_messages=warning >/dev/null
+ "$dbimg" postgres -c config_file=/etc/postgresql/postgresql.conf -c log_min_messages=warning -c wal_level=logical >/dev/null
 for i in $(seq 1 90); do
  [[ "$(docker inspect -f '{{.State.Running}}' "$pg")" == true ]] || { echo POSTGRES_EXITED; exit 67; }
  docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres -d postgres >/dev/null 2>&1 && break
@@ -174,6 +174,60 @@ for i in range(60):
   if urllib.request.urlopen("http://auth:9999/health",timeout=3).status==200 and urllib.request.urlopen("http://storage:5000/status",timeout=3).status==200: break
  except Exception: time.sleep(2)
 else: raise SystemExit("Native auth/storage not ready")'
+mark realtime_schema
+# Real upstream tenant migrations initialize realtime.send() and its partitions.
+# No stub or live tenant records are copied. Native v2.174.6 contract used in
+# test_realtime_runtime.sh, adapted to the vendor database's existing roles.
+docker exec -i "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 <<SQL >/dev/null
+DO \$rt\$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='supabase_admin') THEN CREATE ROLE supabase_admin LOGIN SUPERUSER; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='supabase_realtime_admin') THEN CREATE ROLE supabase_realtime_admin NOINHERIT NOLOGIN NOREPLICATION; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='dashboard_user') THEN CREATE ROLE dashboard_user NOLOGIN; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_publication WHERE pubname='supabase_realtime') THEN CREATE PUBLICATION supabase_realtime; END IF;
+END \$rt\$;
+ALTER ROLE supabase_admin PASSWORD '$pw';
+CREATE SCHEMA IF NOT EXISTS realtime AUTHORIZATION supabase_admin;
+CREATE SCHEMA IF NOT EXISTS _realtime AUTHORIZATION supabase_admin;
+CREATE SCHEMA IF NOT EXISTS extensions AUTHORIZATION supabase_admin;
+ALTER SCHEMA realtime OWNER TO supabase_admin;
+ALTER SCHEMA _realtime OWNER TO supabase_admin;
+GRANT anon,authenticated,service_role TO supabase_realtime_admin;
+GRANT CREATE ON DATABASE postgres TO supabase_realtime_admin;
+ALTER ROLE supabase_realtime_admin SET search_path=public,extensions,realtime;
+GRANT SET ON PARAMETER log_min_messages TO supabase_realtime_admin;
+GRANT CREATE,USAGE ON SCHEMA public TO supabase_realtime_admin;
+GRANT USAGE ON SCHEMA extensions,auth TO supabase_realtime_admin;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA auth TO supabase_realtime_admin;
+GRANT USAGE ON SCHEMA realtime TO postgres,anon,authenticated,service_role;
+GRANT ALL ON SCHEMA realtime TO supabase_realtime_admin;
+GRANT CREATE,USAGE ON SCHEMA _realtime TO supabase_realtime_admin;
+SQL
+mark realtime_start
+run -d --name "$realtime" --network-alias realtime-dev.supabase-realtime --memory 1g \
+ -e PORT=4000 -e DB_HOST=db -e DB_PORT=5432 -e DB_USER=supabase_admin -e "DB_PASSWORD=$pw" -e DB_NAME=postgres -e DB_IP_VERSION=ipv4 \
+ -e 'DB_AFTER_CONNECT_QUERY=SET search_path TO _realtime' -e DB_ENC_KEY=supabaserealtime -e "DB_ENC_KEY_GCM=$(openssl rand -hex 16)" \
+ -e "API_JWT_SECRET=$jwt" -e "METRICS_JWT_SECRET=$jwt" -e "SECRET_KEY_BASE=$(openssl rand -hex 64)" \
+ -e ERL_AFLAGS='-proto_dist inet_tcp' -e APP_NAME=realtime -e REGION=us-east-1 -e SEED_SELF_HOST=true -e SELF_HOST_TENANT_NAME=realtime-dev -e SELF_HOST_TENANT_DB_HOST=db -e SELF_HOST_TENANT_DB_PORT=5432 -e RUN_JANITOR=true \
+ -e CLUSTER_STRATEGIES='' -e GEN_RPC_SOCKET_IP=127.0.0.1 -e RLIMIT_NOFILE=10000 "$rtimg" >/dev/null
+mark realtime_ready
+run --rm -i -e "TEST_SERVICE=$service" --entrypoint python3 "$pyimg" -B - <<'PY'
+import os,time,urllib.request,urllib.error
+url="http://realtime-dev.supabase-realtime:4000/api/tenants/realtime-dev/health"
+last="unknown"
+for i in range(90):
+    try:
+        if urllib.request.urlopen(urllib.request.Request(url,headers={"Authorization":"Bearer "+os.environ["TEST_SERVICE"]}),timeout=3).status==200: break
+    except urllib.error.HTTPError as error: last="HTTP "+str(error.code);time.sleep(2)
+    except Exception as error: last=type(error).__name__;time.sleep(2)
+else: raise SystemExit("Realtime tenant startup failed: "+last)
+PY
+for i in $(seq 1 60); do
+ if docker exec "$pg" psql -U "$db_admin" -d postgres -XAt -c "select to_regclass('realtime.messages') is not null and to_regprocedure('realtime.send(jsonb,text,text,boolean)') is not null" | grep -qx t; then break; fi
+ sleep 2
+done
+docker exec "$pg" psql -U "$db_admin" -d postgres -XAt -c "select to_regclass('realtime.messages') is not null and to_regprocedure('realtime.send(jsonb,text,text,boolean)') is not null" | grep -qx t
+docker stop -t 15 "$realtime" >/dev/null
+echo NATIVE_REALTIME_SCHEMA_PASS
 mark restore_extensions
  # Accept earlier metadata-only exports too: system schema creation is never valid.
 sed -E 's/CREATE SCHEMA IF NOT EXISTS (pg_[A-Za-z0-9_]+|information_schema);[[:space:]]*//g' "$schema/extensions.sql" | docker exec -i "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 >/dev/null
