@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Operator-approved Studio username rotation. Preserves its existing password."""
-import argparse, base64, http.client, json, os, re, secrets, shutil, socket, ssl
+import argparse, base64, grp, http.client, json, os, re, secrets, shutil, socket, ssl
 import subprocess, tempfile, time
 from pathlib import Path
 
@@ -99,10 +99,11 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--rebuild-missing-htpasswd", action="store_true")
     args=parser.parse_args()
     need(args.check != args.apply, "choose --check or --apply")
     need(os.geteuid()==0, "root only")
-    for p in (ENV,NGINX,HT):
+    for p in (ENV,NGINX):
         need(p.is_file() and not p.is_symlink(), "required regular credential/config file missing")
     env=ENV.read_text()
     old=value(env,"DASHBOARD_USERNAME")
@@ -117,10 +118,9 @@ def main():
     old_directive='proxy_set_header Authorization "'+old_basic+'";'
     need(source.count(old_directive)==2 and source.count('auth_basic "Spark Studio";')==2,
          "unexpected Studio nginx topology")
-    ht=HT.read_text()
-    entries=ht.splitlines()
-    need(len(entries)==1 and entries[0].startswith(old+":") and len(entries[0].split(":",1)[1])>10,
-         "unexpected Studio credential file")
+    need(args.rebuild_missing_htpasswd, "explicit missing-file rebuild mode required")
+    need(not os.path.lexists(HT), "credential file is no longer missing")
+    need(source.count("auth_basic_user_file "+str(HT)+";")==2,"unexpected credential file references")
     hosts=set()
     for block in re.split(r"(?m)^\s*server\s*\{",source):
         if 'auth_basic "Spark Studio";' not in block or not re.search(r"(?m)^\s*listen\s+[^;]*\b443\b[^;]*\bssl\b",block):
@@ -137,19 +137,42 @@ def main():
         need(value(store_content,"DASHBOARD_USERNAME")==old and value(store_content,"DASHBOARD_PASSWORD")==password,
              "separate secret store is inconsistent")
     check_gateway(old_basic)
-    need(accepted(status("nginx",old_basic,host)) and denied(status("nginx",host=host)),
-         "existing Studio TLS credential boundary not confirmed")
+    prior_old=status("nginx",old_basic,host)
+    prior_anonymous=status("nginx",host=host)
+    print("PRIOR_STUDIO_HTTP_STATUS",prior_old,prior_anonymous,flush=True)
+    need(prior_old in (401,403,500,503) and prior_anonymous in (401,403,500,503),
+         "existing Studio is not confirmed closed")
     print("STUDIO_PREFLIGHT_OK", flush=True)
     if args.check: return
     new="studio-"+secrets.token_hex(8)
     new_basic=basic(new,password)
     new_env=replace_name(env,old,new)
     closed=source.replace(old_directive,"return 503;")
-    new_config=source.replace(old_directive,'proxy_set_header Authorization "'+new_basic+'";')
-    new_ht=new+":"+entries[0].split(":",1)[1]+"\n"
+    # Keep the HTTP Studio route closed; clients must use its validated HTTPS endpoint.
+    blocks=re.split(r"(?m)(^\s*server\s*\{)",source)
+    count_tls=count_http=0
+    for i,block in enumerate(blocks):
+        if old_directive not in block: continue
+        need(block.count(old_directive)==1,"unexpected duplicate Studio route")
+        if re.search(r"(?m)^\s*listen\s+[^;]*\b443\b[^;]*\bssl\b",block):
+            blocks[i]=block.replace(old_directive,'proxy_set_header Authorization "'+new_basic+'";')
+            count_tls+=1
+        else:
+            blocks[i]=block.replace(old_directive,"return 308 https://"+host+"$request_uri;")
+            count_http+=1
+    need(count_tls==1 and count_http==1,"unexpected HTTP/TLS Studio routes")
+    new_config="".join(blocks)
+    need(0<len(password.encode())<=72 and "\n" not in password and "\r" not in password,"existing password cannot be represented safely by bcrypt")
+    need(shutil.which("htpasswd") is not None, "official htpasswd utility required")
+    hashed=subprocess.run(["htpasswd","-n","-i","-B","-C","12",new],
+                          input=(password+"\n").encode(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=False)
+    need(hashed.returncode==0 and re.fullmatch(re.escape(new)+r":\$2[aby]\$12\$[./A-Za-z0-9]{53}\n",hashed.stdout.decode()),
+         "bcrypt credential generation failed")
+    new_ht=hashed.stdout
+    need(not os.path.lexists(HT),"credential file unexpectedly appeared")
     os.umask(0o077)
     backup=Path(tempfile.mkdtemp(prefix="spark-studio-rotation-",dir="/root"))
-    orig={ENV:"runtime.env",NGINX:"nginx.conf",HT:"studio.htpasswd"}
+    orig={ENV:"runtime.env",NGINX:"nginx.conf"}
     if store_content is not None: orig[STORE]="database.env"
     for path,name in orig.items():
         dest=backup/name
@@ -158,6 +181,7 @@ def main():
         need(dest.read_bytes()==path.read_bytes(),"backup verification failed")
     # Keep only Studio root routes unavailable while the shared gateway changes.
     gateway_changed=False
+    ht_created=False
     try:
         atomic_write(NGINX,closed.encode())
         reload_nginx()
@@ -166,7 +190,18 @@ def main():
         gateway_changed=True
         recreate_gateway()
         check_gateway(new_basic,old_basic,wait=25)
-        atomic_write(HT,new_ht.encode())
+        fd, tmp=tempfile.mkstemp(prefix=".spark-studio-new-", dir=HT.parent)
+        try:
+            with os.fdopen(fd,"wb") as handle:
+                handle.write(new_ht)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(tmp,0o640)
+            os.chown(tmp,0,grp.getgrnam("www-data").gr_gid)
+            os.link(tmp,HT)
+            ht_created=True
+        finally:
+            os.unlink(tmp)
         atomic_write(NGINX,new_config.encode())
         reload_nginx()
         need(accepted(status("nginx",new_basic,host)) and denied(status("nginx",old_basic,host)) and denied(status("nginx",host=host)),
@@ -177,13 +212,14 @@ def main():
         try:
             atomic_write(NGINX,closed.encode())
             reload_nginx()
-            for path in (ENV,STORE,HT):
+            if ht_created: HT.unlink()
+            for path in (ENV,STORE):
                 if path in orig: atomic_write(path,(backup/orig[path]).read_bytes())
             if gateway_changed: recreate_gateway()
             check_gateway(old_basic,wait=25)
             atomic_write(NGINX,(backup/orig[NGINX]).read_bytes())
             reload_nginx()
-            need(accepted(status("nginx",old_basic,host)) and denied(status("nginx",host=host)), "rollback TLS boundary unconfirmed")
+            need(status("nginx",old_basic,host) in (401,403,500,503) and status("nginx",host=host) in (401,403,500,503), "rollback TLS boundary unconfirmed")
             print("STUDIO_ROTATION_ROLLED_BACK",flush=True)
         except BaseException:
             try:
