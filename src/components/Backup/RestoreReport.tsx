@@ -71,14 +71,13 @@ export function RestoreReport(props: {
                   <div className="min-w-0 flex-1">
                     <p className="text-xs text-red-600 dark:text-red-400 leading-relaxed">{e.reason || '(علت نامشخص)'}</p>
                     {e.dependency && <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5 font-mono truncate">{e.dependency}</p>}
-                    {e.id && <p className="text-xs text-gray-300 dark:text-gray-600 font-mono truncate">{e.id}</p>}
                   </div>
                   {e.code && <span className="flex-shrink-0 text-xs text-gray-300 dark:text-gray-600 font-mono">{e.code}</span>}
                 </div>
               ))}
-              {(r.errors?.length ?? 0) > 100 && (
+              {(r.failed ?? 0) + (r.skipped ?? 0) > Math.min(100, r.errors?.length ?? 0) && (
                 <p className="px-3 py-2 text-center text-xs text-gray-400 dark:text-gray-500">
-                  ... و {((r.errors?.length ?? 0) - 100).toLocaleString('fa-IR')} مورد دیگر
+                  ... و {((r.failed ?? 0) + (r.skipped ?? 0) - Math.min(100, r.errors?.length ?? 0)).toLocaleString('fa-IR')} مورد دیگر بدون جزئیات
                 </p>
               )}
             </div>

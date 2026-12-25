@@ -11,7 +11,9 @@ import { RestoreReport, type RestoreReportEntry } from './Backup/RestoreReport';
 type Status = 'idle' | 'loading' | 'done' | 'error';
 type BackupRow = Record<string, unknown>;
 type DataMap = Record<string, BackupRow[]>;
-type BackupMeta = Record<string, unknown> & { version?: string | number };
+type BackupMeta = { version?: string | number };
+const isBackupRow = (value: unknown): value is BackupRow =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
 const KNOWN_TABLES = new Set(TABLES.map(t => t.key));
 
 async function fetchAllRows(table: string): Promise<BackupRow[]> {
@@ -55,18 +57,25 @@ function RestorePanel() {
         const obj: unknown = JSON.parse(await file.text());
         if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('فرمت JSON نامعتبر است');
         const record = obj as Record<string, unknown>;
-        if (record._meta && typeof record._meta === 'object' && !Array.isArray(record._meta)) setMeta(record._meta as BackupMeta);
+        if (isBackupRow(record._meta)) {
+          const version = record._meta.version;
+          if (typeof version === 'string' || (typeof version === 'number' && Number.isFinite(version))) setMeta({ version });
+        }
         for (const [key, value] of Object.entries(record)) {
           if (key === '_meta' || key === 'profiles' || !KNOWN_TABLES.has(key)) continue;
-          if (!Array.isArray(value)) throw new Error(`داده جدول ${key} معتبر نیست`);
-          parsed[key] = value as BackupRow[];
+          if (!Array.isArray(value) || !value.every(isBackupRow)) throw new Error(`داده جدول ${key} معتبر نیست`);
+          parsed[key] = value;
         }
       } else if (/\.xlsx?$/i.test(file.name)) {
         const wb = await XLSX.read(await file.arrayBuffer(), { type: 'array' });
         const labelToKey = Object.fromEntries(TABLES.map(t => [t.label.slice(0, 31), t.key]));
         for (const sheet of wb.SheetNames) {
           const key = labelToKey[sheet] ?? sheet;
-          if (KNOWN_TABLES.has(key)) parsed[key] = XLSX.utils.sheet_to_json(wb.Sheets[sheet]);
+          if (KNOWN_TABLES.has(key)) {
+            const rows = XLSX.utils.sheet_to_json<unknown>(wb.Sheets[sheet]);
+            if (!rows.every(isBackupRow)) throw new Error(`داده جدول ${key} معتبر نیست`);
+            parsed[key] = rows;
+          }
         }
       } else throw new Error('فقط JSON و XLSX پشتیبانی می‌شوند');
       const rowCounts=Object.values(parsed).map(rows=>rows.length);

@@ -1,6 +1,7 @@
 import { handleSendSms } from "../send-sms/handler.ts";
 import { dispatchLocalSms } from "../_shared/localSms.ts";
 import { withCors } from "../_shared/cors.ts";
+import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { deniedResponse } from "../_shared/requireFullAuthAccess.ts";
 import {
@@ -50,17 +51,23 @@ Deno.serve(withCors(async (req: Request) => {
   if (!callerType) return deniedResponse();
 
   try {
+    // Invalid/missing JSON or truthy string flags must never initiate delivery.
+    // The existing UI explicitly requests manual force and the scheduler
+    // explicitly requests scheduled mode. A preview is non-mutating.
+    const parsed = await boundedBusinessJson(req);
+    if (!parsed.ok) return json({ ok: false, error: parsed.error }, parsed.status);
+    const body = parsed.value;
+    const allowedFlags = new Set(["force", "scheduled", "dry_run"]);
+    if (Object.entries(body).some(([key, value]) => !allowedFlags.has(key) || typeof value !== "boolean")) {
+      return json({ ok: false, error: "invalid_report_flags" }, 400);
+    }
+    const force = body.force === true;
+    const dryRun = body.dry_run === true;
+    const scheduled = body.scheduled === true;
+    if ((scheduled && (force || callerType !== "cron")) || (!dryRun && !force && !scheduled)) {
+      return json({ ok: false, error: "invalid_report_mode" }, 400);
+    }
     const supabase = adminClient();
-
-    let force = false;
-    let scheduled = false;
-    let dryRun = false;
-    try {
-      const body = await req.json().catch(() => ({}));
-      force = !!body?.force;
-      dryRun = !!body?.dry_run;
-      scheduled = callerType === "cron" && !!body?.scheduled;
-    } catch { /* ignore */ }
 
     // ── Load config ──
     const { data: config, error: cfgErr } = await supabase
@@ -81,6 +88,11 @@ Deno.serve(withCors(async (req: Request) => {
     // ── Scheduled check with grace period ──
     const currentMinutes = parseTimeToMinutes(tehranNow.time);
     const configuredMinutes = parseTimeToMinutes(config.send_time || "07:00");
+    if (scheduled && (!Number.isFinite(configuredMinutes) ||
+        (config.send_days != null && (!Array.isArray(config.send_days) ||
+          config.send_days.some((day: unknown) => typeof day !== "number" || !Number.isInteger(day) || day < 0 || day > 6))))) {
+      return json({ ok: false, error: "invalid_report_schedule" }, 409);
+    }
     const withinSendWindow = isWithinSendWindow(currentMinutes, configuredMinutes, SEND_WINDOW_MINUTES);
     const withinGracePeriod =
       currentMinutes >= configuredMinutes &&

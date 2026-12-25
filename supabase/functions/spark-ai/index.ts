@@ -9,7 +9,7 @@ import {
 } from "../_shared/requireFullAuthAccess.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
 
@@ -184,7 +184,7 @@ Deno.serve(withCors(async (req: Request) => {
   const reply = (data: unknown, status = 200) =>
     Response.json(data, {
       status,
-      headers: { ...corsHeaders, "Cache-Control": "no-store" },
+      headers: { ...corsHeaders, "Cache-Control": "no-store", ...(status === 405 ? { Allow: "POST, OPTIONS" } : {}) },
     });
   if (req.method !== "POST") return reply({ error: "METHOD" }, 405);
   try {

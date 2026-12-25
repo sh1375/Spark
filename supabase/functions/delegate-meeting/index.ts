@@ -2,6 +2,8 @@ import { withCors } from "../_shared/cors.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { requireFullAuthAccess, deniedResponse } from "../_shared/requireFullAuthAccess.ts";
+import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
+import { isUuid } from "../_shared/securityPrimitives.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Headers":
@@ -30,26 +32,20 @@ serve(withCors(async (req) => {
   if (!authResult.ok) return deniedResponse();
   const user = { id: authResult.userId! };
 
-  let payload: {
-    meeting_id?: string;
-    delegate_to_id?: string;
-    inbox_entry_id?: string;
-  };
-  try {
-    payload = await req.json();
-  } catch {
-    return json({ error: "Invalid JSON body" }, 400);
+  const parsed = await boundedBusinessJson(req);
+  if (!parsed.ok) return json({ error: parsed.error }, parsed.status);
+  const payload = parsed.value;
+  const allowedFields = new Set(["meeting_id", "inbox_entry_id", "delegate_to_id"]);
+  if (Object.keys(payload).some((key) => !allowedFields.has(key))) {
+    return json({ error: "Unexpected delegation field" }, 400);
+  }
+  const { meeting_id, inbox_entry_id, delegate_to_id } = payload;
+  if (!isUuid(inbox_entry_id) || !isUuid(delegate_to_id) ||
+      (meeting_id !== undefined && !isUuid(meeting_id))) {
+    return json({ error: "Invalid delegation identifier" }, 400);
   }
 
-  const { inbox_entry_id, delegate_to_id } = payload;
-  if (!inbox_entry_id || !delegate_to_id) {
-    return json(
-      { error: "inbox_entry_id and delegate_to_id are required" },
-      400,
-    );
-  }
-
-  if (delegate_to_id === user.id) {
+  if (delegate_to_id.toLowerCase() === user.id.toLowerCase()) {
     return json({ error: "Cannot delegate to yourself" }, 400);
   }
 
@@ -59,7 +55,7 @@ serve(withCors(async (req) => {
   // Fetch the inbox entry to get updated_at for optimistic concurrency
   const { data: inboxRow, error: inboxErr } = await userClient
     .from("meeting_inbox")
-    .select("id, updated_at, created_at")
+    .select("id, meeting_id, updated_at, created_at")
     .eq("id", inbox_entry_id)
     .maybeSingle();
 
@@ -67,6 +63,11 @@ serve(withCors(async (req) => {
     return json({ error: "Inbox entry not found" }, 404);
   }
 
+  // If the caller includes the meeting identifier, it must agree with the
+  // authoritative inbox row. The atomic RPC remains the mutation boundary.
+  if (typeof meeting_id === "string" && inboxRow.meeting_id !== meeting_id.toLowerCase()) {
+    return json({ error: "Meeting and inbox entry do not match" }, 400);
+  }
   const expectedUpdatedAt = inboxRow.updated_at || inboxRow.created_at;
 
   // Call the atomic RPC as the user

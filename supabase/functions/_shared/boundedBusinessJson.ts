@@ -1,0 +1,39 @@
+// Small JSON command payloads only. Enforce the limit on actual bytes before parsing.
+export type BusinessJsonResult =
+  | { ok: true; value: Record<string, unknown> }
+  | { ok: false; status: 400 | 413 | 415; error: string };
+
+export async function boundedBusinessJson(req: Request): Promise<BusinessJsonResult> {
+  const maxBytes = 4096;
+  const type = (req.headers.get("content-type") ?? "").split(";", 1)[0].trim().toLowerCase();
+  if (type !== "application/json") return { ok: false, status: 415, error: "unsupported_media_type" };
+  const declared = req.headers.get("content-length");
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maxBytes)) {
+    return { ok: false, status: 413, error: "body_too_large" };
+  }
+  if (!req.body) return { ok: false, status: 400, error: "invalid_body" };
+  const reader = req.body.getReader();
+  try {
+    const bytes = new Uint8Array(maxBytes);
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value.byteLength > maxBytes - total) {
+        void reader.cancel().catch(() => undefined);
+        return { ok: false, status: 413, error: "body_too_large" };
+      }
+      bytes.set(value, total);
+      total += value.byteLength;
+    }
+    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, total)));
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      return { ok: false, status: 400, error: "invalid_body" };
+    }
+    return { ok: true, value: value as Record<string, unknown> };
+  } catch {
+    return { ok: false, status: 400, error: "invalid_body" };
+  } finally {
+    reader.releaseLock();
+  }
+}
