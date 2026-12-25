@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # No production network, volumes, user records or secrets are used.
 set -euo pipefail
-[[ $# == 5 ]] || { echo "Usage: $0 AUTH_IMAGE POSTGRES_IMAGE POSTGREST_IMAGE REALTIME_IMAGE STORAGE_IMAGE"; exit 64; }
-auth="$1"; db="$2"; restimg="$3"; rtimg="$4"; storageimg="$5"
+[[ $# == 5 || $# == 6 ]] || { echo "Usage: $0 AUTH_IMAGE POSTGRES_IMAGE POSTGREST_IMAGE REALTIME_IMAGE STORAGE_IMAGE [DENO_IMAGE]"; exit 64; }
+auth="$1"; db="$2"; restimg="$3"; rtimg="$4"; storageimg="$5"; denoimg="${6:-}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 docker image inspect "$auth" "$db" "$restimg" "$rtimg" "$storageimg" spark-scanner-local:v3 >/dev/null
 suffix="$(openssl rand -hex 5)"
-net="spark-session-check-$suffix"; pg="$net-db"; api="$net-api"; rest="$net-rest"; rt="$net-rt"; storage="$net-storage"
+net="spark-session-check-$suffix"; pg="$net-db"; api="$net-api"; rest="$net-rest"; rt="$net-rt"; storage="$net-storage"; guard="$net-guard"
 cleanup() {
   rc=$?; if test "$rc" != 0; then docker logs --tail 8 "$api" 2>&1 || true; docker logs --tail 15 "$rt" 2>&1 || true; docker logs --tail 15 "$storage" 2>&1 || true; fi
-  docker rm -f -v "$rt" "$storage" "$rest" "$api" "$pg" >/dev/null 2>&1 || true
+  docker rm -f -v "$guard" "$rt" "$storage" "$rest" "$api" "$pg" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -183,4 +183,27 @@ GRANT SELECT,INSERT ON realtime.messages TO authenticated;
 CREATE POLICY isolated_rt_probe_read ON realtime.messages FOR SELECT TO authenticated USING (public.spark_session_is_live_v1());
 CREATE POLICY isolated_rt_probe_write ON realtime.messages FOR INSERT TO authenticated WITH CHECK (public.spark_session_is_live_v1());
 SQL
-docker run --rm -i --network "$net" -e "TEST_ANON=$anon" -e "TEST_SERVICE=$service" --entrypoint python3 spark-scanner-local:v3 -B - < "$root/deploy/auth-policy/realtime_session_probe.py"
+guarded=0
+if [[ -n "$denoimg" ]]; then
+ docker image inspect "$denoimg" >/dev/null
+ # This fixture represents only the production FULL RPC contract, not production user records.
+ docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+ CREATE FUNCTION public.get_my_auth_access_state_v3() RETURNS jsonb
+ LANGUAGE SQL STABLE AS $f$
+ SELECT jsonb_build_object('has_session',true,'access_level','FULL','user_id',auth.uid(),'session_id',auth.jwt()->>'session_id')
+ $f$;
+ REVOKE ALL ON FUNCTION public.get_my_auth_access_state_v3() FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION public.get_my_auth_access_state_v3() TO authenticated;
+SQL
+ docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 -f - <"$root/supabase/migrations/20261225080003_asvs_realtime_authorize.sql"
+ docker run --rm --network "$net" -v "$root/deploy/realtime-guard:/guard:ro" --entrypoint deno "$denoimg" test --no-remote /guard/gate_test.ts
+ docker run -d --name "$guard" --network "$net" --network-alias guard --memory 512m \
+   -e "SPARK_RT_ANON_KEY=$anon" -e SPARK_RT_ORIGINS=http://fixture.invalid \
+   -e SPARK_RT_AUTH_URL=http://rest:3000/rpc/spark_realtime_authorize_v1 \
+   -e SPARK_RT_WEBSOCKET_UPSTREAM=http://realtime-dev.supabase-realtime:4000/socket/websocket \
+   -e SPARK_RT_BROADCAST_UPSTREAM=http://realtime-dev.supabase-realtime:4000/api/broadcast \
+   -e SPARK_RT_BIND_HOST=0.0.0.0 -v "$root/deploy/realtime-guard:/guard:ro" \
+   --entrypoint deno "$denoimg" run --no-remote --allow-env --allow-net /guard/server.ts >/dev/null
+ guarded=1
+fi
+docker run --rm -i --network "$net" -e "TEST_ANON=$anon" -e "TEST_SERVICE=$service" -e "TEST_RT_GUARDED=$guarded" --entrypoint python3 spark-scanner-local:v3 -B - < "$root/deploy/auth-policy/realtime_session_probe.py"

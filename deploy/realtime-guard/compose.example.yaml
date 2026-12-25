@@ -1,0 +1,23 @@
+# Candidate standalone service on Mobinet. No external ports, explicit loopback only.
+services:
+  realtime-guard:
+    image: denoland/deno:2.1.4
+    entrypoint: ["deno","run","--no-remote","--cached-only","--allow-env=SPARK_RT_ANON_KEY,SPARK_RT_ORIGINS,SPARK_RT_AUTH_URL,SPARK_RT_WEBSOCKET_UPSTREAM,SPARK_RT_BROADCAST_UPSTREAM,SPARK_RT_BIND_HOST,SPARK_RT_PORT","--allow-net=127.0.0.1:8098,127.0.0.1:8000","/guard/server.ts"]
+    env_file: ["/etc/spark/realtime-guard.env"]
+    network_mode: host
+    user: "65532:65532"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    volumes: ["/opt/spark/deploy/realtime-guard:/guard:ro"]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    environment:
+      SPARK_RT_BIND_HOST: "127.0.0.1"
+      SPARK_RT_PORT: "8098"
+      SPARK_RT_AUTH_URL: "http://127.0.0.1:8000/rest/v1/rpc/spark_realtime_authorize_v1"
+      SPARK_RT_WEBSOCKET_UPSTREAM: "http://127.0.0.1:8000/realtime/v1/websocket"
+      SPARK_RT_BROADCAST_UPSTREAM: "http://127.0.0.1:8000/realtime/v1/api/broadcast"
+      DENO_DIR: "/tmp/deno"
+    restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 64

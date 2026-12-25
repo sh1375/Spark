@@ -7,7 +7,10 @@ import urllib.request, urllib.error, urllib.parse
 
 ANON=os.environ["TEST_ANON"]
 SERVICE=os.environ["TEST_SERVICE"]
-RT_HOST="realtime-dev.supabase-realtime"
+GUARDED=os.environ.get("TEST_RT_GUARDED","0")=="1"
+RT_HOST="guard" if GUARDED else "realtime-dev.supabase-realtime"
+RT_PORT=8098 if GUARDED else 4000
+RT_PATH="/realtime/v1/websocket" if GUARDED else "/socket/websocket"
 TOPIC="realtime:asvs-revocation-fixture"
 
 def request(host,path,token=None,data=None,method=None,raw=False):
@@ -39,14 +42,14 @@ def signup(email):
 
 class WS:
     def __init__(self, token):
-        self.socket=socket.create_connection((RT_HOST,4000),timeout=10)
+        self.socket=socket.create_connection((RT_HOST,RT_PORT),timeout=10)
         self.socket.settimeout(10)
         self.buf=b""
         self.ref=0
         self.closed=False
         key=base64.b64encode(os.urandom(16)).decode()
-        path="/socket/websocket?apikey="+urllib.parse.quote(ANON,safe="")+"&vsn=1.0.0"
-        self.socket.sendall((f"GET {path} HTTP/1.1\r\nHost: {RT_HOST}:4000\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        path=RT_PATH+"?apikey="+urllib.parse.quote(ANON,safe="")+"&vsn=1.0.0"
+        self.socket.sendall((f"GET {path} HTTP/1.1\r\nHost: {RT_HOST}:{RT_PORT}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
         while b"\r\n\r\n" not in self.buf:
             data=self.socket.recv(4096)
             assert data,"websocket handshake closed"
@@ -135,7 +138,9 @@ class WS:
 
 for _ in range(60):
     try:
-        if auth("/health")[0]==200 and rest("/",token=SERVICE)[0]==200 and storage("/status",SERVICE,raw=True)[0]==200:break
+        if auth("/health")[0]==200 and rest("/",token=SERVICE)[0]==200 and storage("/status",SERVICE,raw=True)[0]==200:
+            if GUARDED and request("guard:8098","/does-not-exist",raw=True)[0]!=404:continue
+            break
     except Exception:time.sleep(2)
 else: raise SystemExit("Service availability test failed")
 
