@@ -47,7 +47,7 @@ export function ActionDetailDrawer({ task, users, onClose, onEdit, onAddNote, on
   useEffect(() => {
     let cancelled = false;
     if (!steps.length) setLoading(true);
-    supabase.from('task_workflow_steps').select('*').eq('task_id', task.id).order('created_at', { ascending: false })
+    supabase.from('task_workflow_steps').select('id,task_id,actor_id,action,from_user_id,to_user_id,note,created_at').eq('task_id', task.id).order('created_at', { ascending: false })
       .then(({ data }) => {
         if (!cancelled) {
           setSteps((data || []) as TaskWorkflowStep[]);

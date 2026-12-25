@@ -212,7 +212,7 @@ export function ChatConversationView({
   const fetchReminders = async () => {
     const { data } = await supabase
       .from('chat_reminders')
-      .select('*, chat_messages(id, body, conversation_id)')
+      .select('id,message_id,user_id,remind_at,note,is_dismissed,created_at,chat_messages(id, body, conversation_id)')
       .eq('user_id', currentUserId)
       .eq('is_dismissed', false)
       .order('remind_at', { ascending: true });
@@ -229,7 +229,7 @@ export function ChatConversationView({
     const msgIds = stars.map((s: any) => s.message_id);
     const { data: msgs } = await supabase
       .from('chat_messages')
-      .select('*')
+      .select('id,body,created_at,conversation_id')
       .in('id', msgIds)
       .eq('deleted_for_all', false)
       .or(`and(sender_id.eq.${currentUserId},deleted_for_sender.eq.false),and(sender_id.neq.${currentUserId},deleted_for_receiver.eq.false)`);
@@ -250,7 +250,7 @@ export function ChatConversationView({
       const conv = convMap.get(m.conversation_id);
       const otherId = conv ? (conv.participant_a === currentUserId ? conv.participant_b : conv.participant_a) : null;
       return {
-        message: { ...m, senderProfile: null, reactions: [], isStarred: true, replyTarget: null, tags: [], status: m.status || 'pending', read_by: m.read_by || [] },
+        message: { id: m.id, body: m.body, created_at: m.created_at },
         conversationId: m.conversation_id,
         otherUserName: otherId ? resolveName(otherId) : FALLBACK_NAME,
       };
@@ -280,8 +280,8 @@ export function ChatConversationView({
     const senderIds = [...new Set(msgs.map(m => m.sender_id))];
 
     const [reactionsRes, starsRes, tagsAssignRes] = await Promise.all([
-      supabase.from('chat_message_reactions').select('*').in('message_id', msgIds),
-      supabase.from('chat_message_stars').select('*').eq('user_id', currentUserId).in('message_id', msgIds),
+      supabase.from('chat_message_reactions').select('message_id,user_id,emoji').in('message_id', msgIds),
+      supabase.from('chat_message_stars').select('message_id').eq('user_id', currentUserId).in('message_id', msgIds),
       supabase.from('chat_message_tag_assignments')
         .select('message_id, chat_tags(id, name, color, user_id)')
         .eq('user_id', currentUserId)
@@ -306,10 +306,10 @@ export function ChatConversationView({
     }
 
     const replyIds = msgs.filter(m => m.reply_to_id).map(m => m.reply_to_id);
-    const replyTargetMap = new Map<string, ChatMsg>();
+    const replyTargetMap = new Map<string, Pick<ChatMsg, 'id' | 'body'>>();
     if (replyIds.length > 0) {
-      const { data: replyMsgs } = await supabase.from('chat_messages').select('*').in('id', replyIds);
-      (replyMsgs || []).forEach((m: ChatMsg) => replyTargetMap.set(m.id, m));
+      const { data: replyMsgs } = await supabase.from('chat_messages').select('id,body').in('id', replyIds);
+      (replyMsgs || []).forEach((m: Pick<ChatMsg, 'id' | 'body'>) => replyTargetMap.set(m.id, m));
     }
 
     const enriched: MessageWithMeta[] = msgs

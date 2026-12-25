@@ -11,7 +11,7 @@ export async function fetchUserNotifications(
     error,
   } = await supabase
     .from('notifications')
-    .select('*')
+    .select('id,title,message,type,read,created_at,user_id,sender_id,sender_name,sender_avatar_url,action_url,entity_type,entity_id,minute_id,metadata,template_event_type')
     .eq('user_id', userId)
     .order(
       'created_at',

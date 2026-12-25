@@ -167,7 +167,7 @@ export function CalendarMeetingForm({ onSuccess, onCancel, prefillData, calendar
   const resolveUserName = (uid: string): string => resolveDisplayName(uid);
 
   const fetchContacts = async (uid: string) => {
-    const { data } = await supabase.from('contacts_email').select('*').eq('user_id', uid).order('name');
+    const { data } = await supabase.from('contacts_email').select('id,name,email,phone,company,position,user_id,created_at').eq('user_id', uid).order('name');
     setContacts(data || []);
     setAllContacts(data || []);
   };
@@ -290,7 +290,7 @@ export function CalendarMeetingForm({ onSuccess, onCancel, prefillData, calendar
 
     const { data: items } = await supabase
       .from('meeting_agenda_items')
-      .select('*')
+      .select('id,meeting_id,title,presenter,duration_minutes,sort_order,description,source_decision_id')
       .eq('meeting_id', meetingId)
       .order('sort_order');
     if (currentEditIdRef.current !== meetingId) return;

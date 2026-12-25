@@ -85,7 +85,7 @@ export interface MessageWithMeta extends ChatMessage {
   senderProfile: UserProfile | null;
   reactions: ReactionCount[];
   isStarred: boolean;
-  replyTarget: ChatMessage | null;
+  replyTarget: Pick<ChatMessage, 'id' | 'body'> | null;
   tags: ChatTag[];
 }
 

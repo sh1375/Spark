@@ -21,7 +21,7 @@ export async function fetchMeetingContacts(
 ): Promise<ContactEmail[]> {
   const { data, error } = await supabase
     .from('contacts_email')
-    .select('*')
+    .select('id,name,email,phone,company,position,user_id,created_at')
     .eq('user_id', userId)
     .order('name');
   if (error) throw error;

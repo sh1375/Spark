@@ -241,14 +241,14 @@ export function ChannelConversationView({ channel, currentUserId, allProfiles, o
 
   const fetchGroupTasks = useCallback(async () => {
     if (channel.type !== 'group') return;
-    const { data: tasks } = await supabase.from('channel_group_tasks').select('*')
+    const { data: tasks } = await supabase.from('channel_group_tasks').select('id,channel_id,message_id,title,body,created_by,status,created_at')
       .eq('channel_id', channel.id).order('created_at', { ascending: false });
     if (!tasks || tasks.length === 0) { setGroupTasks([]); return; }
 
     const taskIds = tasks.map((t: any) => t.id);
     const [{ data: assignments }, { data: activities }] = await Promise.all([
-      supabase.from('channel_group_task_assignments').select('*').in('group_task_id', taskIds),
-      supabase.from('channel_group_task_activities').select('*').in('group_task_id', taskIds).order('created_at', { ascending: true }),
+      supabase.from('channel_group_task_assignments').select('id,group_task_id,assignee_id,status,created_at').in('group_task_id', taskIds),
+      supabase.from('channel_group_task_activities').select('id,group_task_id,user_id,note,created_at').in('group_task_id', taskIds).order('created_at', { ascending: true }),
     ]);
 
     const grouped = tasks.map((t: any) => ({

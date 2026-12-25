@@ -281,7 +281,7 @@ export function SparkPage({ externalLogs, onSendToAssistant }: SparkPageProps) {
 
   const fetchLogs = useCallback(async () => {
     setLoading(true);
-    const { data } = await supabase.from('spark_assistant_logs').select('*').order('created_at', { ascending: false }).limit(200);
+    const { data } = await supabase.from('spark_assistant_logs').select('id,command_text,command_type,status,result_summary,payload,error_message,created_at').order('created_at', { ascending: false }).limit(200);
     setLogs((data as SparkLog[]) || []);
     setLoading(false);
   }, []);

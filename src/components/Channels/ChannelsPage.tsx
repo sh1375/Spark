@@ -67,7 +67,7 @@ export function ChannelsPage({ currentUserId, isAdmin, type = 'channel', onBackT
 
       const channelIds = memberships.map(m => m.channel_id);
       const { data: raw, error: chanErr } = await supabase
-        .from('channels').select('*').in('id', channelIds).eq('type', type).order('created_at', { ascending: false });
+        .from('channels').select('id,name,description,type,is_private,created_by,last_message_at,last_message_preview,member_count,created_at').in('id', channelIds).eq('type', type).order('created_at', { ascending: false });
       if (chanErr) throw chanErr;
 
       const roleMap = new Map(memberships.map(m => [m.channel_id, m.role]));
@@ -127,7 +127,7 @@ export function ChannelsPage({ currentUserId, isAdmin, type = 'channel', onBackT
       setSelectedChannel(created);
       setShowConversation(true);
     } else {
-      const { data: ch } = await supabase.from('channels').select('*').eq('id', channelId).single();
+      const { data: ch } = await supabase.from('channels').select('id,name,description,type,is_private,created_by,last_message_at,last_message_preview,member_count,created_at').eq('id', channelId).single();
       if (ch) {
         setSelectedId(ch.id);
         setSelectedChannel({ ...ch, last_message_at: null });

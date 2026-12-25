@@ -3,7 +3,7 @@ import moment from 'moment-jalaali';
 import type { MessageWithMeta } from '../types';
 
 export interface StarredItem {
-  message: MessageWithMeta;
+  message: Pick<MessageWithMeta, 'id' | 'body' | 'created_at'>;
   conversationId: string;
   otherUserName: string;
 }

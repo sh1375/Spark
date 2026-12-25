@@ -29,7 +29,7 @@ export function ContactsEmailPage({ currentUserId: propUserId }: { currentUserId
     try {
       const { data, error } = await supabase
         .from('contacts_email')
-        .select('*')
+        .select('id,name,email,user_id,created_at')
         .order('created_at', { ascending: false });
       if (error) throw error;
       setContacts(data || []);

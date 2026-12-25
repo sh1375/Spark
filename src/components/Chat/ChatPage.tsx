@@ -79,7 +79,7 @@ export function ChatPage({ currentUserId: providedCurrentUserId = null, onNaviga
     const request = ++conversationRequestRef.current;
     const { data, error } = await supabase
       .from('chat_conversations')
-      .select('*')
+      .select('id,participant_a,participant_b,created_at,last_message_text,last_message_at,last_message_sender_id,pinned_for_a,pinned_for_b,deleted_for_a,deleted_for_b')
       .or(`participant_a.eq.${uid},participant_b.eq.${uid}`)
       .order('last_message_at', { ascending: false, nullsFirst: false });
 

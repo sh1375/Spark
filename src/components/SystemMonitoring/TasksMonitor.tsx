@@ -34,11 +34,11 @@ function TasksMonitor({ profiles }: { profiles: Profile[] }) {
 
   const loadTasks = useCallback(async () => {
     if (!liveRefreshRef.current) setLoading(true);
-    const { data, error } = await supabase.from('tasks').select('*').order('created_at', { ascending: false });
+    const { data, error } = await supabase.from('tasks').select('id,title,description,status,priority,due_date,assignee,created_at,user_id,archived,current_assignee_id,created_by_id,source_message_id').order('created_at', { ascending: false });
     if (error) { toast.error('خطا در بارگذاری اقدامات'); setLoading(false); return; }
 
     const rows = await Promise.all((data || []).map(async (t: any) => {
-      const { data: wf } = await supabase.from('task_workflow').select('*').eq('task_id', t.id).order('created_at');
+      const { data: wf } = await supabase.from('task_workflow').select('id,task_id,actor_id,action,from_user_id,to_user_id,note,created_at').eq('task_id', t.id).order('created_at');
       const steps: TaskWorkflowStep[] = (wf || []).map((s: any) => ({
         ...s,
         actor_name: profiles.find(p => p.user_id === s.actor_id)?.full_name || null,
@@ -58,7 +58,7 @@ function TasksMonitor({ profiles }: { profiles: Profile[] }) {
 
   const loadGroupTasks = useCallback(async () => {
     if (!liveRefreshRef.current) setLoading(true);
-    const { data, error } = await supabase.from('channel_group_tasks').select('*').order('created_at', { ascending: false });
+    const { data, error } = await supabase.from('channel_group_tasks').select('id,channel_id,title,body,status,created_by,created_at,updated_at').order('created_at', { ascending: false });
     if (error) { toast.error('خطا در بارگذاری اقدامات گروهی'); setLoading(false); return; }
     const rows = await Promise.all((data || []).map(async (t: any) => {
       const { data: ch } = await supabase.from('channels').select('name').eq('id', t.channel_id).maybeSingle();

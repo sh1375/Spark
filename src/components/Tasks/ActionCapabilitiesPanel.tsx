@@ -42,8 +42,8 @@ export function ActionCapabilitiesPanel({ task, onTaskChanged }: { task: Capabil
 
   const load = async () => {
     const [checkRes, fileRes, projectRes, taskRes, depRes] = await Promise.all([
-      supabase.from('task_checklist_items').select('*').eq('task_id', task.id).order('sort_order').order('created_at'),
-      supabase.from('task_attachments').select('*').eq('task_id', task.id).order('created_at', { ascending: false }),
+      supabase.from('task_checklist_items').select('id,task_id,title,is_completed,sort_order').eq('task_id', task.id).order('sort_order').order('created_at'),
+      supabase.from('task_attachments').select('id,task_id,file_name,file_path,file_size,mime_type,created_at').eq('task_id', task.id).order('created_at', { ascending: false }),
       supabase.from('projects').select('id,name,code').order('name'),
       supabase.from('tasks').select('id,title').neq('id', task.id).order('created_at', { ascending: false }).limit(200),
       supabase.from('task_dependencies').select('depends_on_task_id').eq('task_id', task.id),

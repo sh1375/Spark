@@ -67,7 +67,7 @@ export function useMeetingCardsBatchReadModel(
           chunk(meetingIds).map((ids) =>
             supabase
               .from('meeting_agenda_items')
-              .select('*')
+              .select('id,meeting_id,title,presenter,duration_minutes,sort_order,description,source_decision_id')
               .in('meeting_id', ids)
               .order('sort_order')
           ),

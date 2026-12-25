@@ -180,7 +180,7 @@ export function TasksPage({ prefillDescription, prefillSourceMessageId, onPrefil
   const fetchWorkflow = async (taskId: string) => {
     const { data } = await supabase
       .from('task_workflow_steps')
-      .select('*')
+      .select('id,task_id,actor_id,action,from_user_id,to_user_id,note,created_at')
       .eq('task_id', taskId)
       .order('created_at', { ascending: true });
     setWorkflowSteps((data || []) as TaskWorkflowStep[]);

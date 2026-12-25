@@ -38,7 +38,7 @@ export function useMeetingCardReadModel(
     if (!meeting.id) return;
     supabase
       .from('meeting_agenda_items')
-      .select('*')
+      .select('id,meeting_id,title,presenter,duration_minutes,sort_order,description,source_decision_id')
       .eq('meeting_id', meeting.id)
       .order('sort_order')
       .then(({ data }) => { if (data) setAgendaItems(data as AgendaItem[]); });

@@ -57,7 +57,7 @@ export function DecisionDetailsDrawer({ decision, onClose }: DecisionDetailsDraw
     try {
       const { data, error } = await supabase
         .from('minutes_decision_updates')
-        .select('*')
+        .select('id,decision_id,minute_id,previous_status,new_status,previous_progress_percent,new_progress_percent,update_text,created_by_user_id,created_at,event_type,event_title,event_metadata,is_blocking,resolved_at,resolved_by_user_id')
         .eq('decision_id', decision.id)
         .order('created_at', { ascending: false });
       if (error) throw error;
