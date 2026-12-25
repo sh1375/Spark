@@ -4,7 +4,7 @@ from pathlib import Path
 src=Path(sys.argv[1]).resolve()
 spark=Path(sys.argv[2]).resolve()
 commit=subprocess.check_output(["git","-C",str(src),"rev-parse","HEAD"],text=True).strip()
-if commit!="387e91f37e00b64b9060352988066bbb685f6e45":
+if commit!="2732acc2ae3ded09b71f5964decc631b8a2fe6bb":
     raise SystemExit("Incorrect upstream source")
 text=(spark/"supabase/functions/_shared/commonPasswords.ts").read_text()
 m=re.search(r"export const commonPasswords = (\[.*\]) as const;",text)
