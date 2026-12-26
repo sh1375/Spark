@@ -16,20 +16,74 @@ EXPECTED={
   "public.guard_canonical_mfa_method": "417951ff8ffe674f6fa27bf955ee66c0a9691e52ccfa0f019681f8882cac24dd",
   "public.spark_realtime_authorize_v1": "fe894ffbfeb4619de3ca45fe046e8be6a26b39d9729b43a1e938d30e373182cf"
 }
-def extract(source):
+RAW_EXPECTED={
+    "private.begin_mfa_method_switch_impl": "ccf07f2bbcf274aaf6df66efdfd5b1dbc641ab3d1ab3151a24744e2f23091637",
+    "private.confirm_mfa_method_switch_current_impl": "132d47905f583493ca99eb05e38bf5057bf0dbb2cc41eb0b99df5ff0385f76af",
+    "private.evaluate_current_auth_access": "30322ae6def83d5b822168c0eec25611e6c2e897abac29c8f0c954d54915af42",
+    "public.begin_mfa_method_switch": "a67b3d3dbb7abc8df50ca46781a5cb63a61a15c2e7c8afb4ceb0d7e000cc3ff1",
+    "public.confirm_mfa_method_switch_current": "8af85745d993df590f21cecec3221e96707d847aa302471efd126556fb0ca00a",
+    "public.get_custom_mfa_readiness": "2742548eb5c71e9ea0691f9d0b69bec8f7a6057c0bc8d37a5c9a6c8053d15410",
+    "public.guard_canonical_mfa_method": "7af777ac62dfb2af12766aaad9c8ae54bc7f7b56e12079075f725f6e4019778d",
+}
+def reviewed_definition(name, definition):
+    # Only the two exact reviewed byte representations are accepted. Generic
+    # newline normalization is never used as an alternative fingerprint test.
+    digest=hashlib.sha256(definition).hexdigest()
+    if digest==EXPECTED[name]:
+        return digest
+    if RAW_EXPECTED.get(name)==digest and hashlib.sha256(
+        definition.replace(b"\r\n",b"\n")
+    ).hexdigest()==EXPECTED[name]:
+        return digest
+    raise ValueError(f"{name}: reviewed definition fingerprint mismatch")
+
+def definitions(source):
     result=[]
     for name in EXPECTED:
-        anchor="CREATE OR REPLACE FUNCTION "+name+"("
+        anchor=("CREATE OR REPLACE FUNCTION "+name+"(").encode()
         if source.count(anchor)!=1:
             raise ValueError(f"{name}: exact reviewed definition absent or duplicate")
         start=source.index(anchor)
-        first=source.index("AS $function$",start)+len("AS $function$")
-        end=source.index("$function$",first)+len("$function$")
-        definition=source[start:end].strip()
-        if hashlib.sha256(definition.encode()).hexdigest()!=EXPECTED[name]:
-            raise ValueError(f"{name}: reviewed definition fingerprint mismatch")
-        result.append(definition+";\n")
-    return "\n".join(result)
+        first=source.index(b"AS $function$",start)+len(b"AS $function$")
+        end=source.index(b"$function$",first)+len(b"$function$")
+        definition=source[start:end]
+        reviewed_definition(name,definition)
+        # Preserve internal raw bytes, including CRLF in the function body.
+        result.append((name,definition))
+    return result
+
+def extract(source):
+    return b"\n".join(definition+b";\n" for _,definition in definitions(source))
+SIGNATURE_ARGS={
+    "private.begin_mfa_method_switch_impl": "text",
+    "public.begin_mfa_method_switch": "text",
+    "private.confirm_mfa_method_switch_current_impl": "uuid",
+    "public.confirm_mfa_method_switch_current": "uuid",
+    "public.consume_mfa_challenge_rate_limit": "uuid,uuid,text,integer,integer,integer,integer",
+    "public.enroll_sms_factor_from_auth_phone": "uuid,text",
+}
+
+def restore_sql(source):
+    # Hex encoding prevents the client from silently rewriting line endings
+    # inside the reviewed PL/pgSQL dollar-quoted function bodies.
+    statements=[]
+    for name,definition in definitions(source):
+        signature=name+"("+SIGNATURE_ARGS.get(name,"")+")"
+        digest=reviewed_definition(name,definition)
+        statements.append(f"""DO $fixture_restore$
+BEGIN
+ IF current_setting('spark.sms_exchange_fixture',true) IS DISTINCT FROM 'enabled'
+ THEN RAISE EXCEPTION 'REFUSED: missing disposable SMS fixture marker'; END IF;
+ EXECUTE convert_from(decode('{definition.hex()}','hex'),'UTF8');
+ IF encode(sha256(convert_to(rtrim(pg_get_functiondef(to_regprocedure('{signature}')),chr(13)||chr(10)),'UTF8')),'hex') IS DISTINCT FROM '{digest}'
+ THEN RAISE EXCEPTION '{name}: restored definition byte fingerprint mismatch'; END IF;
+END
+$fixture_restore$;
+""")
+    return "\n".join(statements).encode()
+
 if __name__=="__main__":
-    if len(sys.argv)!=2: raise SystemExit("Pass authorized reviewed catalog export path")
-    print(extract(Path(sys.argv[1]).read_text(encoding="utf-8-sig")))
+    if len(sys.argv) not in (2,3) or (len(sys.argv)==3 and sys.argv[2]!="--restore-verified"):
+        raise SystemExit("Pass authorized reviewed catalog export path [--restore-verified]")
+    source=Path(sys.argv[1]).read_bytes()
+    sys.stdout.buffer.write(restore_sql(source) if len(sys.argv)==3 else extract(source))

@@ -87,17 +87,17 @@ echo SMS_FIXTURE_EXACT_REVIEWED_FUNCTIONS_READY
 for migration in "$root/supabase/migrations/20261225080000_asvs_live_session_guard.sql" "$here/live_generation_guard.sql" "$here/sms_exchange_candidate.sql" "$here/sms_exchange_fixture_only.sql"; do
  docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$migration" >/dev/null
 done
+docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE postgres SET spark.sms_exchange_fixture='enabled';" >/dev/null
 if [[ -n "$canonical" ]]; then
  docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$here/sms_canonical_fixture_schema.sql" >/dev/null
  docker run --rm --pull=never --network none \
    -v "$canonical:/reviewed.sql:ro" -v "$here/extract_sms_reviewed_canonical.py:/extract.py:ro" \
-   --entrypoint python3 "$pythonimg" -B /extract.py /reviewed.sql \
+   --entrypoint python3 "$pythonimg" -B /extract.py /reviewed.sql --restore-verified \
    | docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - >/dev/null
  docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$here/sms_canonical_fixture_acl.sql" >/dev/null
+ echo SMS_FIXTURE_EXACT_CANONICAL_BYTES_PRESERVED
  echo SMS_FIXTURE_EXACT_CANONICAL_FUNCTIONS_READY
 fi
-# This marker only exists in the fresh disposable database and gates seed RPC.
-docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE postgres SET spark.sms_exchange_fixture='enabled';" >/dev/null
 echo SMS_FIXTURE_STAGED_SQL_READY
 run -d --name "$rest" --network-alias rest --memory 512m \
  -e "PGRST_DB_URI=postgres://authenticator:$pw@db:5432/postgres" \
