@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Test only. Creates disposable internal Docker network and containers; no host ports,
+# production volumes, identities, or secrets. Requires local images and openssl.
+set -euo pipefail
+# Never trace fixture secrets or dump container configuration/logs.
+set +x
+[[ $# -ge 1 && $# -le 3 ]] || { echo "Usage: $0 AUTH_CANDIDATE_IMAGE [postgres:17] [python:3.13-slim]"; exit 64; }
+auth="$1"; db="${2:-postgres:17}"; py="${3:-python:3.13-slim}"
+here="$(cd "$(dirname "$0")" && pwd)"
+docker image inspect "$auth" "$db" "$py" >/dev/null
+suffix="$(openssl rand -hex 8)"
+net="spark-native-code-$suffix"
+net_id=""; pg_id=""; api_id=""; probe_id=""
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  if [[ "$rc" != 0 && -n "$api_id" ]]; then
+    # Intentionally omit logs, which could contain credentials or tokens.
+    docker inspect --format 'Auth fixture: status={{.State.Status}} exit={{.State.ExitCode}}' "$api_id" 2>/dev/null || true
+  fi
+  for id in "$probe_id" "$api_id" "$pg_id"; do
+    [[ -z "$id" ]] || docker rm -f -v "$id" >/dev/null 2>&1 || true
+  done
+  [[ -z "$net_id" ]] || docker network rm "$net_id" >/dev/null 2>&1 || true
+  exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+net_id="$(docker network create --internal "$net")"
+pw="$(openssl rand -hex 24)"
+jwt="$(openssl rand -hex 32)"
+key="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')"
+pg_id="$(docker create --pull=never --name "$net-db" --network "$net_id" --network-alias db --memory 1g \
+  -e "POSTGRES_PASSWORD=$pw" "$db")"
+docker start "$pg_id" >/dev/null
+for i in $(seq 1 60); do
+  docker exec "$pg_id" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break
+  sleep 2
+done
+docker exec "$pg_id" pg_isready -h 127.0.0.1 -U postgres >/dev/null
+docker exec -i "$pg_id" psql -U postgres -d postgres -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
+CREATE SCHEMA IF NOT EXISTS auth;
+ALTER ROLE postgres SET search_path TO auth, public;
+CREATE ROLE anon NOLOGIN;
+CREATE ROLE authenticated NOLOGIN;
+CREATE ROLE service_role NOLOGIN BYPASSRLS;
+SQL
+
+api_id="$(docker create --pull=never --name "$net-api" --network "$net_id" --network-alias api --memory 1g \
+  -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 -e API_EXTERNAL_URL=http://api:9999 \
+  -e GOTRUE_SITE_URL=http://api:9999 -e GOTRUE_DB_DRIVER=postgres -e GOTRUE_DB_NAMESPACE=auth \
+  -e "GOTRUE_DB_DATABASE_URL=postgres://postgres:$pw@db:5432/postgres?sslmode=disable" \
+  -e GOTRUE_JWT_AUD=authenticated -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated \
+  -e "GOTRUE_JWT_SECRET=$jwt" -e GOTRUE_JWT_EXP=3600 \
+  -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=true -e GOTRUE_PASSWORD_MIN_LENGTH=8 \
+  -e GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD=true \
+  -e GOTRUE_MFA_TOTP_ENROLL_ENABLED=true -e GOTRUE_MFA_TOTP_VERIFY_ENABLED=true \
+  -e SPARK_NATIVE_PASSWORD_CODE_ENABLED=true -e SPARK_NATIVE_PASSWORD_CODE_CLIENT=spark-test-browser \
+  -e SPARK_NATIVE_PASSWORD_CODE_REDIRECT=https://spark.invalid/auth/callback \
+  -e "SPARK_NATIVE_PASSWORD_CODE_KEY=$key" "$auth")"
+docker start "$api_id" >/dev/null
+
+# Confirm actual health from the isolated network and candidate migration, never
+# fetching/pulling dependencies or accepting an externally supplied API URL.
+ready=false
+for i in $(seq 1 60); do
+  if docker exec "$pg_id" psql -U postgres -Atc "select to_regclass('auth.spark_password_codes') is not null" | grep -qx t; then ready=true; break; fi
+  sleep 2
+done
+[[ "$ready" == true ]] || { echo "FAIL: native code migration not ready"; exit 1; }
+access="$(docker exec "$pg_id" psql -U postgres -At -v ON_ERROR_STOP=1 -c "select coalesce(bool_and(not has_table_privilege(rolname,'auth.spark_password_codes','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')),false) from pg_roles where rolname in ('anon','authenticated','service_role')")"
+[[ "$access" == t ]] || { echo "FAIL: role privilege on native code table"; exit 1; }
+acl="$(docker exec "$pg_id" psql -U postgres -At -v ON_ERROR_STOP=1 -c "select relrowsecurity and not exists(select 1 from aclexplode(coalesce(relacl,acldefault('r',relowner))) where grantee=0) from pg_class where oid='auth.spark_password_codes'::regclass")"
+[[ "$acl" == t ]] || { echo "FAIL: RLS/PUBLIC ACL on native code table"; exit 1; }
+echo "Native-code migration and ACL: PASS"
+
+probe_id="$(docker create --pull=never -i --name "$net-probe" --network "$net_id" --memory 256m \
+  -e "TEST_NATIVE_PASSWORD_CODE_KEY=$key" --entrypoint python3 "$py" -B -)"
+docker start -a -i "$probe_id" <"$here/probe.py"
+[[ "$(docker inspect --format '{{.State.ExitCode}}' "$probe_id")" == 0 ]] || { echo "FAIL: native code HTTP probe"; exit 1; }
+echo "Disposable native code backend acceptance complete (not ASVS certification)."
