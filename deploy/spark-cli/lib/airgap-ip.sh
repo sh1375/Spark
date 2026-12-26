@@ -123,7 +123,7 @@ test_values() {
 
 test_base_packages() {
   local cmd
-  for cmd in docker nginx rsync jq python3 git openssl curl ip ss systemctl; do
+  for cmd in docker nginx htpasswd rsync jq python3 git openssl curl ip ss systemctl; do
     command -v "$cmd" >/dev/null || return 1
   done
   python3 -c 'import yaml' || return 1

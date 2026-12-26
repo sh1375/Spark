@@ -39,7 +39,7 @@ linux_system_package_versions() {
   new_log "linux-package-versions"
   {
     echo "== Key package versions =="
-    for package in nginx docker-ce docker-ce-cli containerd.io docker-compose-plugin nodejs git curl openssl ca-certificates; do
+    for package in nginx apache2-utils docker-ce docker-ce-cli containerd.io docker-compose-plugin nodejs git curl openssl ca-certificates; do
       dpkg-query -W -f='${binary:Package}\t${Version}\n' "$package" 2>/dev/null || true
     done
     echo

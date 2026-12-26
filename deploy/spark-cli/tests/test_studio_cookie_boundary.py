@@ -1,5 +1,6 @@
 import base64
 import http.client
+import os
 import re
 import shutil
 import socket
@@ -11,6 +12,8 @@ from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "lib" / "studio-session.sh"
 TOKEN = "a" * 32
+# Fixed bcrypt cost-10 hash solely for the public synthetic fixture password.
+BCRYPT_FIXTURE = "$2b$10$6fdhy6jVnZobT9mBN0B3zOw8edQiTMfjlI6qFajwN12o.06j1Erga"
 
 def auth_directives():
     source = SOURCE.read_text(encoding="utf-8")
@@ -29,18 +32,91 @@ class StudioCookieBoundary(unittest.TestCase):
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn("s=s.replace(old,new)", source)
         self.assertIn('rm -f "$STUDIO_SESSION_TOKEN_FILE" "$STUDIO_SESSION_POLICY_FILE"', source)
-        self.assertIn('htpasswd -n -i -B', source)
+        self.assertIn('htpasswd -n -i -B -C 10', source)
+        self.assertNotIn("openssl passwd -apr1", source)
+        wrapper = source[source.index("write_nginx_production() {"):]
+        self.assertLess(wrapper.index("ensure_studio_basic_auth_material || return 1"), wrapper.index("write_nginx_production_session_base || return 1"))
 
-    @unittest.skipUnless(shutil.which("nginx") and shutil.which("openssl"), "requires local nginx and openssl")
+    def test_bcrypt_failure_preserves_legacy_file_and_success_reuses_password(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        material = source[source.index("ensure_studio_basic_auth_material() {"):source.index("remove_studio_session_material() {")]
+        script = r"""
+set -e
+CONFIG_DIR="$1"
+SUPABASE_ROOT="$1"
+STUDIO_HTPASSWD_FILE="$1/htpasswd"
+mode="$2"
+env_get() {
+  case "$2" in
+    DASHBOARD_USERNAME) printf fixture ;;
+    DASHBOARD_PASSWORD)
+      if [[ "$mode" == long ]]; then printf '%073d' 0; else printf synthetic-password; fi ;;
+  esac
+}
+spark_dashboard_username_valid() { [[ "$1" == fixture ]]; }
+fail() { printf '%s\n' "$*" >&2; }
+command() {
+  if [[ "$*" == "-v htpasswd" && "$mode" == missing ]]; then return 1; fi
+  builtin command "$@"
+}
+htpasswd() {
+  [[ "$*" == "-n -i -B -C 10 fixture" ]] || return 9
+  read -r password
+  [[ "$password" == synthetic-password ]] || return 9
+  case "$mode" in
+    fail) return 1 ;;
+    weak) printf '%s\n' 'fixture:$apr1$synthetic-legacy' ;;
+    *) printf 'fixture:%s\n' "$BCRYPT_FIXTURE" ;;
+  esac
+}
+chown() { [[ "$1" == root:www-data ]]; } # rootless test fixture only
+""" + material + "\nensure_studio_basic_auth_material"
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "htpasswd"
+            legacy = b"fixture:$apr1$synthetic-legacy\n"
+            env = dict(os.environ, BCRYPT_FIXTURE=BCRYPT_FIXTURE)
+            for mode in ("missing", "fail", "weak", "long"):
+                path.write_bytes(legacy)
+                result = subprocess.run(["bash", "-c", script, "fixture", work, mode], env=env, capture_output=True)
+                self.assertNotEqual(result.returncode, 0, mode)
+                self.assertEqual(path.read_bytes(), legacy)
+            result = subprocess.run(["bash", "-c", script, "fixture", work, "success"], env=env, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(path.read_text(), "fixture:" + BCRYPT_FIXTURE + "\n")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+
+    def test_secret_generation_does_not_evaluate_command_strings(self):
+        install = (SOURCE.parent / "install-base.sh").read_text(encoding="utf-8")
+        material = install[install.index("ensure_fresh_secret() {"):install.index("ensure_internal_identifier() {")]
+        self.assertNotIn("eval ", material)
+        calls = [line.strip() for line in install.splitlines() if line.strip().startswith("ensure_fresh_secret ")]
+        self.assertEqual(len(calls), 12)
+        self.assertTrue(all(re.fullmatch(r"ensure_fresh_secret [A-Z0-9_]+ -(?:hex|base64) \d+ \|\| return 1", line) for line in calls))
+        script = r"""
+set -e
+SUPABASE_ROOT="$1"
+env_get() { printf default; }
+is_placeholder_value() { return 0; }
+env_set() { printf '%s' "$3" >"$1"; }
+""" + material + "\nensure_fresh_secret SECRET -hex 16"
+        with tempfile.TemporaryDirectory() as work:
+            result = subprocess.run(["bash", "-c", script, "fixture", work], capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            actual = (Path(work) / ".env").read_text()
+            self.assertRegex(actual, r"^[0-9a-f]{32}$")
+            rejected = script.replace("SECRET -hex 16", "SECRET 'bad; false' 16")
+            result = subprocess.run(["bash", "-c", rejected, "fixture", work], capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual((Path(work) / ".env").read_text(), actual)
+
+    @unittest.skipUnless(shutil.which("nginx"), "requires local nginx")
     def test_actual_nginx_auth_cookie_boundary(self):
         directives = auth_directives()
         with tempfile.TemporaryDirectory(prefix="spark-studio-cookie-test-") as work:
             root = Path(work)
             root.chmod(0o755)
             (root / "index.html").write_text("synthetic Studio", encoding="utf-8")
-            pw = subprocess.check_output(["openssl", "passwd", "-apr1", "-stdin"],
-                                         input=b"synthetic-password\n", text=False).decode().strip()
-            (root / "htpasswd").write_text("fixture:" + pw + "\n", encoding="utf-8")
+            (root / "htpasswd").write_text("fixture:" + BCRYPT_FIXTURE + "\n", encoding="utf-8")
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]

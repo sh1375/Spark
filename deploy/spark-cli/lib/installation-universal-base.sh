@@ -84,7 +84,7 @@ else: raise SystemExit(1)'
 
 test_base_packages() {
   local cmd
-  for cmd in docker nginx rsync jq python3 git openssl curl node npm; do
+  for cmd in docker nginx htpasswd rsync jq python3 git openssl curl node npm; do
     command -v "$cmd" >/dev/null 2>&1 || return 1
   done
   docker compose version >/dev/null 2>&1 || return 1
@@ -106,7 +106,7 @@ spark_install_latest_connected_packages() {
   # Full OS upgrades belong to Linux System maintenance. Installation only
   # installs/upgrades the packages Spark actually requires so first startup is fast.
   run_logged "Install latest required base packages" apt-get install -y \
-    ca-certificates curl git gnupg jq openssl ufw rsync python3 python3-yaml nginx certbot || return 1
+    ca-certificates curl git gnupg jq openssl ufw rsync python3 python3-yaml nginx apache2-utils certbot || return 1
 
   run_logged "Configure latest Docker repository" bash -c '
     set -Eeuo pipefail

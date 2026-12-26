@@ -7,7 +7,8 @@ STUDIO_SESSION_POLICY_FILE="${CONFIG_DIR}/studio-session.policy"
 STUDIO_HTPASSWD_FILE="/etc/nginx/.spark-studio.htpasswd"
 
 ensure_studio_basic_auth_material() {
-  local dashboard_user dashboard_password hash entry
+  local dashboard_user dashboard_password hash entry tmp
+  local LC_ALL=C
   dashboard_user="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_USERNAME)"
   dashboard_password="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_PASSWORD)"
   spark_dashboard_username_valid "$dashboard_user" || { fail "DASHBOARD_USERNAME missing or invalid; explicit Studio repair required."; return 1; }
@@ -16,19 +17,31 @@ ensure_studio_basic_auth_material() {
     return 1
   }
 
-  mkdir -p "$CONFIG_DIR"
-  # Prefer bcrypt when the installed htpasswd supports its stdin mode. Never
-  # put the dashboard password in a process argument or echo it to logs.
-  if command -v htpasswd >/dev/null 2>&1; then
-    entry="$(printf '%s\n' "$dashboard_password" | htpasswd -n -i -B "$dashboard_user" 2>/dev/null)" || entry=""
+  mkdir -p "$CONFIG_DIR" || return 1
+  # Never fall back to Apache MD5, and reject bcrypt's silent >72-byte
+  # truncation. Preserve the existing credential file if generation fails.
+  command -v htpasswd >/dev/null 2>&1 || {
+    fail "Studio requires apache2-utils (bcrypt); install from the approved package source before repair."
+    return 1
+  }
+  [[ ${#dashboard_password} -le 72 && "$dashboard_password" != *$'\n'* && "$dashboard_password" != *$'\r'* ]] || {
+    fail "Studio dashboard password cannot be represented safely by bcrypt; explicit credential repair required."
+    return 1
+  }
+  entry="$(printf '%s\n' "$dashboard_password" | htpasswd -n -i -B -C 10 "$dashboard_user" 2>/dev/null)" || {
+    fail "Studio bcrypt generation failed; existing authentication file was preserved."
+    return 1
+  }
+  hash="${entry#"$dashboard_user:"}"
+  [[ "$entry" == "$dashboard_user:$hash" && "$hash" =~ ^\$2[aby]\$10\$[A-Za-z0-9./]{53}$ ]] || {
+    fail "Studio returned an invalid bcrypt credential; existing authentication file was preserved."
+    return 1
+  }
+  tmp="$(mktemp "${STUDIO_HTPASSWD_FILE}.XXXXXX")" || return 1
+  if ! printf '%s\n' "$entry" >"$tmp" || ! chown root:www-data "$tmp" || ! chmod 640 "$tmp" || ! mv -f -- "$tmp" "$STUDIO_HTPASSWD_FILE"; then
+    rm -f -- "$tmp"
+    return 1
   fi
-  if [[ -z "${entry:-}" ]]; then
-    hash="$(printf '%s\n' "$dashboard_password" | openssl passwd -apr1 -stdin)" || return 1
-    entry="$dashboard_user:$hash"
-  fi
-  (umask 077; printf '%s\n' "$entry" >"$STUDIO_HTPASSWD_FILE") || return 1
-  chown root:www-data "$STUDIO_HTPASSWD_FILE" 2>/dev/null || true
-  chmod 640 "$STUDIO_HTPASSWD_FILE"
 }
 
 remove_studio_session_material() {
@@ -47,9 +60,13 @@ studio_basic_auth_only_configured() {
 # Add only the Basic challenge to each exact Studio catch-all; never add a cookie.
 eval "$(declare -f write_nginx_production | sed '1s/write_nginx_production/write_nginx_production_session_base/')"
 write_nginx_production() {
+  # Validate bcrypt before regenerating the Nginx file; a missing package
+  # must not leave the existing Studio catch-all partially reconfigured.
+  if studio_access_enabled; then
+    ensure_studio_basic_auth_material || return 1
+  fi
   write_nginx_production_session_base || return 1
   studio_access_enabled || return 0
-  ensure_studio_basic_auth_material || return 1
 
   local dashboard_user dashboard_password upstream_basic
   dashboard_user="$(env_get "${SUPABASE_ROOT}/.env" DASHBOARD_USERNAME)"

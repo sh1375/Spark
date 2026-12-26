@@ -73,7 +73,7 @@ install_step_2() {
   run_logged "check Ubuntu 24.04/26.04 x86_64" check_supported_ubuntu || return 1
   run_logged "apt update" apt update || return 1
   run_logged "apt upgrade" apt upgrade -y || return 1
-  run_logged "Installation packageBasics" apt install -y ca-certificates curl git gnupg jq openssl ufw rsync python3 python3-yaml nginx certbot || return 1
+  run_logged "Installation packageBasics" apt install -y ca-certificates curl git gnupg jq openssl ufw rsync python3 python3-yaml nginx apache2-utils certbot || return 1
 
   run_logged "setting repository official Docker" bash -c '
     . /etc/os-release
@@ -223,13 +223,16 @@ is_placeholder_value() {
 }
 
 ensure_fresh_secret() {
-  local key="$1" generator="$2"
+  local key="$1" mode="$2" size="$3"
+  [[ "$mode" == -hex || "$mode" == -base64 ]] || return 1
+  [[ "$size" =~ ^(8|16|24|30|32|48)$ ]] || return 1
   local file="${SUPABASE_ROOT}/.env" example="${SUPABASE_ROOT}/.env.example"
   local current sample value
   current="$(env_get "$file" "$key")"
   sample="$(env_get "$example" "$key")"
   if [[ -z "$current" || "$current" == "$sample" ]] || is_placeholder_value "$current"; then
-    value="$(eval "$generator")"
+    value="$(openssl rand "$mode" "$size")" || return 1
+    [[ -n "$value" ]] || return 1
     env_set "$file" "$key" "$value"
   fi
 }
@@ -269,18 +272,18 @@ install_step_5() {
   require_file "${SUPABASE_ROOT}/.env.example" || return 1
 
   info "SecretExisting internal identifiers are preserved; only empty/default/placeholderare replaced."
-  ensure_fresh_secret POSTGRES_PASSWORD "openssl rand -hex 16"
-  ensure_fresh_secret JWT_SECRET "openssl rand -base64 30 | tr -d '\n'"
-  ensure_fresh_secret SECRET_KEY_BASE "openssl rand -base64 48 | tr -d '\n'"
-  ensure_fresh_secret REALTIME_DB_ENC_KEY "openssl rand -hex 8"
-  ensure_fresh_secret VAULT_ENC_KEY "openssl rand -hex 16"
-  ensure_fresh_secret PG_META_CRYPTO_KEY "openssl rand -base64 24 | tr -d '\n'"
-  ensure_fresh_secret LOGFLARE_PUBLIC_ACCESS_TOKEN "openssl rand -base64 24 | tr -d '\n'"
-  ensure_fresh_secret LOGFLARE_PRIVATE_ACCESS_TOKEN "openssl rand -base64 24 | tr -d '\n'"
-  ensure_fresh_secret S3_PROTOCOL_ACCESS_KEY_ID "openssl rand -hex 16"
-  ensure_fresh_secret S3_PROTOCOL_ACCESS_KEY_SECRET "openssl rand -hex 32"
-  ensure_fresh_secret MINIO_ROOT_PASSWORD "openssl rand -hex 16"
-  ensure_fresh_secret DASHBOARD_PASSWORD "openssl rand -hex 16"
+  ensure_fresh_secret POSTGRES_PASSWORD -hex 16 || return 1
+  ensure_fresh_secret JWT_SECRET -base64 30 || return 1
+  ensure_fresh_secret SECRET_KEY_BASE -base64 48 || return 1
+  ensure_fresh_secret REALTIME_DB_ENC_KEY -hex 8 || return 1
+  ensure_fresh_secret VAULT_ENC_KEY -hex 16 || return 1
+  ensure_fresh_secret PG_META_CRYPTO_KEY -base64 24 || return 1
+  ensure_fresh_secret LOGFLARE_PUBLIC_ACCESS_TOKEN -base64 24 || return 1
+  ensure_fresh_secret LOGFLARE_PRIVATE_ACCESS_TOKEN -base64 24 || return 1
+  ensure_fresh_secret S3_PROTOCOL_ACCESS_KEY_ID -hex 16 || return 1
+  ensure_fresh_secret S3_PROTOCOL_ACCESS_KEY_SECRET -hex 32 || return 1
+  ensure_fresh_secret MINIO_ROOT_PASSWORD -hex 16 || return 1
+  ensure_fresh_secret DASHBOARD_PASSWORD -hex 16 || return 1
   ensure_internal_identifier POOLER_TENANT_ID "spark-"
   ensure_internal_identifier STORAGE_TENANT_ID "spark-"
 

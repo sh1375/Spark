@@ -73,7 +73,7 @@ apt-get -o APT::Update::Error-Mode=any update
 packages=(
   ca-certificates curl git gnupg jq openssl rsync python3 python3-yaml
   systemd systemd-sysv iproute2 procps sudo
-  nginx docker-ce docker-ce-cli containerd.io
+  nginx apache2-utils docker-ce docker-ce-cli containerd.io
   docker-buildx-plugin docker-compose-plugin nodejs
 )
 
