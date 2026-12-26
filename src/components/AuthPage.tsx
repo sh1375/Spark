@@ -745,6 +745,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
                             <UserRound className="spark-reference-input-icon" />
                             <input
                               type={credentialMethod === 'email' ? 'email' : credentialMethod === 'phone' ? 'tel' : 'text'}
+                              name="username"
                               value={identifier}
                               onChange={event => setIdentifier(event.target.value)}
                               placeholder={identifierPlaceholder}
@@ -762,6 +763,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
                             <LockKeyhole className="spark-reference-input-icon" />
                             <input
                               type={showPassword ? 'text' : 'password'}
+                              name="password"
                               value={password}
                               onChange={event => setPassword(event.target.value)}
                               placeholder="رمز عبور را وارد کنید"
@@ -878,8 +880,8 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
                   </>
                 ) : recoveryStep === 'new_password' ? (
                   <>
-                    <label className="spark-reference-field"><span>رمز عبور جدید</span><div className="spark-reference-input-wrap"><KeyRound className="spark-reference-input-icon" /><input type={recoveryShowPassword ? 'text' : 'password'} dir="ltr" value={recoveryPassword} onChange={event => setRecoveryPassword(event.target.value)} placeholder="حداقل ۸ کاراکتر" /><button type="button" className="spark-reference-eye" onClick={() => setRecoveryShowPassword(value => !value)}>{recoveryShowPassword ? <EyeOff /> : <Eye />}</button></div></label>
-                    <label className="spark-reference-field"><span>تکرار رمز عبور جدید</span><div className="spark-reference-input-wrap"><LockKeyhole className="spark-reference-input-icon" /><input type={recoveryShowPassword ? 'text' : 'password'} dir="ltr" value={recoveryConfirmPassword} onChange={event => setRecoveryConfirmPassword(event.target.value)} placeholder="••••••••" /></div></label>
+                    <label className="spark-reference-field"><span>رمز عبور جدید</span><div className="spark-reference-input-wrap"><KeyRound className="spark-reference-input-icon" /><input type={recoveryShowPassword ? 'text' : 'password'} dir="ltr" name="new-password" autoComplete="new-password" value={recoveryPassword} onChange={event => setRecoveryPassword(event.target.value)} placeholder="حداقل ۸ کاراکتر" /><button type="button" className="spark-reference-eye" onClick={() => setRecoveryShowPassword(value => !value)}>{recoveryShowPassword ? <EyeOff /> : <Eye />}</button></div></label>
+                    <label className="spark-reference-field"><span>تکرار رمز عبور جدید</span><div className="spark-reference-input-wrap"><LockKeyhole className="spark-reference-input-icon" /><input type={recoveryShowPassword ? 'text' : 'password'} dir="ltr" name="confirm-password" autoComplete="new-password" value={recoveryConfirmPassword} onChange={event => setRecoveryConfirmPassword(event.target.value)} placeholder="••••••••" /></div></label>
                     <button type="button" className="spark-reference-submit" disabled={recoveryLoading} onClick={() => void handleRecoveryComplete()}>{recoveryLoading ? <LoaderCircle className="spark-spin" /> : <><span>تغییر رمز عبور</span><ArrowLeft /></>}</button>
                   </>
                 ) : (
@@ -904,6 +906,8 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
                       <div className="spark-reference-input-wrap">
                         <input
                           dir="ltr"
+                          name="username"
+                          autoComplete="username"
                           value={registrationForm.username}
                           aria-invalid={registrationConflicts.username || undefined}
                           onChange={event => {
@@ -947,8 +951,8 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
                       {registrationConflicts.phone && <small role="alert" style={{ display: 'block', margin: '6px 3px 0', color: '#fb7185', fontSize: '10.5px' }}>این شماره موبایل قبلاً ثبت شده است.</small>}
                     </label>
                     <div className="spark-reference-two-col">
-                      <label className="spark-reference-field"><span>رمز عبور</span><div className="spark-reference-input-wrap"><input type="password" dir="ltr" value={registrationForm.password} onChange={event => setRegistrationForm(value => ({ ...value, password: event.target.value }))} /></div></label>
-                      <label className="spark-reference-field"><span>تکرار رمز</span><div className="spark-reference-input-wrap"><input type="password" dir="ltr" value={registrationForm.confirmPassword} onChange={event => setRegistrationForm(value => ({ ...value, confirmPassword: event.target.value }))} /></div></label>
+                      <label className="spark-reference-field"><span>رمز عبور</span><div className="spark-reference-input-wrap"><input type="password" dir="ltr" name="new-password" autoComplete="new-password" value={registrationForm.password} onChange={event => setRegistrationForm(value => ({ ...value, password: event.target.value }))} /></div></label>
+                      <label className="spark-reference-field"><span>تکرار رمز</span><div className="spark-reference-input-wrap"><input type="password" dir="ltr" name="confirm-password" autoComplete="new-password" value={registrationForm.confirmPassword} onChange={event => setRegistrationForm(value => ({ ...value, confirmPassword: event.target.value }))} /></div></label>
                     </div>
                     <button type="submit" className="spark-reference-submit" disabled={registrationLoading}>{registrationLoading ? <LoaderCircle className="spark-spin" /> : <><span>ارسال کد تأیید</span><ArrowLeft /></>}</button>
                   </form>

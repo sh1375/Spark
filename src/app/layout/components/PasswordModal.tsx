@@ -105,6 +105,8 @@ export function PasswordModal({
                 </label>
                 <input
                   type="password"
+                  name="current-password"
+                  autoComplete="current-password"
                   value={pwForm.current}
                   onChange={(e) =>
                     setPwForm((f) => ({
@@ -122,6 +124,8 @@ export function PasswordModal({
                 </label>
                 <input
                   type="password"
+                  name="new-password"
+                  autoComplete="new-password"
                   value={pwForm.next}
                   onChange={(e) =>
                     setPwForm((f) => ({
@@ -139,6 +143,8 @@ export function PasswordModal({
                 </label>
                 <input
                   type="password"
+                  name="confirm-password"
+                  autoComplete="new-password"
                   value={pwForm.confirm}
                   onChange={(e) =>
                     setPwForm((f) => ({
