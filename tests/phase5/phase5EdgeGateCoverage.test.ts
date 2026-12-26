@@ -79,11 +79,13 @@ describe('Phase 5B-3 — Edge Gate Coverage', () => {
       assert.ok(baleSrc.includes('callerUserId'), 'must use callerUserId');
     });
 
-    it('gate runs before req.json() body read', () => {
+    it('gate rejects unauthorized requests before bounded JSON body read', () => {
       const gateIdx = baleSrc.indexOf('await requireFullAuthAccess(req)');
-      const jsonIdx = baleSrc.indexOf('req.json()');
-      assert.ok(gateIdx > -1 && jsonIdx > -1);
-      assert.ok(gateIdx < jsonIdx, 'gate must run before body read');
+      const denyIdx = baleSrc.indexOf('if (!authResult.ok) return deniedResponse();');
+      const jsonIdx = baleSrc.indexOf('await boundedBusinessJson(req, 64 * 1024)');
+      assert.match(baleSrc, /import\s*\{\s*boundedBusinessJson\s*\}\s*from\s*['"]\.\.\/_shared\/boundedBusinessJson\.ts['"]/);
+      assert.ok(gateIdx >= 0 && denyIdx > gateIdx && jsonIdx > denyIdx, 'gate and rejection must precede bounded body read');
+      assert.doesNotMatch(baleSrc.slice(0, denyIdx), /\b(?:req\s*\.\s*(?:json|text|arrayBuffer|blob|formData|body)\b|boundedBusinessJson\s*\()/, 'no early body read');
     });
 
     it('gate runs before service role client creation', () => {
@@ -310,10 +312,13 @@ describe('Phase 5B-3 — Edge Gate Coverage', () => {
       assert.ok(dailySrc.includes('send_via_bale'), 'must preserve Bale sending');
     });
 
-    it('gate runs before req.json() body read', () => {
+    it('gate rejects unauthorized requests before bounded JSON body read', () => {
       const gateIdx = dailySrc.indexOf('await authorize(req, cronSecretHeader)');
-      const jsonIdx = dailySrc.indexOf('req.json()');
-      assert.ok(gateIdx >= 0 && jsonIdx >= 0 && gateIdx < jsonIdx, 'gate must run before body read');
+      const denyIdx = dailySrc.indexOf('if (!callerType) return deniedResponse();');
+      const jsonIdx = dailySrc.indexOf('await boundedBusinessJson(req)');
+      assert.match(dailySrc, /import\s*\{\s*boundedBusinessJson\s*\}\s*from\s*['"]\.\.\/_shared\/boundedBusinessJson\.ts['"]/);
+      assert.ok(gateIdx >= 0 && denyIdx > gateIdx && jsonIdx > denyIdx, 'gate and rejection must precede bounded body read');
+      assert.doesNotMatch(dailySrc.slice(0, denyIdx), /\b(?:req\s*\.\s*(?:json|text|arrayBuffer|blob|formData|body)\b|boundedBusinessJson\s*\()/, 'no early body read');
     });
 
     it('no-recipients branch uses meeting_count: 0 not meetingCount', () => {

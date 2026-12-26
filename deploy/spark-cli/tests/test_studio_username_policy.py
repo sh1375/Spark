@@ -72,11 +72,27 @@ class StudioUsernameTests(unittest.TestCase):
             self.assertNotIn('env_expect_exact "$file" DASHBOARD_USERNAME "supabase"',data)
 
     def test_python_generator(self):
-        sys.path.insert(0,str(ROOT))
-        from secrets.generator import generate_dashboard_username
-        usernames={generate_dashboard_username() for _ in range(8)}
-        self.assertEqual(len(usernames),8)
-        self.assertTrue(all(re.fullmatch(r"studio-[0-9a-f]{16}",v) for v in usernames))
+        # unittest (or another test) can load stdlib secrets before this test.
+        # Run the actual Spark package in a clean interpreter; never replace the
+        # cached stdlib module or mutate the suite's import path.
+        script = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from secrets import generator
+assert Path(generator.__file__).resolve() == Path(sys.argv[1]) / "secrets/generator.py"
+for _ in range(8):
+    print(generator.generate_dashboard_username())
+"""
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", "-c", script, str(ROOT)],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        usernames = result.stdout.splitlines()
+        self.assertEqual(len(usernames), 8)
+        self.assertEqual(len(set(usernames)), 8)
+        self.assertTrue(all(re.fullmatch(r"studio-[0-9a-f]{16}", v) for v in usernames))
 
 if __name__=="__main__":
     unittest.main()
