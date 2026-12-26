@@ -68,6 +68,7 @@ for i in range(90):
 else: raise SystemExit("Native Auth readiness failed")'
 docker exec "$pg" psql -U postgres -Atc "SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='auth.sessions'::regclass AND attname='spark_auth_generation' AND NOT attisdropped)" | grep -qx t
 echo SMS_FIXTURE_NATIVE_AUTH_READY
+docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE postgres SET spark.sms_exchange_fixture='enabled';" >/dev/null
 
 docker exec -i "$pg" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f - <"$here/sms_login_fixture_schema.sql" >/dev/null
 docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE authenticator PASSWORD '$pw';" >/dev/null
@@ -75,7 +76,7 @@ docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE authenticat
 # in source control or printing the exported catalog. SHA-256 rejects drift.
 docker run --rm --pull=never --network none \
  -v "$reviewed:/reviewed.sql:ro" -v "$here/extract_sms_reviewed_login.py:/extract.py:ro" \
- --entrypoint python3 "$pythonimg" -B /extract.py /reviewed.sql \
+ --entrypoint python3 "$pythonimg" -B /extract.py /reviewed.sql --restore-verified \
  | docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 -f - >/dev/null
 docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
 REVOKE ALL ON FUNCTION public.consume_sms_mfa_challenge_v3(uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role,supabase_auth_admin;
@@ -92,7 +93,6 @@ if [[ "$staged" == 0 ]]; then
   docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$migration" >/dev/null
  done
 fi
-docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE postgres SET spark.sms_exchange_fixture='enabled';" >/dev/null
 if [[ -n "$canonical" ]]; then
  docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$here/sms_canonical_fixture_schema.sql" >/dev/null
  docker run --rm --pull=never --network none \

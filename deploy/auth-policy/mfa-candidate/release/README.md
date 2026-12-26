@@ -29,7 +29,7 @@ verified before and after the migration.
 - Example for fresh disposable acceptance only, after setting up the reviewed
   definitions and native generation column (do not use current production DB):
   `psql -X --single-transaction -v ON_ERROR_STOP=1 -c "SET LOCAL spark.mfa_generation_cutover='approved'" -f 20261226190000_native_mfa_generation_cutover.sql`.
-- Raw SHA from seven production-approved definitions is accepted only with
+- Raw SHA from eight production-approved definitions (seven canonical and one OTP consume) is accepted only with
   both exact raw and old normalized SHA matching; all other functions are
   exact LF SHA only until further reviewed raw evidence. Pre/post verifies byte
   preservation; no source export is included.

@@ -101,7 +101,7 @@ INSERT INTO mfa_cutover_reviewed_fingerprints VALUES
  ('public.get_custom_mfa_readiness()','c66ff46e85ad397cfad5f512e0870cf621cd3ef6b9a003929d72e790815c940e','2742548eb5c71e9ea0691f9d0b69bec8f7a6057c0bc8d37a5c9a6c8053d15410'),
  ('public.guard_canonical_mfa_method()','417951ff8ffe674f6fa27bf955ee66c0a9691e52ccfa0f019681f8882cac24dd','7af777ac62dfb2af12766aaad9c8ae54bc7f7b56e12079075f725f6e4019778d'),
  ('public.spark_realtime_authorize_v1()','fe894ffbfeb4619de3ca45fe046e8be6a26b39d9729b43a1e938d30e373182cf',NULL),
- ('public.consume_sms_mfa_challenge_v3(uuid,uuid,uuid,text)','345a9c316f2e737cb0f4b7801dbcb8e30b8d4da3423ce918c4eff9d9cebc278a',NULL),
+ ('public.consume_sms_mfa_challenge_v3(uuid,uuid,uuid,text)','345a9c316f2e737cb0f4b7801dbcb8e30b8d4da3423ce918c4eff9d9cebc278a','d582bccc26793ff463fa7d916bef389ffde249f63a30a2d187303138655d31cf'),
  ('private.has_active_login_sms_mfa_grant_impl(uuid,uuid)','dd72e2a7905fd4bc1aa595da40fd7f69671b206a2097ded145457e09c78af587',NULL),
  ('public.create_sms_mfa_challenge_v3(uuid,uuid,text,text,text)','945ea78ac076c76fb3f797450416ef8bbe71749c1a9e9ec6f5f6d3abceb55fa1',NULL),
  ('public.has_active_login_sms_mfa_grant(uuid,uuid)','3aee3a1253483f7ac55328595f2d8fb3ca74486eb36cb8e6bae52d519e264a51',NULL);
