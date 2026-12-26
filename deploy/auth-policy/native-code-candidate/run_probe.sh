@@ -11,12 +11,22 @@ docker image inspect "$auth" "$db" "$py" >/dev/null
 suffix="$(openssl rand -hex 8)"
 net="spark-native-code-$suffix"
 net_id=""; pg_id=""; api_id=""; probe_id=""
+pw=""; jwt=""; key=""
 cleanup() {
   local rc=$?
   trap - EXIT
   if [[ "$rc" != 0 && -n "$api_id" ]]; then
-    # Intentionally omit logs, which could contain credentials or tokens.
+    # Only this disposable, synthetic Auth container's error lines. Redact
+    # every generated fixture secret plus URI-shaped values before printing.
     docker inspect --format 'Auth fixture: status={{.State.Status}} exit={{.State.ExitCode}}' "$api_id" 2>/dev/null || true
+    docker logs --tail 80 "$api_id" 2>&1 | while IFS= read -r line; do
+      if [[ "$line" =~ [Ee][Rr][Rr][Oo][Rr]|[Ff][Aa][Tt][Aa][Ll]|[Pp][Aa][Nn][Ii][Cc]|[Ff][Aa][Ii][Ll][Ee][Dd] ]]; then
+        [[ -z "$pw" ]] || line="${line//"$pw"/[REDACTED]}"
+        [[ -z "$jwt" ]] || line="${line//"$jwt"/[REDACTED]}"
+        [[ -z "$key" ]] || line="${line//"$key"/[REDACTED]}"
+        printf '%s\n' "$line" | sed -E 's#([a-zA-Z][a-zA-Z0-9+.-]*://)[^[:space:]",;]+#[REDACTED-URI]#g'
+      fi
+    done || true
   fi
   for id in "$probe_id" "$api_id" "$pg_id"; do
     [[ -z "$id" ]] || docker rm -f -v "$id" >/dev/null 2>&1 || true
@@ -66,6 +76,7 @@ docker start "$api_id" >/dev/null
 ready=false
 for i in $(seq 1 60); do
   if docker exec "$pg_id" psql -U postgres -Atc "select to_regclass('auth.spark_password_codes') is not null" | grep -qx t; then ready=true; break; fi
+  [[ "$(docker inspect --format '{{.State.Running}}' "$api_id" 2>/dev/null)" == true ]] || break
   sleep 2
 done
 [[ "$ready" == true ]] || { echo "FAIL: native code migration not ready"; exit 1; }
