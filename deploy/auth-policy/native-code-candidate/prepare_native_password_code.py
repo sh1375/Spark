@@ -9,7 +9,7 @@ def exact(s,old,new):
     return s.replace(old,new,1)
 token=src/"internal/api/token.go"
 s=token.read_text()
-s=exact(s,'case "password":\n\t\t// set above','case "password":\n\t\tif sparkPasswordCodeEnabled() { return sparkPasswordCodeUnavailable() }\n\t\t// set above')
+s=exact(s,'grantType := r.FormValue("grant_type")\n','grantType := r.FormValue("grant_type")\n\t// Native password-code mode uses the dedicated private exchange route.\n\tif sparkPasswordCodeEnabled() && grantType != "refresh_token" { return sparkPasswordCodeUnavailable() }\n')
 s=exact(s,'''func (a *API) ResourceOwnerPasswordGrant(ctx context.Context, w http.ResponseWriter, r *http.Request) error {
 	db := a.db.WithContext(ctx)
 
@@ -41,12 +41,14 @@ routes=exact(routes,'\t\tr.With(api.verifyCaptcha).Post("/token", api.Token)',''
 		r.Post("/spark/native-password/exchange", api.sparkExchangePasswordCode)''')
 helpers=src/"internal/api/helpers.go"
 parser=exact(helpers.read_text(),'\t\tPKCEGrantParams |\n','\t\tPKCEGrantParams |\n\t\tsparkPasswordCodeAuthorizeRequest |\n\t\tsparkPasswordCodeExchangeRequest |\n')
+middleware=src/"internal/api/middleware.go"
+gates=exact(middleware.read_text(),'\tif !a.config.OAuthServer.Enabled {\n','\tif !a.config.OAuthServer.Enabled || sparkPasswordCodeEnabled() {\n')
 targets={
-    token:s,api:routes,helpers:parser,
+    token:s,api:routes,helpers:parser,middleware:gates,
     src/"internal/api/spark_native_password_code.go":(candidate/"spark_native_password_code.go").read_text(),
     src/"internal/api/spark_native_password_code_test.go":(candidate/"spark_native_password_code_test.go").read_text(),
     src/"migrations/20261226190000_spark_password_code.up.sql":(candidate/"spark_password_code.up.sql").read_text(),
 }
 for p in targets:
-    if p not in (token,api,helpers) and p.exists(): raise SystemExit("Native code candidate target exists")
+    if p not in (token,api,helpers,middleware) and p.exists(): raise SystemExit("Native code candidate target exists")
 for p,text in targets.items(): p.write_text(text,encoding="utf-8")

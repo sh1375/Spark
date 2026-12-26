@@ -1,3 +1,4 @@
+import { nativePasswordCodeEnabled,beginNativePasswordLogin } from '../features/auth/services/nativePasswordCode';
 import { validPassword } from "../../supabase/functions/_shared/passwordPolicy.ts";
 import { recordBrowserLoginConnection } from '../features/auth/services/browserLoginConnection';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -280,6 +281,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
 
   const handlePasswordLogin = async (event: FormEvent) => {
     event.preventDefault();
+    if (nativePasswordCodeEnabled) { toast.error('ورود را از صفحه امن احراز هویت آغاز کنید.'); return; }
     if (!identifier.trim() || !password) {
       toast.error('شناسه ورود و رمز عبور را وارد کنید');
       return;
@@ -716,6 +718,22 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
             {mode === 'login' && (
               <>
                 {loginTab === 'password' ? (
+                  nativePasswordCodeEnabled ? (
+                    <div className="spark-reference-form">
+                      <div className="spark-reference-tabs" role="tablist" aria-label="روش ورود">
+                        {credentialTabs.map(({method,label,icon:Icon})=><button type="button" key={method} role="tab" aria-selected={credentialMethod===method} className={credentialMethod===method?'is-active':''} onClick={()=>setCredentialMethod(method)}><Icon/><span>{label}</span></button>)}
+                      </div>
+                      <button type="button" className="spark-reference-submit" disabled={loading||credentialTabs.length===0} onClick={()=>{
+                        setLoading(true);
+                        void beginNativePasswordLogin(credentialMethod).catch(()=>{setLoading(false);toast.error('در حال حاضر امکان ورود وجود ندارد.');});
+                      }}>{loading?<LoaderCircle className="spark-spin"/>:<><span>ورود با رمز عبور</span><ArrowLeft/></>}</button>
+                      <button type="button" className="spark-reference-link" onClick={openRecovery}>رمز عبور خود را فراموش کرده‌ام؟</button>
+                      {(phoneOtpAvailable||authConfig?.registration_ready===true)&&<div className="spark-reference-secondary-actions">
+                        {phoneOtpAvailable&&<button type="button" onClick={()=>setLoginTab('phone_otp')}><Smartphone/>ورود با کد پیامکی</button>}
+                        {authConfig?.registration_ready===true&&<button type="button" onClick={()=>{setRegistrationConflicts(EMPTY_REGISTRATION_CONFLICTS);setMode('register');}}><UserPlus/>ثبت‌نام</button>}
+                      </div>}
+                    </div>
+                  ) : (
                   <form className="spark-reference-form" onSubmit={handlePasswordLogin}>
                     <div className="spark-reference-tabs" role="tablist" aria-label="روش ورود">
                       {credentialTabs.map(({ method, label, icon: Icon }) => (
@@ -805,6 +823,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
                       </>
                     )}
                   </form>
+                  )
                 ) : (
                   <div className="spark-reference-form spark-reference-compact-flow">
                     {phoneOtpStep === 'phone' ? (

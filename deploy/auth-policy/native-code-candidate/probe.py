@@ -32,6 +32,9 @@ else:raise SystemExit("fixture not available")
 account={"email":"native-code-"+secrets.token_hex(8)+"@example.invalid","password":"fixture-only-long-"+secrets.token_hex(16)}
 check("fixture signup",req("/signup",account)[0]==200)
 check("legacy password grant disabled",denied(req("/token?grant_type=password",account)[0]))
+for grant in ("pkce","id_token","web3","token"):
+    check("unused grant "+grant+" denied",denied(req("/token?grant_type="+grant,{})[0]))
+check("optional OAuth server denied",denied(req("/.well-known/oauth-authorization-server")[0]))
 def request_code():
     verifier=b64(secrets.token_bytes(32));state=b64(secrets.token_bytes(32))
     common={"client_id":CLIENT,"redirect_uri":REDIRECT,"state":state}
