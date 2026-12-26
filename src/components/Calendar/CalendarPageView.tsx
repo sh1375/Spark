@@ -429,6 +429,7 @@ export function CalendarPageView({ model }: { model: Record<string, any> }) {
             parseRequestDateToDateStr={parseRequestDateToDateStr}
             isRefreshing={isRefreshing}
             fetchMeetings={refreshCalendarToNow}
+            onCreateMeeting={() => handleCreateMeetingForDay(selectedJy, selectedJm, selectedJd)}
             navigatePrev={navigatePrev}
             navigateNext={navigateNext}
             getNavTitle={getNavTitle}
