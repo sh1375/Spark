@@ -13,6 +13,7 @@ class EvidenceGate(unittest.TestCase):
         stamp=self.now.isoformat()
         self.data={"format":"spark-component-review-v1","revision":"a"*40,"reviewer":"fixture",
           "reviewed_at":stamp,"scopes":{s:{"reviewed_at":stamp,"inventory":dict(self.ref),"complete":True,
+                "routine_maintenance":{"completed_at":stamp,"outcome":"verified_current","evidence":dict(self.ref)},
                 "advisories":[dict(self.ref,source="fixture official source",snapshot_at=stamp)]} for s in SCOPES},
           "issues":[],"scanner_signatures":{"policy":"manual_no_age_limit","version":"fixture-old-signature","integrity_evidence":dict(self.ref)}}
     def tearDown(self): self.temp.cleanup()
@@ -43,6 +44,16 @@ class EvidenceGate(unittest.TestCase):
         self.data["issues"]=[self.finding("unknown")]
         self.data["scopes"]["images"]["reviewed_at"]=(self.now-dt.timedelta(days=8)).isoformat()
         errors,_=self.result(); self.assertTrue(any("unclassified" in e for e in errors)); self.assertTrue(any("stale" in e for e in errors))
+    def test_routine_maintenance_cannot_be_substituted_by_fresh_review(self):
+        for scope,days in (("host-os",31),("npm-app",91)):
+            self.data["scopes"][scope]["routine_maintenance"]["completed_at"]=(self.now-dt.timedelta(days=days)).isoformat()
+        errors,_=self.result()
+        self.assertTrue(any("host-os routine maintenance overdue" in e for e in errors))
+        self.assertTrue(any("npm-app routine maintenance overdue" in e for e in errors))
+    def test_missing_routine_evidence_blocked(self):
+        del self.data["scopes"]["deno"]["routine_maintenance"]
+        errors,_=self.result()
+        self.assertTrue(any("deno routine maintenance" in e for e in errors))
     def test_critical_containment(self):
         self.data["issues"]=[self.finding("critical",days=2)]
         errors,_=self.result(); self.assertTrue(any("critical containment" in e for e in errors))

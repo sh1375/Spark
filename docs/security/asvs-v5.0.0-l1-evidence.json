@@ -669,16 +669,21 @@
       "id": "v5.0.0-15.1.1",
       "title": "Dependency remediation policy",
       "status": "PENDING",
-      "scope_reason": "No complete verified evidence recorded for this release. Determine applicability and collect control-specific source and runtime evidence.",
-      "evidence": [],
+      "scope_reason": "Risk-based remediation and ordinary update timeframes are defined in the policy; verify policy adoption and responsible owners for the exact topology.",
+      "evidence": [
+        "docs/security/component-remediation-policy.md"
+      ],
       "verified_at": null
     },
     {
       "id": "v5.0.0-15.2.1",
       "title": "Dependency time-frame compliance",
       "status": "PENDING",
-      "scope_reason": "Offline compatibility tests do not establish current advisory coverage or documented remediation deadlines.",
+      "scope_reason": "Offline gate checks evidence freshness, advisory containment/remediation and routine update windows; require real deployment inventory/advisory evidence and review for every scope before PASS.",
       "evidence": [
+        "docs/security/component-remediation-policy.md",
+        "tests/audit/component_review.py",
+        "tests/audit/test_component_review.py",
         "tests/audit/spreadsheetDependencyCompatibility.test.mjs"
       ],
       "verified_at": null

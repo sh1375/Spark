@@ -4,6 +4,7 @@ import argparse, datetime as dt, hashlib, json, pathlib, re, sys
 
 SCOPES=("npm-app","npm-worker","images","deno","host-os","scanner-engine-parser")
 SEVERITIES={"critical":3,"known-exploited":3,"high":7,"medium":30,"low":90}
+ROUTINE_DAYS={scope:30 if scope=="host-os" else 90 for scope in SCOPES}
 STAMP=dt.timezone.utc
 
 def sha(path):
@@ -70,6 +71,17 @@ def verify(review_path,now):
             fresh(a["snapshot_at"],scope+" advisory")
             check_file(a,scope+" advisory")
         if x.get("complete") is not True: errors.append(scope+" inventory/advisory match not reviewed")
+        # Advisory freshness is not proof that ordinary maintenance is current.
+        routine=x.get("routine_maintenance",{})
+        check_file(routine.get("evidence",{}),scope+" routine maintenance")
+        try:
+            completed=time(routine["completed_at"])
+            if completed>now or now-completed>dt.timedelta(days=ROUTINE_DAYS[scope]):
+                errors.append(scope+" routine maintenance overdue/invalid")
+            if routine.get("outcome") not in ("updated","verified_current"):
+                errors.append(scope+" routine maintenance outcome missing")
+        except (KeyError,ValueError,TypeError,AttributeError):
+            errors.append(scope+" routine maintenance completion missing")
     seen=set()
     for issue in data["issues"]:
         identifier=(issue["scope"],issue["component"],issue["advisory"])
