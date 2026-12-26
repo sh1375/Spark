@@ -39,12 +39,14 @@ api=src/"internal/api/api.go"; routes=api.read_text()
 routes=exact(routes,'\t\tr.With(api.verifyCaptcha).Post("/token", api.Token)','''		r.With(api.verifyCaptcha).Post("/token", api.Token)
 		r.With(api.verifyCaptcha).Post("/spark/native-password/authorize", api.sparkAuthorizePassword)
 		r.Post("/spark/native-password/exchange", api.sparkExchangePasswordCode)''')
+helpers=src/"internal/api/helpers.go"
+parser=exact(helpers.read_text(),'\t\tPKCEGrantParams |\n','\t\tPKCEGrantParams |\n\t\tsparkPasswordCodeAuthorizeRequest |\n\t\tsparkPasswordCodeExchangeRequest |\n')
 targets={
-    token:s,api:routes,
+    token:s,api:routes,helpers:parser,
     src/"internal/api/spark_native_password_code.go":(candidate/"spark_native_password_code.go").read_text(),
     src/"internal/api/spark_native_password_code_test.go":(candidate/"spark_native_password_code_test.go").read_text(),
     src/"migrations/20261226190000_spark_password_code.up.sql":(candidate/"spark_password_code.up.sql").read_text(),
 }
 for p in targets:
-    if p not in (token,api) and p.exists(): raise SystemExit("Native code candidate target exists")
+    if p not in (token,api,helpers) and p.exists(): raise SystemExit("Native code candidate target exists")
 for p,text in targets.items(): p.write_text(text,encoding="utf-8")
