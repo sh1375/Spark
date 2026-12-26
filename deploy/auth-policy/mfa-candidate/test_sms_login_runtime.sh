@@ -7,6 +7,8 @@ authimg="$1"; dbimg="$2"; restimg="$3"; reviewed="$(realpath -e -- "$4")"
 [[ -f "$reviewed" ]] || exit 65
 canonical=""
 if [[ $# == 5 ]]; then canonical="$(realpath -e -- "$5")"; [[ -f "$canonical" ]] || exit 65; fi
+staged="${SPARK_TEST_STAGED_CUTOVER:-0}"
+[[ "$staged" == 0 || ( "$staged" == 1 && -n "$canonical" ) ]] || { echo "Staged cutover requires canonical 13-function fixture"; exit 65; }
 pythonimg="$(printenv SPARK_TEST_PYTHON_IMAGE || true)"
 [[ -n "$pythonimg" ]] || pythonimg=spark-scanner-local:v3
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -84,9 +86,12 @@ REVOKE ALL ON FUNCTION public.has_active_login_sms_mfa_grant(uuid,uuid),private.
 GRANT EXECUTE ON FUNCTION public.has_active_login_sms_mfa_grant(uuid,uuid),private.has_active_login_sms_mfa_grant_impl(uuid,uuid) TO authenticated;
 SQL
 echo SMS_FIXTURE_EXACT_REVIEWED_FUNCTIONS_READY
-for migration in "$root/supabase/migrations/20261225080000_asvs_live_session_guard.sql" "$here/live_generation_guard.sql" "$here/sms_exchange_candidate.sql" "$here/sms_exchange_fixture_only.sql"; do
- docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$migration" >/dev/null
-done
+docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$root/supabase/migrations/20261225080000_asvs_live_session_guard.sql" >/dev/null
+if [[ "$staged" == 0 ]]; then
+ for migration in "$here/live_generation_guard.sql" "$here/sms_exchange_candidate.sql" "$here/sms_exchange_fixture_only.sql"; do
+  docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$migration" >/dev/null
+ done
+fi
 docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE postgres SET spark.sms_exchange_fixture='enabled';" >/dev/null
 if [[ -n "$canonical" ]]; then
  docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$here/sms_canonical_fixture_schema.sql" >/dev/null
@@ -97,6 +102,17 @@ if [[ -n "$canonical" ]]; then
  docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$here/sms_canonical_fixture_acl.sql" >/dev/null
  echo SMS_FIXTURE_EXACT_CANONICAL_BYTES_PRESERVED
  echo SMS_FIXTURE_EXACT_CANONICAL_FUNCTIONS_READY
+fi
+if [[ "$staged" == 1 ]]; then
+ release="$here/release/20261226190000_native_mfa_generation_cutover.sql"
+ if docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$release" >/dev/null 2>&1; then
+  echo "ERROR: staged cutover accepted without explicit marker"; exit 67
+ fi
+ echo SMS_FIXTURE_CUTOVER_MARKER_REQUIRED
+ docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 \
+  -c "SET LOCAL spark.mfa_generation_cutover='approved'" -f - <"$release" >/dev/null
+ docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$here/sms_exchange_fixture_only.sql" >/dev/null
+ echo SMS_FIXTURE_STAGED_RELEASE_SQL_PASSED
 fi
 echo SMS_FIXTURE_STAGED_SQL_READY
 run -d --name "$rest" --network-alias rest --memory 512m \
