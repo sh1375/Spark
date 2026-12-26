@@ -238,10 +238,15 @@ install_step_10() {
   title
   new_log "install-10-supabase-start"
   run_logged "Validate Docker Compose" bash -c "cd '$SUPABASE_ROOT' && docker compose config --quiet" || return 1
-  run_logged "Pull images Supabase" bash -c "cd '$SUPABASE_ROOT' && docker compose pull" || return 1
+  local db_pull_mode db_start_pull=""
+  db_pull_mode="$(spark_postgres_pull_mode)" || return 1
+  if [[ "$db_pull_mode" == reviewed ]]; then
+    db_start_pull="--pull never"
+  fi
+  run_logged "Pull images Supabase" spark_pull_supabase_images "$db_pull_mode" || return 1
   run_logged "Build Avatar Worker" bash -c "cd '$SUPABASE_ROOT' && docker compose build --no-cache avatar-worker" || return 1
 
-  run_logged "Start Supabase database preflight" bash -c "cd '$SUPABASE_ROOT' && docker compose up -d db" || return 1
+  run_logged "Start Supabase database preflight" bash -c "cd '$SUPABASE_ROOT' && docker compose up -d $db_start_pull db" || return 1
   local db_deadline=$((SECONDS + 60))
   while (( SECONDS < db_deadline )); do
     if [[ "$(supabase_service_state db 2>/dev/null || true)" == running/healthy ]]; then
@@ -276,7 +281,7 @@ install_step_10() {
     return 1
   }
 
-  run_logged "Start Supabase stack" bash -c "cd '$SUPABASE_ROOT' && docker compose up -d" || return 1
+  run_logged "Start Supabase stack" bash -c "cd '$SUPABASE_ROOT' && docker compose up -d $db_start_pull" || return 1
   info "Waiting for main services to be ready Supabase (Max 90 seconds)..."
   local deadline=$((SECONDS + 90))
   while (( SECONDS < deadline )); do

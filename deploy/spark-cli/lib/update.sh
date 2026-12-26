@@ -19,7 +19,7 @@ update_rollback_runtime() {
     git -C "$SPARK_ROOT" reset --hard "$old_sha" || true
   fi
   if [[ -f "${SUPABASE_ROOT}/docker-compose.yml" ]]; then
-    (cd "$SUPABASE_ROOT" && docker compose build avatar-worker && docker compose up -d --force-recreate functions avatar-worker) || true
+    (cd "$SUPABASE_ROOT" && docker compose build avatar-worker && spark_recreate_spark_workers) || true
   fi
   spark_rt_guard_validate_nginx && nginx -t && systemctl reload nginx || true
 }
@@ -112,6 +112,7 @@ update_spark() (
   require_manager_values || return 1
   test_spark_repo >>"$CURRENT_LOG" 2>&1 || { fail "Spark repository not healthy."; return 1; }
   test_supabase_source >>"$CURRENT_LOG" 2>&1 || { fail "Supabase stable pin/runtime provenance not valid; check Installation step 4."; return 1; }
+  spark_postgres_pull_mode >/dev/null || return 1
   [[ -z "$(git -C "$SPARK_ROOT" status --porcelain)" ]] || {
     fail "Repository changes commit has not; Update it stopped."
     git -C "$SPARK_ROOT" status --short | tee -a "$CURRENT_LOG"
@@ -156,7 +157,7 @@ update_spark() (
       mv "$functions_prev" "${SUPABASE_ROOT}/volumes/functions"
     fi
     git -C "$SPARK_ROOT" reset --hard "$old_sha" >>"$CURRENT_LOG" 2>&1 || true
-    (cd "$SUPABASE_ROOT" && docker compose build avatar-worker && docker compose up -d --force-recreate functions avatar-worker) >>"$CURRENT_LOG" 2>&1 || true
+    (cd "$SUPABASE_ROOT" && docker compose build avatar-worker && spark_recreate_spark_workers) >>"$CURRENT_LOG" 2>&1 || true
     spark_rt_guard_validate_nginx && nginx -t >>"$CURRENT_LOG" 2>&1 && systemctl reload nginx >>"$CURRENT_LOG" 2>&1 || true
     runtime_switched=0
   }
@@ -264,7 +265,7 @@ update_spark() (
     rollback_after_switch
     return 1
   fi
-  if ! run_logged "Recreate Functions + Avatar Worker" bash -c "cd '$SUPABASE_ROOT' && docker compose up -d --force-recreate functions avatar-worker"; then
+  if ! run_logged "Recreate Functions + Avatar Worker" spark_recreate_spark_workers; then
     rollback_after_switch
     return 1
   fi

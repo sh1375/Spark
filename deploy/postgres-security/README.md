@@ -20,3 +20,22 @@ The exact build method (`CGO_ENABLED=0 GOTOOLCHAIN=local go install ...@6456aaa.
 2. Rescan the image with an updated vulnerability database. Do not suppress advisories. Record severity and remediation windows separately.
 3. Start the exact candidate in an isolated synthetic cluster (no production volumes). Verify PostgreSQL version, extension compatibility, backup/restore, Auth/RLS and actual API startup. Confirm gosu switches to the expected uid and no setuid/setgid bits are present.
 4. Production is a separate operation: validated rollback image and backup, explicit acceptance and operator-led deployment. Do not deploy simply because this build succeeds.
+
+## Prevent accidental rollback during Manager updates
+The reviewed 2026-12-26 local image is specifically identified as
+`spark-postgres:17.6.1.136-sec20261226` with Docker config ID
+`sha256:58c19618dfae8e44ef3629e0352c1cf62a42e00aa6eb778bc9d58807fd75511`.
+It is not a registry tag. Manager checks the effective Compose DB image and
+local config ID before startup or application rollout, excludes this DB from
+registry pulls, and uses `--pull never` on the subsequent Compose start. If
+the image is missing, the tag identifies a different image, or another local
+`spark-postgres` tag has not been reviewed, it stops rather than substituting
+an upstream image.
+
+A complete Supabase runtime update replaces the official Compose snapshot.
+Manager now refuses that automatic operation when the effective DB image
+differs from the currently stamped upstream release. Any future replacement
+of the reviewed local image needs a new scan, compatibility/restore test, and
+an explicit review of the exact candidate identity plus its Compose changes;
+do not merely tag another image with the old name. Ordinary official-image
+installations and verified Airgap bundles retain their normal pull behavior.

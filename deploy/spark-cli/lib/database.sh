@@ -89,6 +89,107 @@ spark_database_apply_migration_file() {
   fi
 }
 
+# Read only the effective database image; never log Compose's rendered secrets.
+spark_runtime_db_image() (
+  set -o pipefail
+  cd "$SUPABASE_ROOT" || return 1
+  docker compose config --format json | python3 -c '
+import json,sys
+image=json.load(sys.stdin)["services"]["db"]["image"]
+if not isinstance(image,str) or not image or "\n" in image:
+    raise SystemExit("invalid database image")
+print(image)
+'
+)
+
+# Explicitly reviewed single-image identity (same-version security candidate,
+# verified scan and restore). A similar-looking tag is not evidence of trust.
+spark_postgres_pull_mode() {
+  local image actual
+  local reviewed_ref="spark-postgres:17.6.1.136-sec20261226"
+  local reviewed_id="sha256:58c19618dfae8e44ef3629e0352c1cf62a42e00aa6eb778bc9d58807fd75511"
+  image="$(spark_runtime_db_image)" || return 1
+  case "$image" in
+    "$reviewed_ref"|"$reviewed_id")
+      actual="$(docker image inspect --format '{{.Id}}' "$image")" || {
+        fail "Reviewed PostgreSQL image unavailable locally; restore the verified candidate before starting." >&2
+        return 1
+      }
+      [[ "$actual" == "$reviewed_id" ]] || {
+        fail "Reviewed PostgreSQL image ID differs; restore the verified local candidate before starting." >&2
+        return 1
+      }
+      printf 'reviewed\n'
+      ;;
+    spark-postgres:*|sha256:*)
+      fail "Locally customized PostgreSQL tag is not an explicitly reviewed image; automatic pull refused." >&2
+      return 1
+      ;;
+    *) printf 'standard\n' ;;
+  esac
+}
+
+# Upstream snapshot replacement is permitted only when the effective current
+# database image still matches the currently stamped official release.
+# A customized local DB needs a reviewed deployment compatible with the new
+# upstream release; automatically replacing it could undo a security fix.
+spark_database_require_automatic_update_safe() (
+  set -o pipefail
+  local runtime_ref="$1" before official
+  [[ "$runtime_ref" =~ ^self-hosted/v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+    fail "Runtime provenance is missing; automatic database runtime update refused."
+    return 1
+  }
+  before="$(spark_runtime_db_image)" || return 1
+  official="$(git -C "$SUPABASE_SOURCE" show "${runtime_ref}:docker/docker-compose.yml" | python3 -c '
+import sys,yaml
+image=yaml.safe_load(sys.stdin)["services"]["db"]["image"]
+if not isinstance(image,str) or not image or "$" in image or "\n" in image:
+    raise SystemExit("ambiguous upstream database image")
+print(image)
+')" || {
+    fail "Cannot verify the stamped upstream database image; automatic runtime update refused."
+    return 1
+  }
+  [[ "$before" == "$official" ]] || {
+    fail "Database uses a customized image. Automatic Supabase runtime replacement refused; review the new release and deploy a verified compatible image explicitly."
+    return 1
+  }
+)
+
+# Pull all non-database services for the locally reviewed candidate. Compose
+# starts the verified local DB with --pull never afterwards.
+spark_pull_supabase_images() {
+  local mode="$1" service
+  local -a services=()
+  if [[ "$mode" == standard ]]; then
+    (cd "$SUPABASE_ROOT" && docker compose pull)
+    return
+  fi
+  [[ "$mode" == reviewed ]] || return 1
+  local names
+  names="$(cd "$SUPABASE_ROOT" && docker compose config --services)" || return 1
+  while IFS= read -r service; do
+    [[ -n "$service" && "$service" != db ]] || continue
+    [[ "$service" =~ ^[A-Za-z0-9_.-]+$ && "$service" != -* ]] || return 1
+    services+=("$service")
+  done <<< "$names"
+  (( ${#services[@]} > 0 )) || return 1
+  (cd "$SUPABASE_ROOT" && docker compose pull "${services[@]}")
+}
+
+# Application-only rollouts target workers but Compose may start their
+# dependencies. A reviewed local DB must never trigger a registry pull.
+spark_recreate_spark_workers() {
+  local mode
+  mode="$(spark_postgres_pull_mode)" || return 1
+  if [[ "$mode" == reviewed ]]; then
+    (cd "$SUPABASE_ROOT" && docker compose up -d --force-recreate --pull never functions avatar-worker)
+  else
+    (cd "$SUPABASE_ROOT" && docker compose up -d --force-recreate functions avatar-worker)
+  fi
+}
+
 spark_database_update_supabase() {
   title
   new_log "supabase-runtime-update"
@@ -123,6 +224,8 @@ spark_database_update_supabase() {
     ok "Supabase runtime is already on the latest stable release."
     return 0
   fi
+
+  spark_database_require_automatic_update_safe "$current_ref" || return 1
 
   backup_dir="/var/backups/spark/supabase-runtime-update-$(date +%Y%m%d-%H%M%S)"
   mkdir -p "$backup_dir"
