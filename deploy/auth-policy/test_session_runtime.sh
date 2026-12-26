@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # No production network, volumes, user records or secrets are used.
 set -euo pipefail
-[[ $# == 3 || ( $# == 4 && ( "$4" == --jwt || "$4" == --mfa ) ) ]] || { echo "Usage: $0 AUTH_IMAGE POSTGRES_IMAGE POSTGREST_IMAGE [--jwt|--mfa]"; exit 64; }
+[[ $# == 3 || ( $# == 4 && ( "$4" == --jwt || "$4" == --mfa || "$4" == --password-reauth ) ) ]] || { echo "Usage: $0 AUTH_IMAGE POSTGRES_IMAGE POSTGREST_IMAGE [--jwt|--mfa|--password-reauth]"; exit 64; }
 auth="$1"; db="$2"; restimg="$3"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 pythonimg="${SPARK_TEST_PYTHON_IMAGE:-spark-scanner-local:v3}"
@@ -203,4 +203,8 @@ if [[ "${4:-}" == --mfa ]]; then
   else
     docker run --pull=never --rm -i --network "$net" --entrypoint python3 "$pythonimg" -B - < "$root/deploy/auth-policy/mfa_native_probe.py"
   fi
+fi
+
+if [[ "${4:-}" == --password-reauth ]]; then
+  docker run --pull=never --rm -i --network "$net" --entrypoint python3 "$pythonimg" -B - < "$root/deploy/auth-policy/mfa-candidate/password_reauth_probe.py"
 fi
