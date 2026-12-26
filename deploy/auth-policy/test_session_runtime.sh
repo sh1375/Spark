@@ -4,7 +4,8 @@ set -euo pipefail
 [[ $# == 3 || ( $# == 4 && ( "$4" == --jwt || "$4" == --mfa ) ) ]] || { echo "Usage: $0 AUTH_IMAGE POSTGRES_IMAGE POSTGREST_IMAGE [--jwt|--mfa]"; exit 64; }
 auth="$1"; db="$2"; restimg="$3"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-docker image inspect "$auth" "$db" "$restimg" spark-scanner-local:v3 >/dev/null
+pythonimg="${SPARK_TEST_PYTHON_IMAGE:-spark-scanner-local:v3}"
+docker image inspect "$auth" "$db" "$restimg" "$pythonimg" >/dev/null
 suffix="$(openssl rand -hex 5)"
 net="spark-session-check-$suffix"; pg="$net-db"; api="$net-api"; rest="$net-rest"
 cleanup() {
@@ -13,15 +14,16 @@ cleanup() {
   docker network rm "$net" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-docker network create --internal "$net" >/dev/null
+docker network create --internal --label spark.asvs.fixture=1 "$net" >/dev/null
+[[ "$(docker network inspect -f '{{.Internal}}' "$net")" == true ]] || { echo "REFUSED: expected isolated fixture network"; exit 65; }
 pw="$(openssl rand -hex 24)"
 jwt="$(openssl rand -hex 32)"
-docker run -d --name "$pg" --network "$net" --network-alias db --memory 1g \
+docker run --pull=never -d --name "$pg" --network "$net" --network-alias db --memory 1g \
   -e "POSTGRES_PASSWORD=$pw" "$db" >/dev/null
 for i in $(seq 1 60); do docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break; sleep 2; done
 docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null
 docker exec "$pg" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA IF NOT EXISTS auth; ALTER ROLE postgres SET search_path TO auth, public;' >/dev/null
-docker run -d --name "$api" --network "$net" --network-alias api --memory 1g \
+docker run --pull=never -d --name "$api" --network "$net" --network-alias api --memory 1g \
   -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 -e API_EXTERNAL_URL=http://api:9999 \
   -e GOTRUE_SITE_URL=http://api:9999 -e GOTRUE_DB_DRIVER=postgres \
   -e "GOTRUE_DB_DATABASE_URL=postgres://postgres:$pw@db:5432/postgres?sslmode=disable" \
@@ -36,7 +38,7 @@ for i in $(seq 1 60); do
   if docker exec "$pg" psql -U postgres -Atc "select to_regclass('auth.sessions') is not null and to_regclass('auth.refresh_tokens') is not null" | grep -qx t; then break; fi
   sleep 2
 done
-docker run --rm --network "$net" --entrypoint python3 spark-scanner-local:v3 -B -c 'import urllib.request,time
+docker run --pull=never --rm --network "$net" --entrypoint python3 "$pythonimg" -B -c 'import urllib.request,time
 for i in range(60):
  try:
   if urllib.request.urlopen("http://api:9999/health",timeout=3).status==200: break
@@ -123,12 +125,15 @@ done
 # Native tables and targeted revocation checks with synthetic data, rolled back.
 docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <"$root/tests/database/asvsTargetedNativeRevoke.sql" >/dev/null
 echo TARGETED_NATIVE_SQL_PASS
+if [[ "${SPARK_TEST_MFA_GENERATION:-0}" == 1 ]]; then
+ docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$root/deploy/auth-policy/mfa-candidate/live_generation_guard.sql"
+fi
 # Prove the actual PostgREST hook from the DB role setting, not a mock gateway.
-docker run -d --name "$rest" --network "$net" --network-alias rest --memory 512m \
+docker run --pull=never -d --name "$rest" --network "$net" --network-alias rest --memory 512m \
   -e "PGRST_DB_URI=postgres://authenticator:$pw@db:5432/postgres" \
   -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e "PGRST_JWT_SECRET=$jwt" \
   "$restimg" >/dev/null
-docker run --rm -i --network "$net" -e "TEST_JWT_SECRET=$jwt" --entrypoint python3 spark-scanner-local:v3 -B - <<'PY'
+docker run --pull=never --rm -i --network "$net" -e "TEST_JWT_SECRET=$jwt" --entrypoint python3 "$pythonimg" -B - <<'PY'
 import json,time,urllib.request,urllib.error,os,base64,hmac,hashlib
 def req(host,path,data=None,token=None,method=None):
     hd={"Content-Type":"application/json"}
@@ -188,10 +193,14 @@ PY
 
 # Optional independent JWT verification using the same proven isolated native services.
 if [[ "${4:-}" == --jwt ]]; then
-  docker run --rm -i --network "$net" --network-alias jwt-key-sink -e "TEST_JWT_SECRET=$jwt" \
-    --entrypoint python3 spark-scanner-local:v3 -B - < "$root/deploy/auth-policy/jwt_native_probe.py"
+  docker run --pull=never --rm -i --network "$net" --network-alias jwt-key-sink -e "TEST_JWT_SECRET=$jwt" \
+    --entrypoint python3 "$pythonimg" -B - < "$root/deploy/auth-policy/jwt_native_probe.py"
 fi
 
 if [[ "${4:-}" == --mfa ]]; then
-  docker run --rm -i --network "$net" --entrypoint python3 spark-scanner-local:v3 -B - < "$root/deploy/auth-policy/mfa_native_probe.py"
+  if [[ "${SPARK_TEST_MFA_GENERATION:-0}" == 1 ]]; then
+    docker run --pull=never --rm -i --network "$net" --entrypoint python3 "$pythonimg" -B - < "$root/deploy/auth-policy/mfa-candidate/mfa_generation_probe.py"
+  else
+    docker run --pull=never --rm -i --network "$net" --entrypoint python3 "$pythonimg" -B - < "$root/deploy/auth-policy/mfa_native_probe.py"
+  fi
 fi
