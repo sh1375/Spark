@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Calendar,
+  CalendarPlus,
   PanelRightOpen,
   PanelRightClose,
   Search,
@@ -49,6 +50,7 @@ export function CalendarToolbar(props: {
   parseRequestDateToDateStr: (rd: string) => string | null;
   isRefreshing: boolean;
   fetchMeetings: () => void;
+  onCreateMeeting: () => void;
   navigatePrev: () => void;
   navigateNext: () => void;
   getNavTitle: () => string;
@@ -77,6 +79,7 @@ export function CalendarToolbar(props: {
     parseRequestDateToDateStr,
     isRefreshing,
     fetchMeetings,
+    onCreateMeeting,
     navigatePrev, navigateNext,
     getNavTitle,
     showViewDropdown, setShowViewDropdown,
@@ -172,6 +175,19 @@ export function CalendarToolbar(props: {
       aria-pressed={sidebarVisible}
     >
       <SidebarToggleIcon className={compactToolbar ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+    </button>
+  );
+
+  const createMeetingButton = (
+    <button
+      type="button"
+      onClick={onCreateMeeting}
+      className={`${compactToolbar ? 'h-9 px-2 text-[11px]' : 'h-8 px-2.5 text-xs'} inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-violet-600 bg-violet-600 font-bold text-white transition-colors hover:bg-violet-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500 dark:border-violet-500 dark:bg-violet-600 dark:hover:bg-violet-500`}
+      title="تنظیم جلسه"
+      aria-label="تنظیم جلسه"
+    >
+      <CalendarPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>تنظیم جلسه</span>
     </button>
   );
 
@@ -371,6 +387,7 @@ export function CalendarToolbar(props: {
           <h2 className="min-w-0 flex-1 truncate px-1 text-center text-[11px] font-bold text-slate-800 dark:text-white" title={getNavTitle()}>
             {toFarsiDigits(getNavTitle())}
           </h2>
+          {createMeetingButton}
         </div>
         <div className="mt-0.5 flex min-w-0 items-center justify-start gap-1.5">
           {searchControl}
@@ -390,6 +407,7 @@ export function CalendarToolbar(props: {
       className="relative z-[140] flex min-h-[38px] flex-shrink-0 items-center gap-1.5 overflow-visible border-b border-slate-200/80 bg-white/95 px-2 py-1 shadow-[0_1px_0_rgba(15,23,42,0.02)] dark:border-slate-800 dark:bg-slate-950/95"
     >
       {calendarSidebarButton}
+      {createMeetingButton}
       {searchControl}
       {refreshButton}
       {navigationControl}
