@@ -87,7 +87,7 @@ acl="$(docker exec "$pg_id" psql -U postgres -At -v ON_ERROR_STOP=1 -c "select r
 echo "Native-code migration and ACL: PASS"
 
 probe_id="$(docker create --pull=never -i --name "$net-probe" --network "$net_id" --memory 256m \
-  -e "TEST_NATIVE_PASSWORD_CODE_KEY=$key" --entrypoint python3 "$py" -B -)"
+  -e "TEST_NATIVE_PASSWORD_CODE_KEY=$key" -e "TEST_COMBINED_NATIVE_MFA=${TEST_COMBINED_NATIVE_MFA:-false}" --entrypoint python3 "$py" -B -)"
 docker start -a -i "$probe_id" <"$here/probe.py"
 [[ "$(docker inspect --format '{{.State.ExitCode}}' "$probe_id")" == 0 ]] || { echo "FAIL: native code HTTP probe"; exit 1; }
 echo "Disposable native code backend acceptance complete (not ASVS certification)."

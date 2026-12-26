@@ -66,3 +66,40 @@ winners=[r for status,r in outcomes if status==200]
 check("concurrent exactly one issuance",len(winners)==1 and sum(denied(status) for status,r in outcomes)==1)
 check("concurrent replay revokes winner",denied(req("/user",token=winners[0]["access_token"])[0]))
 print("Native backend probe passed; gateway/UI, full MFA and every protected service still require independent tests.")
+
+# Joint candidate test: the native password code must start the same canonical
+# generation-0 session, and native TOTP must supersede its access and refresh.
+# This intentionally uses a distinct fixture account and no legacy password grant.
+if os.environ.get("TEST_COMBINED_NATIVE_MFA") == "true":
+    import hmac, struct
+    account={"email":"combined-"+secrets.token_hex(8)+"@example.invalid","password":"fixture-only-combined-"+secrets.token_hex(16)}
+    check("combined fixture signup",req("/signup",account)[0]==200)
+    verifier=b64(secrets.token_bytes(32));state=b64(secrets.token_bytes(32))
+    common={"client_id":CLIENT,"redirect_uri":REDIRECT,"state":state}
+    request={**account,**common,"code_challenge":b64(hashlib.sha256(verifier.encode()).digest()),"code_challenge_method":"S256"}
+    status,response=req("/spark/native-password/authorize",request,KEY)
+    check("combined native authorize",status==200 and response.get("code"))
+    status,issued=redeem({**common,"code":response["code"],"code_verifier":verifier})
+    check("combined native code exchange",status==200 and issued.get("access_token") and issued.get("refresh_token"))
+    old=issued["access_token"];old_refresh=issued["refresh_token"]
+    check("combined generation zero",claims(old).get("aal")=="aal1" and claims(old).get("spark_auth_generation",0)==0)
+    status,factor=req("/factors",{"factor_type":"totp","friendly_name":"combined disposable fixture"},token=old)
+    check("combined TOTP enroll",status==200)
+    fid=factor["id"]; secret=factor["totp"]["secret"]
+    status,challenge=req("/factors/"+fid+"/challenge",{},token=old)
+    check("combined TOTP challenge",status==200)
+    if time.time()%30>25:time.sleep(6)
+    key=base64.b32decode(secret.upper()+"="*((8-len(secret)%8)%8))
+    digest=hmac.new(key,struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest()
+    off=digest[-1]&15
+    totp=str((struct.unpack(">I",digest[off:off+4])[0]&0x7fffffff)%1000000).zfill(6)
+    status,mfa=req("/factors/"+fid+"/verify",{"challenge_id":challenge["id"],"code":totp},token=old)
+    check("combined native TOTP verify",status==200 and mfa.get("access_token") and mfa.get("refresh_token"))
+    upgraded=mfa["access_token"]
+    check("combined generation one and native sid retained",claims(upgraded).get("spark_auth_generation")==1 and claims(upgraded).get("aal")=="aal2" and claims(upgraded).get("session_id")==claims(old).get("session_id"))
+    check("combined old access denied",denied(req("/user",token=old)[0]))
+    check("combined old refresh denied",denied(req("/token?grant_type=refresh_token",{"refresh_token":old_refresh})[0]))
+    check("combined replacement access valid",req("/user",token=upgraded)[0]==200)
+    status,renewed=req("/token?grant_type=refresh_token",{"refresh_token":mfa["refresh_token"]})
+    check("combined replacement refresh valid",status==200 and claims(renewed["access_token"]).get("spark_auth_generation")==1)
+    print("Combined native code-to-TOTP generation probe passed; SQL/REST, SMS, app and all protected paths remain separate.")

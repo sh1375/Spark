@@ -26,7 +26,7 @@ export function SmsMfaChallengeGate({ onCompleted, onSignOut }: { onCompleted: (
       const result = await verifyCustomMfaChallenge(challengeId, code);
       if (!result.ok) throw new Error('INVALID_CODE');
       await onCompleted();
-    } catch { setError('کد واردشده معتبر نیست یا منقضی شده است.'); }
+    } catch (error) { setError(error instanceof Error && error.message === 'MFA_EXCHANGE_FAILED' ? 'صدور نشست جدید ناموفق بود. لطفاً خارج شوید و دوباره وارد شوید.' : 'کد واردشده معتبر نیست یا منقضی شده است.'); }
     finally { setBusy(false); }
   };
   const resend = async () => {
