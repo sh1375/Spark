@@ -20,7 +20,7 @@ psql() { docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
 # Fixture-only stock NOLOGIN roles; service_role retains expected BYPASSRLS.
 psql >/dev/null <<'SQL'
 DO $fixture$ DECLARE r text; BEGIN
- FOREACH r IN ARRAY ARRAY['supabase_auth_admin','supabase_admin','authenticator','anon','authenticated','service_role','supabase_storage_admin','supabase_functions_admin'] LOOP
+ FOREACH r IN ARRAY ARRAY['dashboard_user','supabase_auth_admin','supabase_admin','authenticator','anon','authenticated','service_role','supabase_storage_admin','supabase_functions_admin'] LOOP
   IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=r) THEN EXECUTE format('CREATE ROLE %I NOLOGIN',r); END IF;
  END LOOP;
 END $fixture$;

@@ -10,7 +10,7 @@ ROOTS=("get_phone_auth_config","get_public_auth_config","get_public_login_method
 "record_session_connection_service_v1","record_my_login_connection_v1",
 "get_my_app_bootstrap_v1","record_my_session_connection_v1","spark_session_is_live_v1")
 SAFE_SCHEMA={"public","private","auth"}
-SAFE_ROLES={"postgres","supabase_auth_admin","supabase_admin","authenticator","anon","authenticated","service_role","supabase_storage_admin","supabase_functions_admin"}
+SAFE_ROLES={"dashboard_user","postgres","supabase_auth_admin","supabase_admin","authenticator","anon","authenticated","service_role","supabase_storage_admin","supabase_functions_admin"}
 NATIVE_REL={"users","sessions","refresh_tokens","identities","mfa_factors","mfa_challenges","mfa_amr_claims","audit_log_entries","instances","schema_migrations","flow_state","one_time_tokens","sso_providers","sso_domains","saml_providers","saml_relay_states"}
 def fail(label): raise SystemExit("REFUSED: "+label)
 def run(cmd,input=None):
@@ -34,15 +34,29 @@ def scan(text):
     ]
     if any(re.search(p,text) for p in tests):fail("suspicious DDL literal/object; local manual review required; no value emitted")
 def refs(text):
-    # Qualified references, plus unqualified relation names under nonempty
-    # search paths. Metadata lookup below restricts to application objects.
-    result={(s.lower(),n.lower()) for s,n in re.findall(r'(?i)"?(public|private|auth)"?\s*\.\s*"?([a-z_][a-z_0-9]*)"?',text)}
-    for n in re.findall(r'(?i)\b(?:FROM|JOIN|UPDATE|INTO|REFERENCES)\s+"?([a-z_][a-z_0-9]*)"?',text):
-        result.update((s,n.lower()) for s in ("public","private"))
+    # Remove SQL comments/declaration header, then distinguish a callable
+    # from a relation. Do not treat arbitrary identifiers, aliases, strings or
+    # unqualified builtin calls as app function dependencies.
+    text=re.sub(r"(?s)/\*.*?\*/","",text)
+    text=re.sub(r"(?m)^\s*--.*$","",text)
+    text=re.sub(r"(?im)^\s*CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION[^\n]*","",text,count=1)
+    result={(s.lower(),n.lower(),"f") for s,n in re.findall(r'(?i)"?(public|private|auth)"?\s*\.\s*"?([a-z_][a-z_0-9]*)"?\s*\(',text)}
+    for s,n in re.findall(r'(?i)\b(?:FROM|JOIN|UPDATE|INTO|REFERENCES|ON|TABLE)\s+"?(public|private|auth)"?\s*\.\s*"?([a-z_][a-z_0-9]*)"?',text):
+        result.add((s.lower(),n.lower(),"r"))
+    for s,n in re.findall(r'(?i)"?(public|private|auth)"?\s*\.\s*"?([a-z_][a-z_0-9]*)"?\s*%ROWTYPE',text):
+        result.add((s.lower(),n.lower(),"r"))
+    # Table references in unqualified SQL are possible; lookup only relation
+    # names, never overloaded app functions by generic identifier matching.
+    for n in re.findall(r'(?i)\b(?:FROM|JOIN|UPDATE|INTO|REFERENCES)\s+"?([a-z_][a-z_0-9]*)"?(?![a-z_0-9.]|\s*\()',text):
+        result.update((s,n.lower(),"r") for s in ("public","private"))
     return result
 def main():
     if socket.gethostname().split(".")[0]!="shahrbank":fail("wrong host")
-    if len(sys.argv)!=2 or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+",sys.argv[1]):fail("exact verified DB container required")
+    if len(sys.argv) not in (2,3,4) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+",sys.argv[1]):fail("exact verified DB container required")
+    mode=sys.argv[2] if len(sys.argv)>=3 else "--inventory"
+    scope=sys.argv[3] if len(sys.argv)==4 else "gateway"
+    if mode not in ("--inventory","--extract") or scope not in ("gateway","bootstrap"):fail("invalid mode/scope")
+    roots=ROOTS[:10] if scope=="gateway" else ROOTS
     source=run(["docker","inspect","-f","{{.Id}}",sys.argv[1]]).decode().strip()
     if run(["docker","inspect","-f","{{.State.Running}}",source]).decode().strip()!="true":fail("DB not running")
     os.umask(0o077)
@@ -64,16 +78,16 @@ def main():
         index={}
         for obj in catalog:index.setdefault((obj["s"],obj["n"]),[]).append(obj)
         pending=[]
-        for n in ROOTS:
+        for n in roots:
             entries=[o for o in index.get(("public",n),[]) if o["k"]=="f"]
             if not entries:fail("missing required RPC "+n)
-            pending+=entries
+            pending += [{**e,"root":n,"via":"root"} for e in entries]
         # Native helpers are catalog definitions, not native tables.
         for n in ("uid","jwt","role"):
-            pending += [o for o in index.get(("auth",n),[]) if o["k"]=="f"]
-        pending += [o for o in index.get(("public","profiles"),[]) if o["k"]=="r"]
-        pending += [o for o in index.get(("public","auth_security_settings"),[]) if o["k"]=="r"]
-        done=set(); funcs=[]; tables=[]; metadata=[]; acl_issues=[]
+            pending += [{**o,"root":"native-helper","via":"root"} for o in index.get(("auth",n),[]) if o["k"]=="f"]
+        pending += [{**o,"root":"gateway-direct-table","via":"root"} for o in index.get(("public","profiles"),[]) if o["k"]=="r"]
+        pending += [{**o,"root":"gateway-direct-table","via":"root"} for o in index.get(("public","auth_security_settings"),[]) if o["k"]=="r"]
+        done=set(); funcs=[]; tables=[]; metadata=[]; acl_issues=[]; counts={}; inventory=[]; ambiguous=[]
         def acl_issue(entry):
             if entry not in acl_issues:
                 acl_issues.append(entry)
@@ -82,8 +96,13 @@ def main():
             obj=pending.pop(); key=(obj["k"],obj["o"])
             if key in done:continue
             done.add(key)
-            if len(done)>180:fail("dependency closure exceeds narrow approved budget")
+            if len(done)>180:
+                print("CLOSURE_BUDGET "+json.dumps(counts),flush=True)
+                fail("dependency closure exceeds narrow approved budget")
             s,n,o=obj["s"],obj["n"],int(obj["o"])
+            root=obj["root"]; counts[root]=counts.get(root,0)+1
+            inventory.append({"kind":obj["k"],"name":s+"."+n,"root":root,"via":obj["via"]})
+            if mode=="--inventory": print("DEPENDENCY_METADATA "+json.dumps(inventory[-1]),flush=True)
             if s=="auth" and obj["k"]=="r":
                 if n not in NATIVE_REL:fail("non-native auth relation must be separately reviewed "+n)
                 continue
@@ -97,6 +116,7 @@ def main():
                 'types',COALESCE((SELECT json_agg(DISTINCT tn.nspname||'.'||t.typname) FROM pg_type t JOIN pg_namespace tn ON tn.oid=t.typnamespace WHERE (t.oid=p.prorettype OR t.oid=ANY(p.proargtypes::oid[])) AND tn.nspname IN ('public','private') AND t.typrelid=0),'[]'::json),
                 'path',p.proconfig) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE p.oid={o}""")
                 body=data["def"];scan(body)
+                if mode=="--inventory":print("FUNCTION_METADATA "+json.dumps({"signature":data["signature"],"owner":data["owner"],"root":root,"via":obj["via"]}),flush=True)
                 if data["types"]:fail("custom function types require exact schema review: "+",".join(data["types"]))
                 if data["owner"] not in SAFE_ROLES:acl_issue(("function",data["signature"],"owner",data["owner"],"",""))
                 for a in data["acl"]:
@@ -116,11 +136,7 @@ def main():
                 funcs.append((data["signature"],fsql))
                 metadata.append(["function",data["signature"],data["owner"],hashlib.sha256(body.encode()).hexdigest()])
                 names=refs(body)
-                # Additional unqualified app-function calls; resolve only known
-                # catalog objects, not arbitrary builtin names.
-                for nm in re.findall(r"(?i)(?<![\w.])([a-z_][a-z_0-9]*)\s*\(",body):
-                    for sch in ("public","private"):
-                        names.update((sch,nm.lower()) for ent in index.get((sch,nm.lower()),[]) if ent["k"]=="f")
+
             else:
                 data=sql(f"""SELECT json_build_object('kind',c.relkind,'owner',pg_get_userbyid(c.relowner),
                 'text',COALESCE((SELECT string_agg(x,E'\\n') FROM (
@@ -140,13 +156,26 @@ def main():
                 aclroles=sql(f"""SELECT COALESCE(json_agg(json_build_object('grantee',CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END,'grantor',pg_get_userbyid(a.grantor),'priv',a.privilege_type)),'[]'::json) FROM pg_class c CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner)))a WHERE c.oid={o}""")
                 for a in aclroles:
                     if a["grantee"] not in SAFE_ROLES|{"PUBLIC"} or a["grantor"] not in SAFE_ROLES:acl_issue(("table",s+"."+n,"grant",a["grantee"],a["grantor"],a["priv"]))
-                names=refs(data["text"]);names.update((a["s"],a["n"]) for a in data["fk"])
+                names=refs(data["text"]);names.update((a["s"],a["n"],"r") for a in data["fk"])
                 tables.append((s,n));metadata.append(["table",s+"."+n,data["owner"],""])
             deps=sql(f"""SELECT COALESCE(json_agg(DISTINCT jsonb_build_object('s',n.nspname,'n',p.proname)),'[]'::json) FROM pg_depend d JOIN pg_proc p ON d.refclassid='pg_proc'::regclass AND d.refobjid=p.oid JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private','auth') AND ((d.classid='pg_proc'::regclass AND d.objid={o} AND {str(obj["k"]=="f").lower()}) OR (d.classid='pg_policy'::regclass AND d.objid IN (SELECT oid FROM pg_policy WHERE polrelid={o}) AND {str(obj["k"]=="r").lower()}) OR (d.classid='pg_trigger'::regclass AND d.objid IN (SELECT oid FROM pg_trigger WHERE tgrelid={o} AND NOT tgisinternal) AND {str(obj["k"]=="r").lower()}))""")
-            names.update((a["s"],a["n"]) for a in deps)
-            for name in names:
-                if name[0] not in SAFE_SCHEMA:fail("external schema dependency")
-                pending+=index.get(name,[])
+            names.update((a["s"],a["n"],"f") for a in deps)
+            for s1,n1,kind in sorted(names):
+                if s1 not in SAFE_SCHEMA:fail("external schema dependency")
+                matches=[x for x in index.get((s1,n1),[]) if x["k"]==kind]
+                # Ambiguous overloaded functions must be explicitly resolved;
+                # never recursively expand all overloads.
+                if kind=="f" and len(matches)>1:
+                    ambiguous.append((s+"."+n,s1+"."+n1,len(matches)))
+                    if mode=="--inventory":print("AMBIGUOUS_METADATA "+json.dumps(ambiguous[-1]),flush=True)
+                    continue
+                pending += [{**x,"root":root,"via":s+"."+n} for x in matches]
+        print("CLOSURE_COUNTS "+json.dumps(counts)+" TOTAL="+str(len(done)),flush=True)
+        if mode=="--inventory":
+            print("INVENTORY_ONLY_NO_ARCHIVE; unresolved overloads="+str(len(ambiguous)),flush=True)
+            shutil.rmtree(work)
+            return
+        if ambiguous:fail("ambiguous dependency overloads; resolve inventory first")
         if acl_issues:
             fail("ACL metadata requires explicit review; no archive generated")
         if not tables:fail("empty dependency table set")
