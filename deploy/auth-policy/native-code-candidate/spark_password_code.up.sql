@@ -16,13 +16,14 @@ CREATE TABLE {{ index .Options "Namespace" }}.spark_password_codes (
 );
 CREATE INDEX spark_password_codes_expiry_idx ON {{ index .Options "Namespace" }}.spark_password_codes(expires_at);
 REVOKE ALL ON {{ index .Options "Namespace" }}.spark_password_codes FROM PUBLIC;
-DO $
+DO $spark_acl$
 DECLARE role_name text;
 BEGIN
  FOR role_name IN SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')
  LOOP
   EXECUTE format('REVOKE ALL ON %I.spark_password_codes FROM %I','{{ index .Options "Namespace" }}',role_name);
  END LOOP;
-END $;
+END;
+$spark_acl$;
 ALTER TABLE {{ index .Options "Namespace" }}.spark_password_codes ENABLE ROW LEVEL SECURITY;
 -- Auth database owner performs code issuance and redemption; no public policy.
