@@ -133,104 +133,7 @@ if [[ "${SPARK_TEST_MFA_GENERATION:-0}" == 1 ]]; then
 fi
 if [[ "${4:-}" == --password-reauth-nonce ]]; then
  docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE postgres SET spark.password_nonce_fixture='enabled';" >/dev/null
- docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
-CREATE FUNCTION public.spark_test_age_password_nonce(p_user_id uuid,p_session_id uuid,p_hash text)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
-AS $f$
-BEGIN
- IF current_setting('spark.password_nonce_fixture',true) IS DISTINCT FROM 'enabled'
- OR p_hash !~ '^[0-9a-f]{56}
-docker run --pull=never -d --name "$rest" --network "$net" --network-alias rest --memory 512m \
-  -e "PGRST_DB_URI=postgres://authenticator:$pw@db:5432/postgres" \
-  -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e "PGRST_JWT_SECRET=$jwt" \
-  "$restimg" >/dev/null
-docker run --pull=never --rm -i --network "$net" -e "TEST_JWT_SECRET=$jwt" --entrypoint python3 "$pythonimg" -B - <<'PY'
-import json,time,urllib.request,urllib.error,os,base64,hmac,hashlib
-def req(host,path,data=None,token=None,method=None):
-    hd={"Content-Type":"application/json"}
-    if token: hd["Authorization"]="Bearer "+token
-    r=urllib.request.Request("http://"+host+path,None if data is None else json.dumps(data).encode(),hd,method=method)
-    try:
-        with urllib.request.urlopen(r,timeout=8) as h:
-            b=h.read()
-            return h.status,json.loads(b) if b else {}
-    except urllib.error.HTTPError as e:
-        try: return e.code,json.load(e)
-        except Exception: return e.code,{}
-def auth(path,data=None,token=None,method=None): return req("api:9999",path,data,token,method)
-def rest(path,data=None,token=None,method=None): return req("rest:3000",path,data,token,method)
-for i in range(60):
-    try:
-        if auth("/health")[0]==200 and rest("/")[0] in (200,401): break
-    except Exception: time.sleep(2)
-else: raise SystemExit("Service startup failed")
-def b64(b): return base64.urlsafe_b64encode(b).rstrip(b"=")
-raw=b64(json.dumps({"alg":"HS256","typ":"JWT"}).encode())+b"."+b64(json.dumps({"role":"service_role","aud":"authenticated","exp":int(time.time())+600}).encode())
-admin=(raw+b"."+b64(hmac.new(os.environ["TEST_JWT_SECRET"].encode(),raw,hashlib.sha256).digest())).decode()
-def signup(email):
-    s,d=auth("/signup",{"email":email,"password":"uncommon-session-fixture-25"})
-    assert s==200,(s,d.get("code"))
-    return login(email)
-def login(email):
-    s,d=auth("/token?grant_type=password",{"email":email,"password":"uncommon-session-fixture-25"})
-    assert s==200,(s,d.get("code"))
-    return d
-def allowed(d): return rest("/session_probe?select=id",token=d["access_token"])[0]==200
-def denied(d): return rest("/session_probe?select=id",token=d["access_token"])[0] in (401,403)
-def refresh_denied(d):
-    s,_=auth("/token?grant_type=refresh_token",{"refresh_token":d["refresh_token"]})
-    return 400<=s<500
-email1="spark-session-fixture-one@example.invalid";email2="spark-session-fixture-two@example.invalid"
-a=signup(email1); b=login(email1); other=signup(email2)
-assert allowed(a) and allowed(b) and allowed(other),"live session denied"
-assert auth("/logout?scope=local",token=a["access_token"],method="POST")[0] in (200,204)
-assert denied(a) and refresh_denied(a) and allowed(b) and allowed(other),"local logout replay or cross-user change"
-uid=b["user"]["id"]
-s,d=rest("/rpc/revoke_all_sessions",{"p_user_id":uid},admin)
-assert s==200 and d["ok"] and d["revoked_count"]>=1,(s,"native revoke")
-assert denied(b) and refresh_denied(b) and allowed(other),"global revoke replay or cross-user change"
-c=login(email1); assert allowed(c)
-# Simulate the app lifecycle's suspension transaction then native revocation.
-assert rest("/profiles",{"user_id":uid,"full_name":"Disposable","account_status":"SUSPENDED","is_active":False},admin,"POST")[0] in (200,201,204)
-assert denied(c),"disabled account session accepted"
-s,d=rest("/rpc/revoke_all_sessions",{"p_user_id":uid},admin)
-assert s==200 and d["ok"]
-assert refresh_denied(c),"disabled refresh accepted after revoke"
-assert rest("/profiles?user_id=eq."+uid,{"account_status":"ACTIVE","is_active":True},admin,"PATCH")[0] in (200,204)
-assert denied(c) and refresh_denied(c) and allowed(other),"reactivation restored stale session"
-fresh=login(email1);assert allowed(fresh) and allowed(other)
-print("NATIVE_SESSION_REST_PASS")
-PY
-
-# Optional independent JWT verification using the same proven isolated native services.
-if [[ "${4:-}" == --jwt ]]; then
-  docker run --pull=never --rm -i --network "$net" --network-alias jwt-key-sink -e "TEST_JWT_SECRET=$jwt" \
-    --entrypoint python3 "$pythonimg" -B - < "$root/deploy/auth-policy/jwt_native_probe.py"
-fi
-
-if [[ "${4:-}" == --mfa ]]; then
-  if [[ "${SPARK_TEST_MFA_GENERATION:-0}" == 1 ]]; then
-    docker run --pull=never --rm -i --network "$net" --entrypoint python3 "$pythonimg" -B - < "$root/deploy/auth-policy/mfa-candidate/mfa_generation_probe.py"
-  else
-    docker run --pull=never --rm -i --network "$net" --entrypoint python3 "$pythonimg" -B - < "$root/deploy/auth-policy/mfa_native_probe.py"
-  fi
-fi
-
-if [[ "${4:-}" == --password-reauth || "${4:-}" == --password-reauth-nonce ]]; then
-  docker run --pull=never --rm -i --network "$net" -e "TEST_NONCE_REAUTH=$require_nonce" -e "TEST_JWT_SECRET=$jwt" --entrypoint python3 "$pythonimg" -B - < "$root/deploy/auth-policy/mfa-candidate/password_reauth_probe.py"
-fi
-
- OR NOT EXISTS(SELECT 1 FROM auth.users u JOIN auth.sessions s ON s.user_id=u.id
- WHERE u.id=p_user_id AND s.id=p_session_id AND u.email LIKE 'spark-password-fixture-%@example.invalid')
- THEN RAISE EXCEPTION 'Disposable fixture only' USING ERRCODE='42501'; END IF;
- UPDATE auth.sessions SET created_at=now()-interval '25 hours' WHERE id=p_session_id AND user_id=p_user_id;
- UPDATE auth.users SET reauthentication_token=p_hash,reauthentication_sent_at=now() WHERE id=p_user_id;
- RETURN true;
-END
-$f$;
-REVOKE ALL ON FUNCTION public.spark_test_age_password_nonce(uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.spark_test_age_password_nonce(uuid,uuid,text) TO service_role;
-SQL
+ docker exec -i "$pg" psql -U postgres --single-transaction -v ON_ERROR_STOP=1 -f - <"$root/deploy/auth-policy/mfa-candidate/password_nonce_fixture_only.sql" >/dev/null
 fi
 # Prove the actual PostgREST hook from the DB role setting, not a mock gateway.
 docker run --pull=never -d --name "$rest" --network "$net" --network-alias rest --memory 512m \
@@ -309,6 +212,6 @@ if [[ "${4:-}" == --mfa ]]; then
   fi
 fi
 
-if [[ "${4:-}" == --password-reauth ]]; then
-  docker run --pull=never --rm -i --network "$net" --entrypoint python3 "$pythonimg" -B - < "$root/deploy/auth-policy/mfa-candidate/password_reauth_probe.py"
+if [[ "${4:-}" == --password-reauth || "${4:-}" == --password-reauth-nonce ]]; then
+  docker run --pull=never --rm -i --network "$net" -e "TEST_NONCE_REAUTH=$require_nonce" -e "TEST_JWT_SECRET=$jwt" --entrypoint python3 "$pythonimg" -B - < "$root/deploy/auth-policy/mfa-candidate/password_reauth_probe.py"
 fi
