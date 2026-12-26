@@ -73,7 +73,11 @@ def main():
             pending += [o for o in index.get(("auth",n),[]) if o["k"]=="f"]
         pending += [o for o in index.get(("public","profiles"),[]) if o["k"]=="r"]
         pending += [o for o in index.get(("public","auth_security_settings"),[]) if o["k"]=="r"]
-        done=set(); funcs=[]; tables=[]; metadata=[]; unknown=[]
+        done=set(); funcs=[]; tables=[]; metadata=[]; acl_issues=[]
+        def acl_issue(entry):
+            if entry not in acl_issues:
+                acl_issues.append(entry)
+                print('ACL_METADATA_REVIEW '+json.dumps(dict(zip(('kind','signature','operation','grantee_or_owner','grantor','privilege'),entry))),flush=True)
         while pending:
             obj=pending.pop(); key=(obj["k"],obj["o"])
             if key in done:continue
@@ -94,8 +98,10 @@ def main():
                 'path',p.proconfig) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE p.oid={o}""")
                 body=data["def"];scan(body)
                 if data["types"]:fail("custom function types require exact schema review: "+",".join(data["types"]))
-                if data["owner"] not in SAFE_ROLES:fail("unexpected function owner")
-                if any(a["grantor"]!=data["owner"] or a["grantee"] not in SAFE_ROLES|{"PUBLIC"} or a["priv"]!="EXECUTE" for a in data["acl"]):fail("unexpected role or grantor")
+                if data["owner"] not in SAFE_ROLES:acl_issue(("function",data["signature"],"owner",data["owner"],"",""))
+                for a in data["acl"]:
+                    if a["grantor"]!=data["owner"] or a["grantee"] not in SAFE_ROLES|{"PUBLIC"} or a["priv"]!="EXECUTE":
+                        acl_issue(("function",data["signature"],"grant",a["grantee"],a["grantor"],a["priv"]))
                 # Dynamic execution can conceal dependencies; only manual review
                 # of the specific exact body can establish the closure.
                 if re.search(r"(?im)\bEXECUTE\s+(?:format\s*\(|[^;]+?\|\|)",body):
@@ -128,11 +134,12 @@ def main():
                 'fk',COALESCE((SELECT json_agg(json_build_object('s',nn.nspname,'n',cc.relname)) FROM pg_constraint con JOIN pg_class cc ON cc.oid=con.confrelid JOIN pg_namespace nn ON nn.oid=cc.relnamespace WHERE con.conrelid=c.oid AND con.contype='f'),'[]'::json))
                 FROM pg_class c WHERE c.oid={o}""")
                 if data["kind"] not in ("r","p"):fail("foreign/view relation requires explicit review "+s+"."+n)
-                if data["owner"] not in SAFE_ROLES:fail("unexpected table owner")
+                if data["owner"] not in SAFE_ROLES:acl_issue(("table",s+"."+n,"owner",data["owner"],"",""))
                 if data["types"]:fail("custom table types require exact schema review: "+",".join(data["types"]))
                 scan(data["text"])
-                aclroles=sql(f"""SELECT COALESCE(json_agg(DISTINCT CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END),'[]'::json) FROM pg_class c CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner)))a WHERE c.oid={o}""")
-                if any(r not in SAFE_ROLES|{"PUBLIC"} for r in aclroles):fail("unexpected table ACL role")
+                aclroles=sql(f"""SELECT COALESCE(json_agg(json_build_object('grantee',CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END,'grantor',pg_get_userbyid(a.grantor),'priv',a.privilege_type)),'[]'::json) FROM pg_class c CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner)))a WHERE c.oid={o}""")
+                for a in aclroles:
+                    if a["grantee"] not in SAFE_ROLES|{"PUBLIC"} or a["grantor"] not in SAFE_ROLES:acl_issue(("table",s+"."+n,"grant",a["grantee"],a["grantor"],a["priv"]))
                 names=refs(data["text"]);names.update((a["s"],a["n"]) for a in data["fk"])
                 tables.append((s,n));metadata.append(["table",s+"."+n,data["owner"],""])
             deps=sql(f"""SELECT COALESCE(json_agg(DISTINCT jsonb_build_object('s',n.nspname,'n',p.proname)),'[]'::json) FROM pg_depend d JOIN pg_proc p ON d.refclassid='pg_proc'::regclass AND d.refobjid=p.oid JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private','auth') AND ((d.classid='pg_proc'::regclass AND d.objid={o} AND {str(obj["k"]=="f").lower()}) OR (d.classid='pg_policy'::regclass AND d.objid IN (SELECT oid FROM pg_policy WHERE polrelid={o}) AND {str(obj["k"]=="r").lower()}) OR (d.classid='pg_trigger'::regclass AND d.objid IN (SELECT oid FROM pg_trigger WHERE tgrelid={o} AND NOT tgisinternal) AND {str(obj["k"]=="r").lower()}))""")
@@ -140,6 +147,8 @@ def main():
             for name in names:
                 if name[0] not in SAFE_SCHEMA:fail("external schema dependency")
                 pending+=index.get(name,[])
+        if acl_issues:
+            fail("ACL metadata requires explicit review; no archive generated")
         if not tables:fail("empty dependency table set")
         # Export only reviewed table names; never dump source Auth tables. A
         # custom archive preserves table owner, grants, checks, triggers, RLS.
