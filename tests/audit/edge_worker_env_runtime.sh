@@ -14,6 +14,9 @@ printf 'https://spark.example.invalid\n' >"$tmp/main/browser-origins"
 cat >"$tmp/password-login/index.ts" <<'TS'
 Deno.serve(()=>Response.json({
   db: Boolean(Deno.env.get("SUPABASE_DB_URL")),
+  passwordDb: Boolean(Deno.env.get("SPARK_PASSWORD_DB_URL")),
+  accountDb: Boolean(Deno.env.get("SPARK_ACCOUNT_DB_URL")),
+  smsDb: Boolean(Deno.env.get("SPARK_SMS_HANDOFF_DB_URL")),
   native: Boolean(Deno.env.get("SPARK_NATIVE_PASSWORD_CODE_KEY")),
   service: Boolean(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")),
   unrelated: Boolean(Deno.env.get("UNRELATED_SECRET")),
@@ -23,6 +26,9 @@ TS
 cat >"$tmp/admin-users/index.ts" <<'TS'
 Deno.serve(()=>Response.json({
   db: Boolean(Deno.env.get("SUPABASE_DB_URL")),
+  passwordDb: Boolean(Deno.env.get("SPARK_PASSWORD_DB_URL")),
+  accountDb: Boolean(Deno.env.get("SPARK_ACCOUNT_DB_URL")),
+  smsDb: Boolean(Deno.env.get("SPARK_SMS_HANDOFF_DB_URL")),
   native: Boolean(Deno.env.get("SPARK_NATIVE_PASSWORD_CODE_KEY")),
   service: Boolean(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")),
   unrelated: Boolean(Deno.env.get("UNRELATED_SECRET")),
@@ -31,7 +37,8 @@ Deno.serve(()=>Response.json({
 TS
 chmod -R a+rX "$tmp"
 docker run -d --name "$name" --cap-drop ALL --security-opt no-new-privileges \
-  -e VERIFY_JWT=false -e SUPABASE_DB_URL=synthetic-db-only -e SPARK_NATIVE_PASSWORD_CODE_KEY=synthetic-native-only \
+  -e VERIFY_JWT=false -e SUPABASE_DB_URL=synthetic-db-only -e SPARK_NATIVE_PASSWORD_CODE_KEY=synthetic-native-only -e SPARK_SCOPED_DB_REQUIRED=true \
+  -e SPARK_PASSWORD_DB_URL=synthetic-password-scope -e SPARK_ACCOUNT_DB_URL=synthetic-account-scope -e SPARK_SMS_HANDOFF_DB_URL=synthetic-sms-scope \
   -e SUPABASE_SERVICE_ROLE_KEY=synthetic-service-only -e UNRELATED_SECRET=synthetic-unrelated-only \
   -p 127.0.0.1::9000 -v "$tmp:/home/deno/functions:ro" supabase/edge-runtime:v1.82.0 start --main-service /home/deno/functions/main
 port="$(docker port "$name" 9000/tcp|cut -d: -f2)"
@@ -46,8 +53,8 @@ import json,sys,urllib.request,urllib.error
 base='http://127.0.0.1:'+sys.argv[1]
 def get(path):
     with urllib.request.urlopen(base+path,timeout=10) as res:return json.load(res)
-assert get('/password-login')==dict(db=True,native=True,service=False,unrelated=False,slug='password-login')
-assert get('/admin-users')==dict(db=False,native=False,service=True,unrelated=False,slug='admin-users')
+assert get('/password-login')==dict(db=False,passwordDb=True,accountDb=False,smsDb=False,native=True,service=False,unrelated=False,slug='password-login')
+assert get('/admin-users')==dict(db=False,passwordDb=False,accountDb=False,smsDb=False,native=False,service=True,unrelated=False,slug='admin-users')
 try: urllib.request.urlopen(base+'/unknown-function',timeout=5); raise AssertionError('Unknown function accepted')
 except urllib.error.HTTPError as error: assert error.code==404
 print('REAL_EDGE_ENV_SCOPE_PASS')

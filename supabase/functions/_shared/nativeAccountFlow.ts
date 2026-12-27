@@ -1,12 +1,11 @@
-import postgres from "npm:postgres@3.4.7";
+import { authDbConnection } from "./scopedAuthDb.ts";
 import { canonical32,nativeSmsConfig,nativeSmsEnabled } from "./nativeSmsConfig.ts";
 import { connectionHeaders } from "./sessionConnection.ts";
 import { hmacSha256Hex } from "./crypto.ts";
 export type AccountKind="register"|"reset";
 type Step="request"|"verify"|"complete";
 type Handler=(req:Request)=>Promise<Response>|Response;
-const dbUrl=Deno.env.get("SUPABASE_DB_URL")??"";
-const db=dbUrl?postgres(dbUrl,{max:1,prepare:false,connect_timeout:5,idle_timeout:20}):null;
+const {db,scoped}=authDbConnection(Deno.env.get("SPARK_ACCOUNT_DB_URL")||"","spark_account_flow");
 const encoder=new TextEncoder();
 const b64url=(b:Uint8Array)=>btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const random=()=>b64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -41,7 +40,7 @@ export async function accountFlowEndpoint(req:Request):Promise<Response>{
       if(!ip)return unavailable();
       const ipHash=await hmacSha256Hex(config.key,"spark-account-start-v1|"+ip);
       const grant=random(),grantHash=await digest(grant);
-      const allowed=await db.begin(async tx=>{
+      const allowed=scoped?(await db`select spark_worker_api.account_start(${ipHash},${grantHash},${flowKind}) as ok`)[0]?.ok===true:await db.begin(async tx=>{
         // Independent, shared per-IP start budget; no user-controlled IP headers.
         const rows=await tx`insert into private.spark_account_start_rate(ip_hash,window_id,starts)
           values(${ipHash},floor(extract(epoch from clock_timestamp())/300)::bigint,1)
@@ -58,9 +57,9 @@ export async function accountFlowEndpoint(req:Request):Promise<Response>{
     if(b.operation==="redeem"&&Object.keys(b).length===3&&origin===config.authOrigin&&canonical32(b.grant)){
       const token=random(),flowHash=await digest(token),grantHash=await digest(b.grant);
       // Exact kind, expiry, single atomic update; a grant cannot be reused.
-      const rows=await db`update private.spark_account_flows set flow_hash=${flowHash},stage='ready',flow_expires_at=clock_timestamp()+interval '15 minutes'
+      const rows=scoped?await db`select spark_worker_api.account_redeem(${grantHash},${flowHash},${flowKind}) as ok`:await db`update private.spark_account_flows set flow_hash=${flowHash},stage='ready',flow_expires_at=clock_timestamp()+interval '15 minutes'
         where grant_hash=${grantHash} and kind=${flowKind} and stage='start' and flow_hash is null and grant_expires_at>clock_timestamp() returning kind`;
-      return rows.length===1?json({ok:true,token,expires_in:900},200):denied();
+      return (scoped?rows[0]?.ok===true:rows.length===1)?json({ok:true,token,expires_in:900},200):denied();
     }
     return denied();
   }catch{return unavailable();}
@@ -81,7 +80,7 @@ export function withNativeAccountFlow(operation:AccountKind,step:Step,handler:Ha
     }
     try{
       // Reserve exactly one in-flight attempt before any side effects.
-      const rows=await db`update private.spark_account_flows set lease=${lease}::uuid,lease_until=clock_timestamp()+interval '70 seconds',
+      const rows=scoped?await db`select spark_worker_api.account_reserve(${flowHash},${operation},${step},${challenge}::uuid,${lease}::uuid) as ok`:await db`update private.spark_account_flows set lease=${lease}::uuid,lease_until=clock_timestamp()+interval '70 seconds',
         requests=requests+case when ${step}='request' then 1 else 0 end,
         verifies=verifies+case when ${step}='verify' then 1 else 0 end,
         completes=completes+case when ${step}='complete' then 1 else 0 end
@@ -91,25 +90,29 @@ export function withNativeAccountFlow(operation:AccountKind,step:Step,handler:Ha
          or (${step}='verify' and stage='challenge' and verifies<10 and challenge_id=${challenge}::uuid)
          or (${step}='complete' and kind='reset' and stage='verified' and completes<3 and challenge_id=${challenge}::uuid))
         returning stage`;
-      if(rows.length!==1)return denied();
+      if(scoped?rows[0]?.ok!==true:rows.length!==1)return denied();
       try{
         const response=await handler(req);
         if(response.ok){
           const body=await response.clone().json().catch(()=>null);
           if(step==="request"&&body&&uuid(body.challenge_id)){
-            await db`update private.spark_account_flows set stage='challenge',challenge_id=${body.challenge_id}::uuid where flow_hash=${flowHash} and lease=${lease}::uuid`;
+            if(scoped){if((await db`select spark_worker_api.account_finish(${flowHash},${lease}::uuid,'challenge',${body.challenge_id}::uuid) as ok`)[0]?.ok!==true)return unavailable();}
+            else await db`update private.spark_account_flows set stage='challenge',challenge_id=${body.challenge_id}::uuid where flow_hash=${flowHash} and lease=${lease}::uuid`;
           }else if(step==="verify"&&body?.ok===true){
             const next=operation==="register"?"done":"verified";
             if(operation==="reset"&&typeof body.reset_token!=="string")return unavailable();
-            await db`update private.spark_account_flows set stage=${next} where flow_hash=${flowHash} and lease=${lease}::uuid`;
+            if(scoped){if((await db`select spark_worker_api.account_finish(${flowHash},${lease}::uuid,${next},null::uuid) as ok`)[0]?.ok!==true)return unavailable();}
+            else await db`update private.spark_account_flows set stage=${next} where flow_hash=${flowHash} and lease=${lease}::uuid`;
           }else if(step==="complete"&&body?.ok===true){
-            await db`update private.spark_account_flows set stage='done' where flow_hash=${flowHash} and lease=${lease}::uuid`;
+            if(scoped){if((await db`select spark_worker_api.account_finish(${flowHash},${lease}::uuid,'done',null::uuid) as ok`)[0]?.ok!==true)return unavailable();}
+            else await db`update private.spark_account_flows set stage='done' where flow_hash=${flowHash} and lease=${lease}::uuid`;
           }
         }
         const headers=new Headers(response.headers);headers.set("Cache-Control","no-store");headers.set("Pragma","no-cache");
         return new Response(response.body,{status:response.status,headers});
       }finally{
-        await db`update private.spark_account_flows set lease=null,lease_until=null where flow_hash=${flowHash} and lease=${lease}::uuid`;
+        if(scoped)await db`select spark_worker_api.account_release(${flowHash},${lease}::uuid)`;
+        else await db`update private.spark_account_flows set lease=null,lease_until=null where flow_hash=${flowHash} and lease=${lease}::uuid`;
       }
     }catch{return unavailable();}
   };

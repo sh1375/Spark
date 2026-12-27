@@ -34,6 +34,7 @@ jobs:
           python3 -m unittest discover -s tests/audit -p test_internal_pki.py
           python3 -m unittest discover -s tests/audit -p test_envoy_internal_tls.py
           python3 deploy/security/check_edge_env_scope.py
+          python3 -m unittest discover -s tests/audit -p test_scoped_db_hba.py
           sudo python3 -m unittest discover -s tests/audit -p test_avatar_service_token.py
           sudo "$(command -v node)" --test worker/serviceIdentity.test.mjs
           python3 deploy/spark-cli/tests/run_cli_suite.py
@@ -98,6 +99,7 @@ jobs:
           PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2MeetingAtomic.sql
 
           PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2AvatarServiceIdentity.sql
+          PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2ScopedAuthDb.sql
 
   internal-tls:
     runs-on: ubuntu-24.04
@@ -121,3 +123,12 @@ jobs:
         with:
           persist-credentials: false
       - run: bash tests/audit/edge_worker_env_runtime.sh
+
+  scoped-db-tls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: bash tests/audit/scoped_db_tls_runtime.sh

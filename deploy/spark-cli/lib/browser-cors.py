@@ -110,6 +110,7 @@ def render(config, raw, proxy_cidrs=""):
         "    " + BEGIN + "\n"
         + proxy_policy +
         "    if ($request_method = TRACE) { return 405; }\n"
+        "    if ($uri ~* \"^/(graphql/v1|rest/v1/rpc/graphql)(/|$)\") { return 404; }\n"
         "    set $spark_sensitive_cache \"\";\n"
         "    if ($uri ~* \"^/(auth|rest|functions|graphql|realtime|storage)/v1(/|$)\") { set $spark_sensitive_cache \"no-store\"; }\n"
         "    if ($uri ~* \"^/storage/v1/object/public/avatars/\") { set $spark_sensitive_cache \"\"; }\n"

@@ -1,9 +1,8 @@
-import postgres from "npm:postgres@3.4.7";
+import { authDbConnection } from "../_shared/scopedAuthDb.ts";
 import { canonical32, nativeSmsConfig } from "../_shared/nativeSmsConfig.ts";
 type Config=NonNullable<ReturnType<typeof nativeSmsConfig>>;
 export type Session={accessToken:string;refreshToken:string;userId:string};
-const dbUrl=Deno.env.get("SUPABASE_DB_URL")??"";
-const db=dbUrl?postgres(dbUrl,{max:1,prepare:false,connect_timeout:5,idle_timeout:20}):null;
+const {db,scoped}=authDbConnection(Deno.env.get("SPARK_SMS_HANDOFF_DB_URL")||"","spark_sms_handoff");
 const encoder=new TextEncoder();
 const random=(size:number)=>crypto.getRandomValues(new Uint8Array(size));
 const b64=(b:Uint8Array)=>btoa(String.fromCharCode(...b));
@@ -24,7 +23,8 @@ export async function issueNativeSmsCode(config:Config,state:string,challenge:st
   if(!db)throw Error("DB_UNAVAILABLE");
   const code=b64url(random(32)),codeHash=await digest(code),stateHash=await digest(state),iv=random(12);
   const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:aad(codeHash,stateHash,challenge)},await encryptionKey(config),encoder.encode(JSON.stringify(session)));
-  await db.begin(async tx=>{
+  if(scoped)await db`select spark_worker_api.sms_issue(${codeHash},${stateHash},${challenge},${b64(iv)},${b64(new Uint8Array(cipher))})`;
+  else await db.begin(async tx=>{
     await tx`delete from private.spark_native_sms_codes where expires_at<=clock_timestamp()`;
     await tx`insert into private.spark_native_sms_codes(code_hash,state_hash,code_challenge,iv,ciphertext,expires_at) values(${codeHash},${stateHash},${challenge},${b64(iv)},${b64(new Uint8Array(cipher))},clock_timestamp()+interval '90 seconds')`;
   });
@@ -39,7 +39,7 @@ export async function exchangeNativeSmsCode(config:Config,code:string,state:stri
   const codeHash=await digest(code),stateHash=await digest(state),challenge=await digest(verifier);
   // One DELETE RETURNING is the atomic, single-use redemption gate. A wrong
   // verifier cannot consume another browser's code. No bearer token in URLs.
-  const rows=await db`delete from private.spark_native_sms_codes where code_hash=${codeHash} and state_hash=${stateHash} and code_challenge=${challenge} and expires_at>clock_timestamp() returning iv,ciphertext`;
+  const rows=scoped?await db`select iv,ciphertext from spark_worker_api.sms_consume(${codeHash},${stateHash},${challenge})`:await db`delete from private.spark_native_sms_codes where code_hash=${codeHash} and state_hash=${stateHash} and code_challenge=${challenge} and expires_at>clock_timestamp() returning iv,ciphertext`;
   if(rows.length!==1)return null;
   const row=rows[0];
   const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:from64(row.iv),additionalData:aad(codeHash,stateHash,challenge)},await encryptionKey(config),from64(row.ciphertext));

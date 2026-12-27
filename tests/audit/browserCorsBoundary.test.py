@@ -82,6 +82,9 @@ class BrowserCors(unittest.TestCase):
     location /functions/v1/ {{
         proxy_pass http://127.0.0.1:{upstream.server_port};
     }}
+    location /graphql/v1 {{
+        proxy_pass http://127.0.0.1:{upstream.server_port};
+    }}
 }}
 """
             adjusted, count = cors.render(raw, "https://ui.example.invalid:8443,http://192.0.2.1,http://[2001:db8::1]")
@@ -123,6 +126,11 @@ class BrowserCors(unittest.TestCase):
                                 self.assertIn("frame-ancestors 'none'",response.getheader("Content-Security-Policy"))
                             response.read()
                             conn.close()
+                for path in ("/graphql/v1","/rest/v1/rpc/graphql"):
+                    conn=http.client.HTTPConnection("127.0.0.1",listen,timeout=3)
+                    conn.request("POST",path,headers={"Content-Profile":"graphql_public","Origin":"https://ui.example.invalid:8443"})
+                    self.assertEqual(conn.getresponse().status,404)
+                    conn.close()
                 conn=http.client.HTTPConnection("127.0.0.1",listen,timeout=3)
                 conn.request("TRACE","/auth/v1/fixture")
                 self.assertIn(conn.getresponse().status,(400,405))

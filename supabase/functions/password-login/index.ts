@@ -1,7 +1,7 @@
 import { connectionHeaders } from "../_shared/sessionConnection.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
-import postgres from "npm:postgres@3.4.7";
+import { authDbConnection } from "../_shared/scopedAuthDb.ts";
 import { hmacSha256Hex } from "../_shared/crypto.ts";
 
 const MAX_BODY_BYTES = 4096;
@@ -20,15 +20,7 @@ type LoginMethod = "username" | "email" | "phone";
 type PasswordCredential = { email: string; password: string } | { phone: string; password: string };
 type JsonObject = Record<string, unknown>;
 
-const databaseUrl = Deno.env.get("SUPABASE_DB_URL") ?? "";
-const db = databaseUrl
-  ? postgres(databaseUrl, {
-      max: 1,
-      prepare: false,
-      connect_timeout: 5,
-      idle_timeout: 20,
-    })
-  : null;
+const {db,scoped}=authDbConnection(Deno.env.get("SPARK_PASSWORD_DB_URL")||"","spark_password_gateway");
 
 function publicApiKey(): string {
   const rawPublishableKeys = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
@@ -155,7 +147,7 @@ async function resolveTargetUserId(method: LoginMethod, canonicalIdentifier: str
   if (!db) throw new Error("DB_UNAVAILABLE");
 
   if (method === "username") {
-    const rows = await db`
+    const rows = scoped ? await db`select user_id from spark_worker_api.password_resolve_profile('username',${canonicalIdentifier})` : await db`
       select user_id
       from public.profiles
       where normalized_username = ${canonicalIdentifier}
@@ -171,7 +163,7 @@ async function resolveTargetUserId(method: LoginMethod, canonicalIdentifier: str
     return isValidUuid(rows[0]?.user_id) ? rows[0].user_id : null;
   }
 
-  const rows = await db`
+  const rows = scoped ? await db`select user_id from spark_worker_api.password_resolve_profile('email',${canonicalIdentifier})` : await db`
     select user_id
     from public.profiles
     where normalized_email = ${canonicalIdentifier}
@@ -183,8 +175,8 @@ async function resolveTargetUserId(method: LoginMethod, canonicalIdentifier: str
 
 async function getAuthUserForCredential(userId: string): Promise<JsonObject | null> {
   if (!db) throw new Error("DB_UNAVAILABLE");
-  const rows = await db`
-    select id, email, phone, email_confirmed_at, phone_confirmed_at, raw_app_meta_data
+  const rows = scoped ? await db`select id,email,phone,email_confirmed_at,phone_confirmed_at from spark_worker_api.password_auth_identity(${userId}::uuid)` : await db`
+    select id, email, phone, email_confirmed_at, phone_confirmed_at
     from auth.users
     where id = ${userId}::uuid
       and deleted_at is null
@@ -240,7 +232,7 @@ async function nativeCodePost(config:NativeConfig,action:"authorize"|"exchange",
 async function exchangeNativePasswordCode(req:Request,origin:string,config:NativeConfig,body:JsonObject):Promise<Response> {
   if(!db||origin!==config.appOrigin||body.client_id!==config.client_id||body.redirect_uri!==config.redirect_uri||!canonical32(body.code)||!canonical32(body.state)||typeof body.code_verifier!=="string"||! /^[A-Za-z0-9._~-]{43,128}$/.test(body.code_verifier)||Object.keys(body).some(k=>!["operation","client_id","redirect_uri","code","state","code_verifier"].includes(k)))return json({error:"INVALID_REQUEST"},400,origin);
   const digest=await codeHash(body.code),stateHash=await codeHash(body.state);
-  const rows=await db`select login_method,target_user_id,identifier_hash,ip_hash from private.spark_password_code_gateway_context where code_hash=${digest} and state_hash=${stateHash} and expires_at>clock_timestamp()-interval '10 minutes' limit 1`;
+  const rows=scoped?await db`select login_method,target_user_id,identifier_hash,ip_hash from spark_worker_api.password_context_read(${digest},${stateHash})`:await db`select login_method,target_user_id,identifier_hash,ip_hash from private.spark_password_code_gateway_context where code_hash=${digest} and state_hash=${stateHash} and expires_at>clock_timestamp()-interval '10 minutes' limit 1`;
   const context=rows[0];
   if(!context||!["username","email","phone"].includes(context.login_method))return json({error:"INVALID_CREDENTIALS"},401,origin);
   const native=await nativeCodePost(config,"exchange",{client_id:config.client_id,redirect_uri:config.redirect_uri,code:body.code,state:body.state,code_verifier:body.code_verifier});
@@ -250,7 +242,7 @@ async function exchangeNativePasswordCode(req:Request,origin:string,config:Nativ
   try{
     // Re-check policy before releasing any token. Native code replay is still
     // sent to the issuer so it can invalidate the original native session.
-    const m=(await db`select * from public.get_public_login_methods()`)[0];
+    const m=(scoped?await db`select username_login,email_login,phone_login from spark_worker_api.password_login_methods()`:await db`select * from public.get_public_login_methods()`)[0];
     if(!m||m[context.login_method+"_login"]!==true){await localLogout(a);return json({error:"LOGIN_METHOD_DISABLED"},403,origin);}
     return await completePasswordGatewaySession(req,origin,context.login_method as LoginMethod,context.target_user_id??null,context.identifier_hash,context.ip_hash,a,r,u);
   }catch{
@@ -311,7 +303,7 @@ async function completePasswordGatewaySession(req:Request, allowedOrigin:string,
       return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
     }
 
-    const settingsRows = await db`
+    const settingsRows = scoped ? await db`select session_management_enabled,session_idle_timeout_minutes,session_absolute_lifetime_minutes from spark_worker_api.password_session_settings()` : await db`
       select session_management_enabled, session_idle_timeout_minutes, session_absolute_lifetime_minutes
       from public.auth_security_settings
       where id = 1
@@ -436,7 +428,7 @@ Deno.serve(async (req: Request) => {
   if (pepper.length < 32 || !db) return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
 
   try {
-    const methodsRows = await db`select * from public.get_public_login_methods()`;
+    const methodsRows = scoped ? await db`select username_login,email_login,phone_login from spark_worker_api.password_login_methods()` : await db`select * from public.get_public_login_methods()`;
     const methods = methodsRows[0];
     if (!methods) return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
 
@@ -509,10 +501,13 @@ Deno.serve(async (req: Request) => {
       }
       const digest=await codeHash(native.data.code);
       const stateHash=await codeHash(body.state as string);
-      await db`delete from private.spark_password_code_gateway_context where code_hash in (select code_hash from private.spark_password_code_gateway_context where expires_at<clock_timestamp()-interval '10 minutes' order by expires_at limit 256 for update skip locked)`;
+      if(scoped)await db`select spark_worker_api.password_context_write(${digest},${stateHash},${method},${targetUserId}::uuid,${identifierHash},${ipHash})`;
+      else {
+        await db`delete from private.spark_password_code_gateway_context where code_hash in (select code_hash from private.spark_password_code_gateway_context where expires_at<clock_timestamp()-interval '10 minutes' order by expires_at limit 256 for update skip locked)`;
       // Retain context through the replay window; native issuer handles atomic
       // consumption and valid replay revocation. No raw code or password stored.
       await db`insert into private.spark_password_code_gateway_context(code_hash,state_hash,login_method,target_user_id,identifier_hash,ip_hash,expires_at) values(${digest},${stateHash},${method},${targetUserId}::uuid,${identifierHash},${ipHash},clock_timestamp()+interval '120 seconds')`;
+      }
       return json({code:native.data.code,state:body.state,redirect_uri:codeConfig.redirect_uri,client_id:codeConfig.client_id,expires_in:120},200,allowedOrigin);
     }
 

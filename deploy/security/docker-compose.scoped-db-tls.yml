@@ -1,0 +1,32 @@
+# Candidate overlay for the pinned single-node Supabase DB command. Review
+# existing command differences and exact PGDATA/HBA before any cutover.
+services:
+  db:
+    volumes:
+      - "${SPARK_DB_TLS_CERT:?issued database cert required}:/run/spark-db-tls/server.crt:ro"
+      - "${SPARK_DB_TLS_KEY:?owned private database key required}:/run/spark-db-tls/server.key:ro"
+      - "${SPARK_DB_SCOPED_HBA:?reviewed complete HBA required}:/run/spark-db-tls/pg_hba.conf:ro"
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+      - -c
+      - log_min_messages=fatal
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/run/spark-db-tls/server.crt
+      - -c
+      - ssl_key_file=/run/spark-db-tls/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+      - -c
+      - hba_file=/run/spark-db-tls/pg_hba.conf
+  functions:
+    environment:
+      SPARK_SCOPED_DB_REQUIRED: "true"
+      SPARK_SCOPED_DB_HOST: "${SPARK_SCOPED_DB_HOST:-db}"
+      SPARK_SCOPED_DB_CA_B64: "${SPARK_SCOPED_DB_CA_B64:?public CA trust data required}"
+      SPARK_PASSWORD_DB_URL: "${SPARK_PASSWORD_DB_URL:?dedicated password gateway DSN required}"
+      SPARK_ACCOUNT_DB_URL: "${SPARK_ACCOUNT_DB_URL:?dedicated account flow DSN required}"
+      SPARK_SMS_HANDOFF_DB_URL: "${SPARK_SMS_HANDOFF_DB_URL:?dedicated handoff DSN required}"
