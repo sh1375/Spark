@@ -16,6 +16,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
-      - run: node --test tests/notifications/smsProviderCatalog.test.ts tests/notifications/smsProviderHttp.test.ts tests/notifications/smsNajvaAdapter.test.ts tests/notifications/smsFaraAdapter.test.ts tests/notifications/smsKavenegarAdapter.test.ts tests/notifications/smsMeliAdapter.test.ts tests/notifications/smsFarazAdapter.test.ts tests/notifications/smsIrAdapter.test.ts
+      - run: node --test tests/notifications/smsProviderCatalog.test.ts tests/notifications/smsProviderHttp.test.ts tests/notifications/smsNajvaAdapter.test.ts tests/notifications/smsFaraAdapter.test.ts tests/notifications/smsKavenegarAdapter.test.ts tests/notifications/smsMeliAdapter.test.ts tests/notifications/smsFarazAdapter.test.ts tests/notifications/smsIrAdapter.test.ts tests/notifications/smsRahyabAdapter.test.ts
       - run: npm ci --ignore-scripts
       - run: npm run build
