@@ -101,7 +101,7 @@ function RestorePanel() {
       const rowCounts=Object.values(parsed).map(rows=>rows.length);
       if(rowCounts.some(n=>n>20_000)||rowCounts.reduce((a,b)=>a+b,0)>50_000)throw new Error('تعداد رکوردهای بازیابی بیش از سقف مجاز است.');
       if (!Object.keys(parsed).length) throw new Error('هیچ جدول قابل بازیابی پیدا نشد');
-      setData(parsed); setSelected(new Set(Object.keys(parsed)));
+      setData(parsed); setSelected(new Set(Object.keys(parsed).length === 1 ? Object.keys(parsed) : []));
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : 'خطا در خواندن فایل');
     } finally {
@@ -113,7 +113,10 @@ function RestorePanel() {
   };
 
   const run = async () => {
-    if (!data || !selected.size) return;
+    if (!data || selected.size !== 1) return;
+    if ([...selected].some(key => (data[key]?.length ?? 0) > 1000)) {
+      toast.error('حداکثر ۱۰۰۰ رکورد در یک بازیابی؛ برای بازیابی انبوه از مسیر تراکنشی سرور استفاده کنید.'); return;
+    }
     setRunning(true); setReport(null);
     setStatus(Object.fromEntries([...selected].map(k => [k, 'loading' as Status])));
     try {
@@ -145,7 +148,7 @@ function RestorePanel() {
     } finally { setRunning(false); }
   };
 
-  const toggle = (key: string) => setSelected(prev => { const next = new Set(prev); next.has(key) ? next.delete(key) : next.add(key); return next; });
+  const toggle = (key: string) => setSelected(prev => prev.has(key) ? new Set() : new Set([key]));
 
   return <div className="space-y-4 min-w-0">
     <label className="block text-xs text-gray-600 dark:text-gray-300">رمز فایل پشتیبان رمزگذاری‌شده (برای فایل‌های قدیمی اختیاری)
@@ -159,14 +162,14 @@ function RestorePanel() {
     {data && <>
       <div className="p-3 rounded-xl border text-right">
         <b className="text-sm">ادغام (Upsert)</b>
-        <p className="text-xs text-gray-500 mt-1">بازیابی کامل با حذف داده‌ها فقط از مسیر بازیابی تراکنشی سرور انجام شود. فایل JSON یا XLSX تصویر لحظه‌ای یکپارچه از دیتابیس نیست.</p>
+        <p className="text-xs text-gray-500 mt-1">برای جلوگیری از بازیابی ناقص، هر بار یک جدول با حداکثر ۱۰۰۰ رکورد به‌صورت اتمیک ادغام می‌شود. بازیابی چند جدول یا جایگزینی کامل فقط از مسیر تراکنشی سرور انجام شود.</p>
       </div>
       <div className="bg-white dark:bg-gray-800 rounded-2xl border p-4 min-w-0">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3"><span className="text-sm">{selected.size} جدول انتخاب شده</span><div className="flex gap-2"><button onClick={() => setSelected(new Set(Object.keys(data)))} className="text-xs px-3 py-1.5 bg-emerald-50 rounded-lg">همه</button><button onClick={() => setSelected(new Set())} className="text-xs px-3 py-1.5 bg-gray-100 rounded-lg">هیچ‌کدام</button></div></div>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3"><span className="text-sm">{selected.size} جدول انتخاب شده</span><div className="flex gap-2"><button onClick={() => setSelected(new Set())} className="text-xs px-3 py-1.5 bg-gray-100 rounded-lg">هیچ‌کدام</button></div></div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-80 overflow-y-auto">{Object.entries(data).map(([key, rows]) => <RestoreTableRow key={key} tableKey={key} rowCount={rows.length} selected={selected.has(key)} onToggle={() => toggle(key)} status={status[key] || 'idle'} />)}</div>
       </div>
       {report && <RestoreReport report={report} expandedTable={expanded} setExpandedTable={setExpanded} />}
-      <button onClick={run} disabled={running || !selected.size} className="w-full py-3 bg-emerald-500 disabled:opacity-50 text-white rounded-2xl flex justify-center items-center gap-2">{running ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}بازیابی ({selected.size} جدول)</button>
+      <button onClick={run} disabled={running || selected.size !== 1} className="w-full py-3 bg-emerald-500 disabled:opacity-50 text-white rounded-2xl flex justify-center items-center gap-2">{running ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}بازیابی ({selected.size} جدول)</button>
     </>}
   </div>;
 }
