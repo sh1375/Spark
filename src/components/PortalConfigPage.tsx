@@ -149,23 +149,28 @@ export function PortalConfigPage({ currentUserId }: Props) {
           </div>
         );
 
-      // ── UI Settings ───────────────────────────────────────────────────────
-      case 'ui_settings':
+      // ── Shared appearance and environment (separate original permissions) ──
+      case 'display_environment':
         return (
-          <div className="space-y-5">
-            <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 overflow-hidden">
-              <div className="flex items-center gap-3 px-5 py-3.5 border-b border-gray-100 dark:border-gray-700">
+          <div className="space-y-5 min-w-0" dir="rtl">
+            <div className={configTheme.card+" p-4 sm:p-5"}>
+              <h3 className={configTheme.title+" flex items-center gap-2"}><Palette className="w-5 h-5 text-violet-600" />ظاهر و محیط کاربری</h3>
+              <p className={configTheme.muted+" mt-1"}>ظاهر سازمانی، رنگ و لوگو، صفحه بارگذاری و نحوه نمایش محیط سامانه.</p>
+            </div>
+            {canAccessConfigSection('ui_settings', isAdmin, userPermissions, isSecurityAdmin) && <>
+            <div className={configTheme.card}>
+              <div className={configTheme.header}>
                 <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400">
                   <Menu className="w-4 h-4" />
                 </div>
-                <h3 className="font-bold text-gray-800 dark:text-white">تنظیمات محیطی رابط کاربری</h3>
+                <h3 className={configTheme.title}>نحوه نمایش محیط کاربری</h3>
               </div>
-              <div className="p-5 space-y-4">
+              <div className={configTheme.body}>
                 {(() => {
                   const entry = cfgs('ui').find(c => c.key === 'sidebar_default_collapsed');
                   const isCollapsed = !entry || entry.value === 'true' || entry.value === null;
                   return (
-                    <div className="flex items-start justify-between gap-4 p-4 bg-gray-50 dark:bg-gray-700/50 rounded-xl">
+                    <div className={configTheme.panel+" flex items-start justify-between gap-3"}>
                       <div>
                         <p className="text-sm font-medium text-gray-700 dark:text-gray-300">منوی کناری به صورت پیش‌فرض بسته باشد</p>
                         <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
@@ -184,8 +189,9 @@ export function PortalConfigPage({ currentUserId }: Props) {
                             await loadConfigs();
                           }
                         }}
+                        type="button" role="switch" aria-label="منوی کناری به صورت پیش‌فرض بسته باشد" aria-checked={isCollapsed}
                         data-spark-switch={Boolean(isCollapsed)}
-                        className={`relative w-12 h-6 rounded-full transition-colors flex-shrink-0 ${isCollapsed ? 'bg-blue-500' : 'bg-gray-300 dark:bg-gray-600'}`}
+                        className={`relative w-12 h-6 rounded-full transition-colors flex-shrink-0 ${isCollapsed ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'}`}
                       >
                         <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-all ${isCollapsed ? 'left-7' : 'left-1'}`} />
                       </button>
@@ -194,28 +200,23 @@ export function PortalConfigPage({ currentUserId }: Props) {
                 })()}
               </div>
             </div>
-          </div>
-        );
-
-      // ── Appearance ───────────────────────────────────────────────────────
-      case 'appearance':
-        return (
-          <div className="space-y-5">
+            </>}
+            {canAccessConfigSection('appearance', isAdmin, userPermissions, isSecurityAdmin) && <>
             <SectionCard title="ظاهر و برندینگ" icon={Palette} color="teal">
-              {cfgs('appearance').map(c => <ConfigField key={c.id} entry={c} onSave={saveConfig} />)}
+              {cfgs('appearance').filter(c => c.key !== 'splash_enabled').map(c => <ConfigField key={c.id} entry={c} onSave={saveConfig} />)}
             </SectionCard>
 
             {/* Splash screen toggle */}
-            <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-5">
-              <h4 className="font-bold text-gray-800 dark:text-white mb-1 flex items-center gap-2">
+            <div className={configTheme.card+" p-3.5 sm:p-5"}>
+              <h4 className={configTheme.title+" mb-1 flex items-center gap-2"}>
                 <Monitor className="w-4 h-4 text-teal-500" />انیمیشن ورود (Splash Screen)
               </h4>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">نمایش موشن‌گرافی لوگو هنگام بارگذاری اولیه سامانه</p>
+              <p className={configTheme.muted+" mb-4"}>نمایش موشن‌گرافی لوگو هنگام بارگذاری اولیه سامانه</p>
               {(() => {
                 const entry = cfgs('appearance').find(c => c.key === 'splash_enabled');
                 const isEnabled = !entry || entry.value === 'true' || entry.value === null;
                 return (
-                  <div className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700/50 rounded-xl">
+                  <div className={configTheme.panel+" flex items-center justify-between gap-3"}>
                     <span className="text-sm font-medium text-gray-700 dark:text-gray-300">فعال‌سازی انیمیشن ورود</span>
                     <button
                       onClick={async () => {
@@ -227,8 +228,9 @@ export function PortalConfigPage({ currentUserId }: Props) {
                           await loadConfigs();
                         }
                       }}
+                      type="button" role="switch" aria-label="فعال‌سازی انیمیشن ورود" aria-checked={isEnabled}
                       data-spark-switch={Boolean(isEnabled)}
-                      className={`relative w-12 h-6 rounded-full transition-colors ${isEnabled ? 'bg-teal-500' : 'bg-gray-300 dark:bg-gray-600'}`}
+                      className={`relative w-12 h-6 rounded-full transition-colors ${isEnabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'}`}
                     >
                       <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-all ${isEnabled ? 'left-7' : 'left-1'}`} />
                     </button>
@@ -236,20 +238,20 @@ export function PortalConfigPage({ currentUserId }: Props) {
                 );
               })()}
             </div>
-            <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-5">
-              <h4 className="font-bold text-gray-800 dark:text-white mb-4 flex items-center gap-2"><Image className="w-4 h-4 text-teal-500" />آپلود لوگو و آیکن</h4>
+            <div className={configTheme.card+" p-3.5 sm:p-5"}>
+              <h4 className={configTheme.title+" mb-4 flex items-center gap-2"}><Image className="w-4 h-4 text-teal-500" />آپلود لوگو و آیکن</h4>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {([
                   { key: 'logo_url', label: 'لوگو اصلی', fmt: 'PNG, JPEG, WebP — حداکثر ۲ مگابایت', accept: 'image/png,image/jpeg,image/webp' },
                   { key: 'favicon_url', label: 'آیکن (Favicon)', fmt: 'PNG — 32×32px', accept: 'image/png' },
                   { key: 'mobile_logo_url', label: 'لوگو موبایل', fmt: 'PNG, JPEG, WebP — حداکثر ۲ مگابایت', accept: 'image/png,image/jpeg,image/webp' },
-                  { key: 'og_image_url', label: 'تصویر معرفی', fmt: 'PNG, GIF, JPEG', accept: 'image/*' },
+                  { key: 'og_image_url', label: 'تصویر معرفی', fmt: 'PNG, JPEG, WebP — حداکثر ۲ مگابایت', accept: 'image/png,image/jpeg,image/webp' },
                 ] as const).map(({ key, label, fmt, accept }) => {
                   const current = cfgs('appearance').find(c => c.key === key)?.value;
                   const isUploading = uploadingKey === key;
                   return (
-                    <label key={key} className="border-2 border-dashed border-gray-200 dark:border-gray-600 rounded-xl p-4 flex flex-col items-center gap-2 hover:border-teal-400 transition-colors cursor-pointer">
-                      <input name={key} type="file" accept={accept} className="hidden"
+                    <label key={key} className="min-w-0 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl p-4 flex flex-col items-center gap-2 hover:border-violet-400 focus-within:ring-2 focus-within:ring-violet-400 transition-colors cursor-pointer text-center">
+                      <input name={key} type="file" accept={accept} className="sr-only" aria-label={label}
                         onChange={e => { const f = e.target.files?.[0]; if (f) uploadAsset(key, f); e.target.value = ''; }} />
                       <div className="w-20 h-14 bg-gray-100 dark:bg-gray-700 rounded-xl flex items-center justify-center overflow-hidden">
                         {current ? (
@@ -274,6 +276,7 @@ export function PortalConfigPage({ currentUserId }: Props) {
                 })}
               </div>
             </div>
+            </>}
           </div>
         );
 

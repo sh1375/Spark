@@ -48,3 +48,23 @@ test('MFA section has all MFA controls, with independent safe patches and existi
  assert.deepEqual(buildSecuritySettingsPatch(current,draft,'login'),{username_login:false});
  assert.deepEqual(buildSecuritySettingsPatch(current,draft,'mfa'),{mfa_policy:'required',custom_mfa_enabled:true,custom_mfa_allowed_factors:['sms']});
 });
+
+test('Appearance and environment share one page but retain their original permission boundaries',()=>{
+ const appearance={config_view:true,'config_platform.appearance':true};
+ const environment={config_view:true,'config_platform.ui_settings':true};
+ assert.equal(canAccessConfigSection('display_environment',false,appearance),true);
+ assert.equal(canAccessConfigSection('display_environment',false,environment),true);
+ assert.equal(canAccessConfigSection('display_environment',false,{config_view:true}),false);
+ assert.equal(canAccessConfigSection('ui_settings',false,appearance),false);
+ assert.equal(canAccessConfigSection('appearance',false,environment),false);
+ const nav=readFileSync('src/components/PortalConfig/constants.ts','utf8');
+ assert.match(nav,/key: 'display_environment', label: 'ظاهر و محیط کاربری'/);
+ assert.doesNotMatch(nav,/key: 'appearance', label:/);
+ assert.doesNotMatch(nav,/key: 'ui_settings', label:/);
+ const portal=readFileSync('src/components/PortalConfigPage.tsx','utf8');
+ const start=portal.indexOf("case 'display_environment':");
+ const page=portal.slice(start,portal.indexOf("case 'regional':",start));
+ assert.ok(page.includes("canAccessConfigSection('ui_settings'"));
+ assert.ok(page.includes("canAccessConfigSection('appearance'"));
+ assert.ok(page.includes('sidebar_default_collapsed')&&page.includes('logo_url')&&page.includes('splash_enabled'));
+});

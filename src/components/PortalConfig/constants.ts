@@ -3,9 +3,8 @@ import { Settings, Users, Bell, Lock, Monitor, Bot } from 'lucide-react';
 export const NAV_ITEMS = [
   { key: 'platform', label: 'تنظیمات پلتفرم', icon: Settings, sub: [
     { key: 'general', label: 'تنظیمات کلی' },
-    { key: 'appearance', label: 'ظاهر و برندینگ' },
+    { key: 'display_environment', label: 'ظاهر و محیط کاربری' },
     { key: 'regional', label: 'تنظیمات منطقه‌ای' },
-    { key: 'ui_settings', label: 'تنظیمات محیطی' },
   ]},
   { key: 'users', label: 'کاربران', icon: Users, sub: [
     { key: 'users_list', label: 'فهرست کاربران' },

@@ -49,6 +49,12 @@ export function canAccessConfigSection(
   if (isSecurityAdmin && !canOpenPortalConfig(isAdmin, userPermissions)) return false;
   if (isAdmin || userPermissions === null) return true;
   if (!userPermissions) return false;
+  // The combined display page grants navigation only; each card still checks
+  // its original permission (appearance or ui_settings).
+  if (sectionKey === 'display_environment') {
+    return userPermissions['config_platform.appearance'] === true
+      || userPermissions['config_platform.ui_settings'] === true;
+  }
   // The unified center accepts either existing read permission, matching its RPC.
   // Keep the old permission key so persisted group grants remain valid.
   if (sectionKey === 'group_events' || sectionKey === 'audit_log') {
