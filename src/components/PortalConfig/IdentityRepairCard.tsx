@@ -3,6 +3,7 @@ import { ShieldCheck, Loader as Loader2, RefreshCw, FlaskConical, Wrench, Circle
 import { supabase } from '../../lib/supabase';
 import { EdgeFunctionCallError, invokeEdgeFunctionWithTimeout } from '../../lib/invokeEdgeFunction';
 import { useSecurityStepUp, SecurityStepUpModal } from '../../features/security-settings';
+import { configTheme } from './configTheme';
 import toast from 'react-hot-toast';
 
 interface DryRunSummary {
@@ -274,7 +275,7 @@ export function IdentityRepairCard() {
   };
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-5">
+    <div className={configTheme.card+" p-3.5 sm:p-5"}>
       <SecurityStepUpModal
         state={stepUp.state}
         title="تأیید امنیتی"
@@ -311,9 +312,9 @@ export function IdentityRepairCard() {
 
         {summary && (
           <>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {STATUS_ORDER.filter(key => summary[key] !== undefined).map(key => (
-                <div key={key} className="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-gray-700/50 rounded-lg text-sm">
+                <div key={key} className={configTheme.panel+" flex items-center justify-between gap-2 px-3 py-2 text-sm"}>
                   <span className="text-gray-600 dark:text-gray-300">{STATUS_LABELS[key] || 'وضعیت ناشناخته'}</span>
                   <span className="font-bold text-gray-800 dark:text-white">{summary[key] ?? 0}</span>
                 </div>
@@ -345,7 +346,7 @@ export function IdentityRepairCard() {
           <button
             onClick={handleCheckStatus}
             disabled={Boolean(busy)}
-            className="flex items-center gap-1.5 px-3 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-600 dark:text-gray-300 rounded-xl text-sm transition-colors disabled:opacity-50"
+            className={configTheme.secondary+" gap-1.5"}
           >
             {busy === 'dry_run' ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
             بررسی وضعیت
@@ -353,7 +354,7 @@ export function IdentityRepairCard() {
           <button
             onClick={() => setConfirmAction('sync')}
             disabled={Boolean(busy) || safeToSync === 0}
-            className="flex items-center gap-1.5 px-3 py-2 bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/20 dark:hover:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-xl text-sm transition-colors disabled:opacity-50"
+            className={configTheme.secondary+" gap-1.5"}
           >
             {busy === 'execute' ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
             همگام‌سازی آماده‌ها
@@ -361,7 +362,7 @@ export function IdentityRepairCard() {
           <button
             onClick={handleCanary}
             disabled={Boolean(busy) || repairNeeded === 0}
-            className="flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 dark:bg-amber-900/20 dark:hover:bg-amber-900/30 text-amber-700 dark:text-amber-400 rounded-xl text-sm transition-colors disabled:opacity-50"
+            className={configTheme.secondary+" gap-1.5"}
           >
             {busy === 'identity_canary' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FlaskConical className="w-4 h-4" />}
             اجرای آزمایش ایمن
@@ -369,7 +370,7 @@ export function IdentityRepairCard() {
           <button
             onClick={() => setConfirmAction('repair')}
             disabled={Boolean(busy) || repairNeeded === 0}
-            className="flex items-center gap-1.5 px-3 py-2 bg-teal-500 hover:bg-teal-600 disabled:opacity-50 text-white rounded-xl text-sm font-medium transition-colors"
+            className={configTheme.primary+" gap-1.5"}
           >
             {busy === 'identity_repair' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wrench className="w-4 h-4" />}
             ترمیم هویت‌ها

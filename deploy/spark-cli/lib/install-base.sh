@@ -188,6 +188,7 @@ install_step_4() {
     run_logged "Last copy Docker snapshot official Supabase" cp -a "${SUPABASE_SOURCE}/docker/." "$SUPABASE_ROOT/" || return 1
     run_logged "create .env primary" spark_create_fresh_supabase_env "${SUPABASE_ROOT}/.env.example" "${SUPABASE_ROOT}/.env" || return 1
     chmod 600 "${SUPABASE_ROOT}/.env"
+    run_logged "Initialize private bank SSO keys" python3 "${SPARK_ROOT}/deploy/auth-policy/bank-sso/ensure_keys.py" "${SUPABASE_ROOT}/.env" --initialize || return 1
     rm -f "${SUPABASE_ROOT}/.spark-supabase-source-commit"
   fi
 

@@ -41,8 +41,16 @@ def callback(verifier,cookie,url):
     return status,code
 assert assert_status(req(API+"/status"),200)["enabled"] is False
 assert_status(req(API+"/admin",{"action":"status","actor":actor},key="incorrect"),403)
-assert_status(admin("enable",secret=secret,identity_mode="subject",claim_name="sub",identity_scope="",claim_authoritative=True),200)
+empty=assert_status(admin("status"),200);assert empty["ready"] and not empty["configured"] and not empty["enabled"] and not empty["issuer"]
+issuer="https://idp.spark.test:9443";client_id="spark-fixture"
+for unsafe in ("http://idp.spark.test:9443","https://127.0.0.1:9443","https://169.254.169.254","https://localhost","https://spark.invalid"):
+    assert_status(admin("test",issuer=unsafe,client_id=client_id),403)
+assert_status(admin("test",issuer=issuer,client_id=client_id),200)
+assert_status(admin("save",issuer=issuer,client_id=client_id,secret=secret,identity_mode="subject",claim_name="sub",identity_scope="",claim_authoritative=True),200)
+saved=assert_status(admin("status"),200);assert saved["configured"] and not saved["enabled"] and saved["issuer"]==issuer and saved["client_id"]==client_id and secret not in json.dumps(saved)
+assert_status(admin("enable",issuer=issuer,client_id=client_id,secret="",identity_mode="subject",claim_name="sub",identity_scope="",claim_authoritative=True),200)
 status=assert_status(admin("status"),200);assert status["enabled"] and status["configured"] and "secret" not in status and secret not in json.dumps(status)
+assert_status(admin("save",issuer=issuer,client_id=client_id,secret="",identity_mode="subject",claim_name="sub",identity_scope="",claim_authoritative=True),403)
 v,c,u=start();assert callback(v,c,u)[0]==403 # Unknown subject must not create/link any account.
 assert_status(admin("link",subject="bank-fixture-employee",user_id=actor,identity_mode="subject"),200)
 v,c,u=start();assert req(u,cookie="__Host-spark-bank-sso="+secrets.token_urlsafe(32))[0]==403

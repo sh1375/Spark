@@ -15,6 +15,7 @@ import (
  "encoding/json"
  "errors"
  "net/http"
+ "net"
  "io"
  "net/url"
  "os"
@@ -32,21 +33,60 @@ import (
 
 const bankSSOPath = "/auth/v1/spark/bank-sso"
 const bankSSOCookie = "__Host-spark-bank-sso"
-type bankSSOConfig struct { issuer, client, origin string; key []byte }
+type bankSSOConfig struct { issuer, client, origin string; key []byte; restrictedDial bool }
 
 func bankSSOURL(raw string) (*url.URL,error) {
  u,e:=url.Parse(raw)
  if e!=nil || u.Scheme!="https" || u.Host=="" || u.User!=nil || u.RawQuery!="" || u.Fragment!="" || u.Opaque!="" || strings.Contains(raw,"\\") { return nil,errors.New("invalid SSO URL") }
  return u,nil
 }
-func bankSSOConfiguration() (bankSSOConfig,bool) {
+// Bootstrap secrets remain server-only; the administrator supplies issuer/client in the panel.
+func bankSSORootConfiguration() (bankSSOConfig,bool) {
  native,ok:=sparkPasswordCodeConfiguration()
  u,e:=bankSSOURL(native.redirect)
- issuer,ierr:=bankSSOURL(os.Getenv("SPARK_BANK_SSO_ISSUER"))
- client:=os.Getenv("SPARK_BANK_SSO_CLIENT_ID")
  key,kerr:=base64.RawURLEncoding.DecodeString(os.Getenv("SPARK_BANK_SSO_ENCRYPTION_KEY"))
- if !ok||e!=nil||ierr!=nil||issuer==nil||!sparkClientPattern.MatchString(client)||kerr!=nil||len(key)!=32||!sparkCanonical32(os.Getenv("SPARK_BANK_SSO_ADMIN_KEY")) {return bankSSOConfig{},false}
- return bankSSOConfig{issuer:issuer.String(),client:client,origin:u.Scheme+"://"+u.Host,key:key},true
+ if !ok||e!=nil||kerr!=nil||len(key)!=32||!sparkCanonical32(os.Getenv("SPARK_BANK_SSO_ADMIN_KEY")) {return bankSSOConfig{},false}
+ return bankSSOConfig{origin:u.Scheme+"://"+u.Host,key:key},true
+}
+var bankIssuerHostname=regexp.MustCompile("^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$")
+func bankApplyEndpoint(c bankSSOConfig,raw,client string)(bankSSOConfig,bool){
+ issuer,e:=bankSSOURL(raw)
+ if e!=nil||len(raw)>2048||!sparkClientPattern.MatchString(client){return bankSSOConfig{},false}
+ // A pre-existing explicitly provisioned issuer is a deliberate operator origin pin.
+ legacy:=os.Getenv("SPARK_BANK_SSO_ISSUER")
+ if legacy!=""&&raw!=legacy{return bankSSOConfig{},false}
+ host:=strings.ToLower(issuer.Hostname())
+ if app,err:=url.Parse(c.origin);err!=nil||strings.EqualFold(issuer.Hostname(),app.Hostname()){return bankSSOConfig{},false}
+ if legacy=="" {
+  // A new portal-managed issuer must be a DNS FQDN (private corporate DNS is allowed).
+  if !bankIssuerHostname.MatchString(host)||net.ParseIP(host)!=nil||strings.HasSuffix(host,".localhost")||host=="metadata.google.internal"||strings.HasSuffix(host,".home.arpa")||strings.HasSuffix(host,".onion"){return bankSSOConfig{},false}
+  c.restrictedDial=true
+ }
+ c.issuer=issuer.String();c.client=client
+ return c,true
+}
+type bankEndpointRow struct{Issuer string `db:"issuer"`;Client string `db:"client_id"`}
+func bankSSOConfiguration(db *storage.Connection) (bankSSOConfig,bool) {
+ c,ok:=bankSSORootConfiguration();if !ok{return c,false}
+ var row bankEndpointRow
+ if e:=db.RawQuery("SELECT COALESCE((SELECT issuer FROM auth.spark_bank_sso_config WHERE singleton),'') AS issuer,COALESCE((SELECT client_id FROM auth.spark_bank_sso_config WHERE singleton),'') AS client_id").First(&row);e!=nil{return bankSSOConfig{},false}
+ if row.Issuer==""&&row.Client=="" {row.Issuer=os.Getenv("SPARK_BANK_SSO_ISSUER");row.Client=os.Getenv("SPARK_BANK_SSO_CLIENT_ID")}
+ return bankApplyEndpoint(c,row.Issuer,row.Client)
+}
+// Resolve each connection, reject local/metadata/invalid destinations, and dial
+// the checked IP directly; TLS still authenticates the original issuer hostname.
+func bankAllowedAddress(ip net.IP)bool{
+ if ip==nil||!ip.IsGlobalUnicast()||ip.IsLoopback()||ip.IsLinkLocalUnicast()||ip.IsLinkLocalMulticast()||ip.IsUnspecified(){return false}
+ if v:=ip.To4();v!=nil {return v[0]!=0&&v[0]!=127&&!(v[0]==100&&v[1]>=64&&v[1]<=127)&&!(v[0]==169&&v[1]==254)&&v[0]<224}
+ return true
+}
+func bankSafeDial(ctx context.Context,network,address string)(net.Conn,error){
+ host,port,e:=net.SplitHostPort(address);if e!=nil{return nil,e}
+ ips,e:=net.DefaultResolver.LookupIPAddr(ctx,host);if e!=nil||len(ips)==0{return nil,errors.New("SSO DNS failed")}
+ for _,ip:=range ips{if !bankAllowedAddress(ip.IP){return nil,errors.New("SSO address denied")}}
+ dialer:=net.Dialer{Timeout:5*time.Second}
+ for _,ip:=range ips{conn,e:=dialer.DialContext(ctx,network,net.JoinHostPort(ip.IP.String(),port));if e==nil{return conn,nil}}
+ return nil,errors.New("SSO connection failed")
 }
 func (c bankSSOConfig) aad() []byte {return []byte("spark-bank-sso-v1\x00"+c.issuer+"\x00"+c.client)}
 func bankSeal(c bankSSOConfig,plain string)(string,error){
@@ -104,6 +144,7 @@ func bankOIDC(ctx context.Context,c bankSSOConfig,secret string)(context.Context
  // Trusted, explicitly configured issuer may be on the bank private network.
  // No proxy environment, redirect, alternate origin, or TLS bypass.
  tr:=http.DefaultTransport.(*http.Transport).Clone();tr.Proxy=nil;tr.DisableKeepAlives=true
+ if c.restrictedDial {tr.DialContext=bankSafeDial;tr.DialTLSContext=nil}
  hc:=&http.Client{Transport:bankTransport{tr,issuer.Scheme+"://"+issuer.Host},Timeout:10*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return errors.New("SSO redirect denied")}}
  ctx=oidc.ClientContext(ctx,hc)
  p,e:=oidc.NewProvider(ctx,c.issuer);if e!=nil{return ctx,nil,nil,e}
@@ -138,12 +179,12 @@ func bankMappedUser(tx *storage.Connection,c bankSSOConfig,mode,lookup,subject s
  return user,nil
 }
 func (a *API) sparkBankSSOStatus(w http.ResponseWriter,r *http.Request) error{
- bankHeaders(w);c,ok:=bankSSOConfiguration();enabled:=false
+ bankHeaders(w);c,ok:=bankSSOConfiguration(a.db.WithContext(r.Context()));enabled:=false
  if ok&&bankProfileReady(a.db.WithContext(r.Context())) {row,e:=bankRead(a.db.WithContext(r.Context()),c,false);if e==nil&&row.Enabled{_,e=bankOpen(c,row.Secret);enabled=e==nil}}
  return sendJSON(w,http.StatusOK,map[string]bool{"enabled":enabled})
 }
 func (a *API) sparkBankSSOStart(w http.ResponseWriter,r *http.Request) error{
- bankHeaders(w);c,ok:=bankSSOConfiguration();if !ok||!bankRequestOrigin(c,r){return bankSSOError()}
+ bankHeaders(w);c,ok:=bankSSOConfiguration(a.db.WithContext(r.Context()));if !ok||!bankRequestOrigin(c,r){return bankSSOError()}
  if e:=a.performRateLimiting(a.limiterOpts.Token,r);e!=nil{return e}
  r.Body=http.MaxBytesReader(w,r.Body,1024);var body struct {Challenge string `json:"challenge"`}
  d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();if d.Decode(&body)!=nil||!sparkCanonical32(body.Challenge){return bankSSOError()}
@@ -175,7 +216,7 @@ func bankVerifyIdentity(ctx context.Context,p *oidc.Provider,c bankSSOConfig,raw
  return bankIdentity{subject,bankPersonnelHash(c,personnel)},nil
 }
 func (a *API) sparkBankSSOCallback(w http.ResponseWriter,r *http.Request) error{
- bankHeaders(w);c,ok:=bankSSOConfiguration();if !ok{return bankSSOError()}
+ bankHeaders(w);c,ok:=bankSSOConfiguration(a.db.WithContext(r.Context()));if !ok{return bankSSOError()}
  if e:=a.performRateLimiting(a.limiterOpts.Token,r);e!=nil{return e}
  q:=r.URL.Query();state:=q.Get("state");code:=q.Get("code");cookie,ok:=bankCookieValue(r)
  if !ok||!sparkCanonical32(state)||len(code)==0||len(code)>4096||len(q["state"])!=1||len(q["code"])!=1||q.Get("error")!=""{return bankSSOError()}
@@ -199,7 +240,7 @@ func (a *API) sparkBankSSOCallback(w http.ResponseWriter,r *http.Request) error{
  http.Redirect(w,r,c.origin+"/auth/sso-callback#code="+handoff,http.StatusSeeOther);return nil
 }
 func (a *API) sparkBankSSOExchange(w http.ResponseWriter,r *http.Request)error{
- bankHeaders(w);c,ok:=bankSSOConfiguration();if !ok||!bankRequestOrigin(c,r){return bankSSOError()}
+ bankHeaders(w);c,ok:=bankSSOConfiguration(a.db.WithContext(r.Context()));if !ok||!bankRequestOrigin(c,r){return bankSSOError()}
  if e:=a.performRateLimiting(a.limiterOpts.Token,r);e!=nil{return e}
  r.Body=http.MaxBytesReader(w,r.Body,1024);var body struct{Code string `json:"code"`;Verifier string `json:"verifier"`}
  d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();cookie,ok:=bankCookieValue(r)
@@ -227,27 +268,48 @@ func (a *API) sparkBankSSOExchange(w http.ResponseWriter,r *http.Request)error{
 // and security-admin permission; no external credential is returned.
 func (a *API) sparkBankSSOAdmin(w http.ResponseWriter,r *http.Request)error{
  bankHeaders(w);adminKey:=os.Getenv("SPARK_BANK_SSO_ADMIN_KEY");keys:=r.Header.Values("X-Spark-Bank-SSO-Admin-Key");if !sparkCanonical32(adminKey)||len(keys)!=1||!bankEqual(keys[0],adminKey){return bankSSOError()}
- c,ok:=bankSSOConfiguration();if !ok{return sendJSON(w,http.StatusOK,map[string]any{"ready":false,"enabled":false})}
- r.Body=http.MaxBytesReader(w,r.Body,8192);var body struct{Action string `json:"action"`;Secret string `json:"secret"`;Subject string `json:"subject"`;UserID string `json:"user_id"`;Actor string `json:"actor"`;Mode string `json:"identity_mode"`;Claim string `json:"claim_name"`;Scope string `json:"identity_scope"`;Approved bool `json:"claim_authoritative"`}
+ root,ok:=bankSSORootConfiguration();if !ok{return sendJSON(w,http.StatusOK,map[string]any{"ready":false,"enabled":false})}
+ r.Body=http.MaxBytesReader(w,r.Body,8192);var body struct{Action string `json:"action"`;Issuer string `json:"issuer"`;Client string `json:"client_id"`;Secret string `json:"secret"`;Subject string `json:"subject"`;UserID string `json:"user_id"`;Actor string `json:"actor"`;Mode string `json:"identity_mode"`;Claim string `json:"claim_name"`;Scope string `json:"identity_scope"`;Approved bool `json:"claim_authoritative"`}
  d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();if d.Decode(&body)!=nil{return bankSSOError()}
  db:=a.db.WithContext(r.Context())
  if !bankProfileReady(db){return sendJSON(w,http.StatusOK,map[string]any{"ready":false,"enabled":false})}
- if body.Action=="status"{row,e:=bankRead(db,c,false);return sendJSON(w,http.StatusOK,map[string]any{"ready":true,"enabled":e==nil&&row.Enabled,"configured":e==nil&&row.Secret!="","issuer":c.issuer,"client_id":c.client,"callback":c.origin+bankSSOPath+"/callback","identity_mode":row.Mode,"claim_name":row.Claim,"identity_scope":row.Scope})}
+ c,configured:=bankSSOConfiguration(db)
+ if body.Action=="status"{
+  var row bankRow;var rowOK bool
+  if configured {var e error;row,e=bankRead(db,c,false);rowOK=e==nil}
+  return sendJSON(w,http.StatusOK,map[string]any{"ready":true,"enabled":rowOK&&row.Enabled,"configured":rowOK&&row.Secret!="","issuer":c.issuer,"client_id":c.client,"callback":root.origin+bankSSOPath+"/callback","identity_mode":row.Mode,"claim_name":row.Claim,"identity_scope":row.Scope})
+ }
  actorID,e:=uuid.FromString(body.Actor);if e!=nil||actorID==uuid.Nil{return bankSSOError()}
  actor,e:=models.FindUserByID(db,actorID);if e!=nil||actor.IsBanned()||actor.DeletedAt!=nil{return bankSSOError()}
  var sealed string
- if body.Action=="enable" {
+ requested:=c
+ if body.Action=="enable"||body.Action=="save"||body.Action=="test"{
+  // Older clients may omit the pair only when an operator-configured or stored pair already exists.
+  if body.Issuer!=""||body.Client!=""{var valid bool;requested,valid=bankApplyEndpoint(root,body.Issuer,body.Client);if !valid{return bankSSOError()}}else if !configured{return bankSSOError()}
+ }
+ if body.Action=="test"{
+  if _,_,_,e=bankOIDC(r.Context(),requested,"");e!=nil{return bankSSOError()}
+  return sendJSON(w,http.StatusOK,map[string]bool{"ok":true})
+ }
+ if body.Action=="enable"||body.Action=="save" {
+  if configured&&(body.Action=="save"||c.issuer!=requested.issuer||c.client!=requested.client){row,e:=bankRead(db,c,false);if e==nil&&row.Enabled{return bankSSOError()}}
+  c=requested
   if !bankMode(body.Mode,body.Claim,body.Scope)||(body.Mode=="personnel"&&!body.Approved){return bankSSOError()}
   secret:=body.Secret
   if secret=="" {row,e:=bankRead(db,c,false);if e!=nil{return bankSSOError()};secret,e=bankOpen(c,row.Secret);if e!=nil{return bankSSOError()}}
-  if len(secret)>4096||strings.ContainsAny(secret,"\x00\r\n"){return bankSSOError()}
+  if secret==""||len(secret)>4096||strings.ContainsAny(secret,"\x00\r\n"){return bankSSOError()}
   if _,_,_,e=bankOIDC(r.Context(),c,secret);e!=nil{return bankSSOError()}
   if sealed,e=bankSeal(c,secret);e!=nil{return bankSSOError()}
  }
  e=db.Transaction(func(tx *storage.Connection)error{
+  // Serialize configuration mutations and mapping changes, never change an active provider implicitly.
+  if e=tx.RawQuery("SELECT pg_advisory_xact_lock(722021028)").Exec();e!=nil{return e}
+  current,currentOK:=bankSSOConfiguration(tx)
+  if (body.Action=="enable"||body.Action=="save")&&currentOK&&(body.Action=="save"||current.issuer!=c.issuer||current.client!=c.client){row,err:=bankRead(tx,current,true);if err==nil&&row.Enabled{return bankSSOError()}}
+  if (body.Action=="link"||body.Action=="unlink")&&(!currentOK||!configured||current.issuer!=c.issuer||current.client!=c.client){return bankSSOError()}
   switch body.Action {
-  case "enable":
-   if e=tx.RawQuery("INSERT INTO auth.spark_bank_sso_config(singleton,issuer,client_id,secret_cipher,enabled,generation,identity_mode,claim_name,identity_scope) VALUES(true,?,?,?,true,gen_random_uuid(),?,?,?) ON CONFLICT(singleton) DO UPDATE SET issuer=excluded.issuer,client_id=excluded.client_id,secret_cipher=excluded.secret_cipher,enabled=true,generation=gen_random_uuid(),identity_mode=excluded.identity_mode,claim_name=excluded.claim_name,identity_scope=excluded.identity_scope",c.issuer,c.client,sealed,body.Mode,body.Claim,body.Scope).Exec();e!=nil{return e}
+  case "enable","save":
+   if e=tx.RawQuery("INSERT INTO auth.spark_bank_sso_config(singleton,issuer,client_id,secret_cipher,enabled,generation,identity_mode,claim_name,identity_scope) VALUES(true,?,?,?,?,gen_random_uuid(),?,?,?) ON CONFLICT(singleton) DO UPDATE SET issuer=excluded.issuer,client_id=excluded.client_id,secret_cipher=excluded.secret_cipher,enabled=excluded.enabled,generation=gen_random_uuid(),identity_mode=excluded.identity_mode,claim_name=excluded.claim_name,identity_scope=excluded.identity_scope",c.issuer,c.client,sealed,body.Action=="enable",body.Mode,body.Claim,body.Scope).Exec();e!=nil{return e}
   case "disable":
    if e=tx.RawQuery("UPDATE auth.spark_bank_sso_config SET enabled=false,generation=gen_random_uuid() WHERE singleton").Exec();e!=nil{return e}
   case "link":

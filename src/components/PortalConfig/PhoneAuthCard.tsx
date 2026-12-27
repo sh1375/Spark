@@ -3,6 +3,7 @@ import { Smartphone, KeyRound, CircleCheck as CheckCircle2, Circle as XCircle, L
 import { supabase } from '../../lib/supabase';
 import { invokeEdgeFunctionWithTimeout } from '../../lib/invokeEdgeFunction';
 import { SecurityStepUpModal, useSecurityStepUp } from '../../features/security-settings';
+import { configTheme } from './configTheme';
 import toast from 'react-hot-toast';
 
 interface AdminStatus {
@@ -181,8 +182,8 @@ function PhoneAuthCard() {
         onVerify={() => { void stepUp.verify(); }}
       />
 
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 overflow-hidden">
-        <div className="flex items-center gap-3 px-5 py-3.5 border-b border-gray-100 dark:border-gray-700">
+      <div className={configTheme.card}>
+        <div className={configTheme.header+" flex-wrap"}>
           <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-teal-50 dark:bg-teal-900/20 text-teal-600 dark:text-teal-400">
             <Smartphone className="w-4 h-4" />
           </div>
@@ -195,7 +196,7 @@ function PhoneAuthCard() {
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className={configTheme.body}>
           {!canManageSecurity && (
             <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-700 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-300">
               وضعیت قابل مشاهده است؛ تغییر این دو مسیر فقط برای Security Admin دارای TOTP فعال مجاز است.
@@ -208,8 +209,8 @@ function PhoneAuthCard() {
             </div>
           )}
 
-          <div className="flex items-center justify-between p-3 rounded-xl bg-gray-50 dark:bg-gray-700/50 border border-gray-100 dark:border-gray-600">
-            <div className="flex items-center gap-2.5">
+          <div className={configTheme.panel+" flex items-center justify-between gap-3 p-3 min-w-0"}>
+            <div className="flex items-center gap-2.5 min-w-0">
               <Smartphone className="w-4 h-4 text-teal-500" />
               <div>
                 <p className="text-sm font-medium text-gray-700 dark:text-gray-200">ورود با کد یک‌بارمصرف موبایل (OTP)</p>
@@ -230,8 +231,8 @@ function PhoneAuthCard() {
             </button>
           </div>
 
-          <div className="flex items-center justify-between p-3 rounded-xl bg-gray-50 dark:bg-gray-700/50 border border-gray-100 dark:border-gray-600">
-            <div className="flex items-center gap-2.5">
+          <div className={configTheme.panel+" flex items-center justify-between gap-3 p-3 min-w-0"}>
+            <div className="flex items-center gap-2.5 min-w-0">
               <KeyRound className="w-4 h-4 text-blue-500" />
               <div>
                 <p className="text-sm font-medium text-gray-700 dark:text-gray-200">بازیابی رمز با کد یک‌بارمصرف موبایل</p>
@@ -252,7 +253,7 @@ function PhoneAuthCard() {
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-gray-50 dark:bg-gray-700/30 border border-gray-100 dark:border-gray-600">
+          <div className={configTheme.panel+" grid grid-cols-1 sm:grid-cols-2 gap-3 p-3"}>
             <div className="space-y-1.5">
               <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">وضعیت پیش‌نیازها</p>
               <StatusBadge ok={status.provider_active === true} label="سرویس‌دهنده پیامک" />

@@ -86,18 +86,18 @@ if [[ "${TEST_SPARK_BANK_SSO:-false}" == true ]]; then
   bank_secret="$(openssl rand -hex 32)"
   bankhere="$here/../bank-sso"
   mkdir -m 700 "$tlsdir/idp"
-  python3 "$pki" csr "$tlsdir/idp-csr" --name spark-bank-fixture --dns idp
-  python3 "$pki" issue "$tlsdir/ca" "$tlsdir/idp-csr/service.csr" "$tlsdir/idp-issued" --purpose server --days 1 --dns idp
+  python3 "$pki" csr "$tlsdir/idp-csr" --name spark-bank-fixture --dns idp.spark.test
+  python3 "$pki" issue "$tlsdir/ca" "$tlsdir/idp-csr/service.csr" "$tlsdir/idp-issued" --purpose server --days 1 --dns idp.spark.test
   install -m 644 "$tlsdir/idp-issued/service.crt" "$tlsdir/idp/idp.crt"
   install -m 600 "$tlsdir/idp-csr/service.key" "$tlsdir/idp/idp.key"
   openssl genrsa -traditional -out "$tlsdir/idp/sign.pem" 2048 >/dev/null 2>&1
   openssl rsa -in "$tlsdir/idp/sign.pem" -traditional -outform DER -out "$tlsdir/idp/sign.der" >/dev/null 2>&1
   chmod 600 "$tlsdir/idp/sign.der"
-  idp_id="$(docker create --pull=never --name "$net-bank-idp" --network "$net_id" --network-alias idp --memory 128m \
+  idp_id="$(docker create --pull=never --name "$net-bank-idp" --network "$net_id" --network-alias idp.spark.test --memory 128m \
     --user 0:0 -v "$tlsdir/idp:/fixture:ro" -v "$bankhere/fixture_idp.py:/mock.py:ro" \
     -e "TEST_BANK_CLIENT_SECRET=$bank_secret" --entrypoint python3 "$py" -B /mock.py)"
   docker start "$idp_id" >/dev/null
-  bankargs=(-e SPARK_BANK_SSO_ISSUER=https://idp:9443 -e SPARK_BANK_SSO_CLIENT_ID=spark-fixture -e "SPARK_BANK_SSO_ADMIN_KEY=$bank_admin" -e "SPARK_BANK_SSO_ENCRYPTION_KEY=$bank_enc" -e SSL_CERT_FILE=/run/spark-auth-tls/ca.crt)
+  bankargs=(-e "SPARK_BANK_SSO_ADMIN_KEY=$bank_admin" -e "SPARK_BANK_SSO_ENCRYPTION_KEY=$bank_enc" -e SSL_CERT_FILE=/run/spark-auth-tls/ca.crt)
 fi
 api_id="$(docker create --pull=never --name "$net-api" --network "$net_id" --network-alias api --memory 1g \
   "${tlsargs[@]}" "${bankargs[@]}" -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 -e "API_EXTERNAL_URL=$scheme://api:9999" \

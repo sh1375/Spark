@@ -18,7 +18,7 @@ jobs:
           node-version: '24'
       - run: |
           node --test tests/auth/asvsL2OtpPolicy.test.ts tests/auth/sessionBoundary.test.ts tests/audit/asvsPasswordAndUrl.test.mjs tests/spark/aiPolicy.test.ts tests/phase5/phase5EdgeGateCoverage.test.ts tests/phase5/phase5SessionIssuers.test.ts tests/audit/attachmentCleanupAuthorization.test.mjs tests/audit/edgeAuthorizationBoundaries.test.mjs
-          node --test tests/audit/atomicRestoreAdmission.test.mjs tests/audit/cspReportPrivacy.test.ts tests/audit/asvsBaleUrls.test.mjs tests/audit/boundedAiJson.test.ts
+          node --test tests/audit/atomicRestoreAdmission.test.mjs tests/audit/cspReportPrivacy.test.ts tests/audit/asvsBaleUrls.test.mjs tests/audit/boundedAiJson.test.ts tests/app/loginMethodsPlacement.test.ts tests/app/attachmentConfigTheme.test.mjs
           python3 -m py_compile deploy/document-scanner/inspect_file.py deploy/auth-policy/prepare_upstream.py
           bash -n deploy/spark-cli/lib/install-platform-b.sh
       - run: npm ci --ignore-scripts
@@ -35,6 +35,7 @@ jobs:
           python3 -m unittest discover -s tests/audit -p test_internal_pki.py
           python3 -m unittest discover -s tests/audit -p test_envoy_internal_tls.py
           python3 -m unittest discover -s tests/audit -p test_gateway_tls_cutover.py
+          python3 -m unittest discover -s tests/audit -p test_bank_sso_keys.py
           node --test tests/audit/realtimeGatewayTls.test.ts
           python3 deploy/security/check_edge_env_scope.py
           python3 -m unittest discover -s tests/audit -p test_scoped_db_hba.py

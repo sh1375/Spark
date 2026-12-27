@@ -14,7 +14,7 @@ while i<len(seq):
     tag,value,i=tlv(seq,i); assert tag==2; nums.append(int.from_bytes(value,"big"))
 _,n,e,d,*_=nums; key_bytes=(n.bit_length()+7)//8
 def enc_int(x):return b64(x.to_bytes((x.bit_length()+7)//8,"big"))
-ISSUER="https://idp:9443"; CLIENT="spark-fixture"; REDIRECT="https://spark.invalid/auth/v1/spark/bank-sso/callback"
+ISSUER="https://idp.spark.test:9443"; CLIENT="spark-fixture"; REDIRECT="https://spark.invalid/auth/v1/spark/bank-sso/callback"
 SECRET=os.environ["TEST_BANK_CLIENT_SECRET"]
 codes={}; lock=threading.Lock()
 def sign(nonce):

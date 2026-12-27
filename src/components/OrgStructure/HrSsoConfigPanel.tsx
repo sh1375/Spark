@@ -1,19 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
-import { Settings, Database, Shield, Wifi, WifiOff, Key, Check, RefreshCw as RefreshIcon, CircleCheck as CheckCircle2, TriangleAlert as AlertTriangle } from 'lucide-react';
+import { Settings, Wifi, WifiOff, Key, Check, RefreshCw as RefreshIcon, CircleCheck as CheckCircle2, TriangleAlert as AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { HrSsoConfig } from './types';
 import { Spinner } from '../Spinner';
-import BankSsoPanel from './BankSsoPanel';
 
 function HrSsoConfigPanel({ configs, loaded, onSave }: {
   configs: HrSsoConfig[];
   loaded: boolean;
   onSave: (config: Partial<HrSsoConfig>) => Promise<boolean>;
 }) {
-  const [activeTab, setActiveTab] = useState<'hr' | 'sso'>('hr');
-  const hrConfig = configs.find(c => c.config_type === 'hr');
-  const ssoConfig = configs.find(c => c.config_type === 'sso');
-  const config = activeTab === 'hr' ? hrConfig : ssoConfig;
+  const config = configs.find(c => c.config_type === 'hr');
 
   const [form, setForm] = useState<Partial<HrSsoConfig>>({});
   const [saving, setSaving] = useState(false);
@@ -21,24 +17,22 @@ function HrSsoConfigPanel({ configs, loaded, onSave }: {
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const loadedForm = useRef('');
-  const loadedTab = useRef('');
   useEffect(() => {
-    if (loadedTab.current === activeTab && loadedForm.current && JSON.stringify(form) !== loadedForm.current) return;
-    loadedTab.current = activeTab;
+    if (loadedForm.current && JSON.stringify(form) !== loadedForm.current) return;
     if (config) {
       loadedForm.current = JSON.stringify({ ...config, api_key: '', client_secret: '' });
       setForm({ ...config, api_key: '', client_secret: '' });
     } else {
-      const next = { config_type: activeTab, provider_name: '', base_url: '', api_key: '', client_id: '', client_secret: '', sync_enabled: false, sync_interval_minutes: 60, is_active: false, field_mappings: {} };
+      const next: Partial<HrSsoConfig> = { config_type: 'hr', provider_name: '', base_url: '', api_key: '', client_id: '', client_secret: '', sync_enabled: false, sync_interval_minutes: 60, is_active: false, field_mappings: {} };
       loadedForm.current = JSON.stringify(next); setForm(next);
     }
     setTestResult(null);
-  }, [activeTab, config]);
+  }, [config]);
 
   const handleSave = async () => {
     setSaving(true);
     try {
-      if (await onSave({ ...form, config_type: activeTab })) {
+      if (await onSave({ ...form, config_type: 'hr' })) {
         const next = { ...form, api_key: '', client_secret: '' };
         loadedForm.current = JSON.stringify(next);
         setForm(next);
@@ -61,36 +55,18 @@ function HrSsoConfigPanel({ configs, loaded, onSave }: {
   };
 
   const HR_PROVIDERS = ['همکاران سیستم', 'نرم‌افزار فردا', 'راهکار', 'سپیدار', 'سایر'];
-  const SSO_PROVIDERS = ['Keycloak', 'Active Directory / LDAP', 'Azure AD', 'Okta', 'Google Workspace', 'سایر'];
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 overflow-hidden">
       <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700">
         <h4 className="font-semibold text-gray-800 dark:text-white text-sm flex items-center gap-2">
           <Settings className="w-4 h-4 text-blue-500" />
-          یکپارچه‌سازی HR و SSO
+          یکپارچه‌سازی منابع انسانی (HR)
         </h4>
-        <p className="text-xs text-gray-400 mt-0.5">اتصال به سیستم‌های منابع انسانی و احراز هویت یکپارچه</p>
+        <p className="text-xs text-gray-400 mt-0.5">اتصال به سیستم منابع انسانی؛ تنظیمات SSO در حقوق دسترسی / روش‌های ورود قرار دارد.</p>
       </div>
 
-      {/* Type tabs */}
-      <div data-mobile="panel-tabs" className="flex border-b border-gray-100 dark:border-gray-700">
-        <button
-          onClick={() => setActiveTab('hr')}
-          className={`flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium transition-colors ${activeTab === 'hr' ? 'text-blue-600 dark:text-blue-400 border-b-2 border-blue-600 dark:border-blue-400' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'}`}
-        >
-          <Database className="w-4 h-4" /> سیستم HR
-        </button>
-        <button
-          onClick={() => setActiveTab('sso')}
-          className={`flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium transition-colors ${activeTab === 'sso' ? 'text-blue-600 dark:text-blue-400 border-b-2 border-blue-600 dark:border-blue-400' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'}`}
-        >
-          <Shield className="w-4 h-4" /> SSO / احراز هویت
-        </button>
-      </div>
-
-      {activeTab === "sso" && <BankSsoPanel/>}
-      <div className="p-5 space-y-4" hidden={activeTab === "sso"}>
+      <div className="p-5 space-y-4">
         {/* Status badge */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -124,7 +100,7 @@ function HrSsoConfigPanel({ configs, loaded, onSave }: {
 
         <div>
           <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-            {activeTab === 'hr' ? 'سیستم HR' : 'ارائه‌دهنده SSO'}
+            سیستم HR
           </label>
           <select
             className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
@@ -132,7 +108,7 @@ function HrSsoConfigPanel({ configs, loaded, onSave }: {
             onChange={e => setForm(f => ({ ...f, provider_name: e.target.value }))}
           >
             <option value="">انتخاب کنید</option>
-            {(activeTab === 'hr' ? HR_PROVIDERS : SSO_PROVIDERS).map(p => (
+            {HR_PROVIDERS.map(p => (
               <option key={p} value={p}>{p}</option>
             ))}
           </select>
@@ -151,34 +127,18 @@ function HrSsoConfigPanel({ configs, loaded, onSave }: {
         <div>
           <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
             <Key className="w-3 h-3 inline ml-1" />
-            {activeTab === 'hr' ? 'کلید API' : 'Client ID'}
+            کلید API
           </label>
           <input
-            type={activeTab === 'hr' ? 'password' : 'text'} autoComplete="new-password" dir="ltr"
+            type="password" autoComplete="new-password" dir="ltr"
             className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm font-mono"
-            value={activeTab === 'hr' ? (form.api_key || '') : (form.client_id || '')}
-            onChange={e => setForm(f => activeTab === 'hr' ? { ...f, api_key: e.target.value } : { ...f, client_id: e.target.value })}
-            placeholder={activeTab === 'hr' ? (config?.api_key_configured ? 'خالی = حفظ کلید قبلی' : 'sk-...') : 'client_id_...'}
+            value={form.api_key || ''}
+            onChange={e => setForm(f => ({ ...f, api_key: e.target.value }))}
+            placeholder={config?.api_key_configured ? 'خالی = حفظ کلید قبلی' : 'sk-...'}
           />
         </div>
 
-        {activeTab === 'sso' && (
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              <Key className="w-3 h-3 inline ml-1" />Client Secret
-            </label>
-            <input
-              type="password" autoComplete="new-password" dir="ltr"
-              className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm font-mono"
-              value={form.client_secret || ''}
-              onChange={e => setForm(f => ({ ...f, client_secret: e.target.value }))}
-              placeholder={config?.client_secret_configured ? 'خالی = حفظ رمز قبلی' : 'secret_...'}
-            />
-          </div>
-        )}
-
-        {activeTab === 'hr' && (
-          <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">همگام‌سازی خودکار</label>
               <label className="flex items-center gap-2 cursor-pointer">
@@ -202,8 +162,7 @@ function HrSsoConfigPanel({ configs, loaded, onSave }: {
                 min={15} dir="ltr"
               />
             </div>
-          </div>
-        )}
+        </div>
 
         {/* Test result */}
         {testResult && (

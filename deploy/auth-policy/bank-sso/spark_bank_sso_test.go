@@ -9,6 +9,7 @@ import (
  "encoding/base64"
  "encoding/json"
  "net/http/httptest"
+ "net"
  "regexp"
  "time"
  "net/http"
@@ -67,4 +68,17 @@ func TestSparkBankSSOOIDC(t *testing.T) {
  for _,bad:=range []string{sign("synthetic-staff","other-client",issuer,nonce),sign("synthetic-staff","spark",issuer,"wrong"),sign("synthetic-staff","spark","https://wrong.example",nonce),""} {
   if _,e=bankVerifyIdentity(ctx,provider,c,bad,nonce,"subject","sub");e==nil{t.Fatal("invalid SSO token accepted")}
  }
+}
+
+func TestSparkBankPortalEndpoint(t *testing.T) {
+ t.Setenv("SPARK_BANK_SSO_ISSUER","")
+ c:=bankSSOConfig{origin:"https://spark.example",key:bytes.Repeat([]byte{7},32)}
+ for _,bad:=range []string{"http://idp.bank.example","https://127.0.0.1","https://[::1]","https://localhost","https://metadata.google.internal","https://spark.example","https://shortname","https://u@idp.bank.example"} {
+  if _,ok:=bankApplyEndpoint(c,bad,"spark");ok{t.Fatalf("unsafe portal issuer accepted: %s",bad)}
+ }
+ candidate,ok:=bankApplyEndpoint(c,"https://idp.bank.example:8443/identity","spark");if !ok||!candidate.restrictedDial{t.Fatal("valid corporate issuer rejected")}
+ for _,bad:=range []string{"127.0.0.1","::1","169.254.169.254","fe80::1","0.0.0.0","224.0.0.1","100.100.100.200"}{if bankAllowedAddress(net.ParseIP(bad)){t.Fatalf("unsafe IP accepted: %s",bad)}}
+ if !bankAllowedAddress(net.ParseIP("10.10.10.20")){t.Fatal("corporate private IP rejected")}
+ t.Setenv("SPARK_BANK_SSO_ISSUER","https://idp.bank.example")
+ if _,ok:=bankApplyEndpoint(c,"https://other.example","spark");ok{t.Fatal("operator issuer pin bypassed")}
 }

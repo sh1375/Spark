@@ -24,6 +24,7 @@ const SystemMonitoringPage = lazy(() => import('./SystemMonitoringPage').then(m 
 const MinutesConfigPanel = lazy(() => import('./Minutes/MinutesConfigPanel').then(m => ({ default: m.MinutesConfigPanel })));
 const BackupPanel = lazy(() => import('./BackupPanel').then(m => ({ default: m.BackupPanel })));
 const SecurityAdminTotp = lazy(() => import('../features/auth/components/SecurityAdminTotp').then(m => ({ default: m.SecurityAdminTotp })));
+const BankSsoPanel = lazy(() => import('./PortalConfig/BankSsoPanel'));
 const SecuritySettingsConsole = lazy(() => import('../features/security-settings').then(m => ({ default: m.SecuritySettingsConsole })));
 const PhoneAuthCard = lazy(() => import('./PortalConfig/PhoneAuthCard').then(m => ({ default: m.PhoneAuthCard })));
 const IdentityRepairCard = lazy(() => import('./PortalConfig/IdentityRepairCard').then(m => ({ default: m.IdentityRepairCard })));
@@ -31,6 +32,7 @@ const IdentityRepairCard = lazy(() => import('./PortalConfig/IdentityRepairCard'
 import { NAV_ITEMS, VISIBLE_SECURITY_CONFIG_KEYS } from './PortalConfig/constants';
 import { ConfigField } from './PortalConfig/ConfigField';
 import { SectionCard } from './PortalConfig/SectionCard';
+import { configTheme } from './PortalConfig/configTheme';
 import type { ConfigEntry, Props } from './PortalConfig/types';
 import { usePermissions, useSecurityAdmin } from '../context/PermissionsContext';
 import { canOpenPortalConfig, canAccessConfigSection, getFirstVisibleConfigSection, getVisibleConfigNavigationItems } from '../features/permissions';
@@ -343,9 +345,22 @@ export function PortalConfigPage({ currentUserId }: Props) {
             )}
             <Suspense fallback={<div className="py-8 text-center text-xs text-slate-400">در حال آماده‌سازی تنظیمات امنیتی...</div>}>
               {isSecurityAdmin && <AttachmentSecurity />}
+            </Suspense>
+          </div>
+        );
+
+      case 'login_methods':
+        return (
+          <div className="space-y-5" dir="rtl">
+            <div className={configTheme.card+" p-4 sm:p-5"}>
+              <h3 className={configTheme.title+" flex items-center gap-2"}><Shield className="w-5 h-5 text-blue-600" />روش‌های ورود و احراز هویت</h3>
+              <p className={configTheme.muted+" mt-1"}>مدیریت ورود با شناسه، پیامک، SSO سازمانی، ثبت‌نام، بازیابی، احراز هویت دومرحله‌ای و سیاست نشست.</p>
+            </div>
+            <Suspense fallback={<div className="py-8 text-center text-xs text-slate-400">در حال بارگذاری روش‌های ورود...</div>}>
+              {isSecurityAdmin && <BankSsoPanel />}
               <PhoneAuthCard />
-              <IdentityRepairCard />
               <SecuritySettingsConsole />
+              <IdentityRepairCard />
             </Suspense>
           </div>
         );

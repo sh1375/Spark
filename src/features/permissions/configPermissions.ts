@@ -9,6 +9,8 @@ export const CONFIG_SECTION_PERMISSION: Record<string, string> = {
   group_events: 'config_users.group_events',
   org_structure: 'config_users.org_structure',
   security: 'config_access.security',
+  // Preserve the existing permission for both views; this is a navigation-only split.
+  login_methods: 'config_access.security',
   server: 'config_access.server',
   backup: 'config_backup',
   audit_log: 'config_audit.audit_log',
@@ -24,7 +26,7 @@ export const CONFIG_SECTION_PERMISSION: Record<string, string> = {
   spark_config: 'config_spark.spark_config',
 };
 
-export const CONFIG_SECTION_PERMISSION_KEYS = Object.values(CONFIG_SECTION_PERMISSION);
+export const CONFIG_SECTION_PERMISSION_KEYS = [...new Set(Object.values(CONFIG_SECTION_PERMISSION))];
 
 export function canOpenPortalConfig(
   isAdmin: boolean,

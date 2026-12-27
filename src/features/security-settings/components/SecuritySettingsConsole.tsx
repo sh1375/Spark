@@ -1,5 +1,6 @@
 import { useLiveData, LIVE_DATA } from '../../../shared/realtime/useLiveData';
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { configTheme } from '../../../components/PortalConfig/configTheme';
 import { Shield, Loader as Loader2, Save, Lock, LogIn, Settings as SettingsIcon, Clock, KeyRound } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { loadSecurityConsoleState, saveSecuritySettingsPatch } from '../services/securitySettingsService';
@@ -215,7 +216,7 @@ export function SecuritySettingsConsole() {
         <div className="space-y-3">
           <div>
             <label className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-2 block">سیاست MFA</label>
-            <div data-mobile="scope-tabs" className="flex gap-2">
+            <div data-mobile="scope-tabs" className="flex flex-wrap gap-2">
               {(['disabled', 'optional', 'required'] as MfaPolicy[]).map((p) => (
                 <button
                   key={p}
@@ -386,7 +387,7 @@ export function SecuritySettingsConsole() {
           type="button"
           onClick={handleSave}
           disabled={saving}
-          className="flex items-center gap-2 bg-blue-500 hover:bg-blue-600 text-white px-8 py-2.5 rounded-xl font-medium transition disabled:opacity-60 shadow-sm"
+          className={configTheme.primary+" gap-2"}
         >
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
           {saving ? 'در حال ذخیره...' : 'ذخیره تغییرات'}
@@ -400,14 +401,14 @@ export function SecuritySettingsConsole() {
 
 function SectionCard({ title, icon: Icon, children }: { title: string; icon: React.ComponentType<{ className?: string }>; children: React.ReactNode }) {
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 overflow-hidden">
-      <div className="flex items-center gap-3 px-5 py-3.5 border-b border-gray-100 dark:border-gray-700">
+    <div className={configTheme.card}>
+      <div className={configTheme.header+" flex-wrap"}>
         <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400">
           <Icon className="w-4 h-4" />
         </div>
-        <h3 className="font-bold text-gray-800 dark:text-white text-sm">{title}</h3>
+        <h3 className={configTheme.title}>{title}</h3>
       </div>
-      <div className="p-5 space-y-3">{children}</div>
+      <div className={configTheme.body}>{children}</div>
     </div>
   );
 }
@@ -432,7 +433,7 @@ function ToggleRow({ label, value, onChange, disabled = false }: { label: string
 
 function ReadonlyToggle({ label, value }: { label: string; value: boolean }) {
   return (
-    <div className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700/50 rounded-xl opacity-60">
+    <div className={configTheme.panel+" flex items-center justify-between gap-3 p-3 opacity-60"}>
       <div>
         <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{label}</span>
         <p className="text-xs text-gray-400 mt-0.5">کدهای بازیابی در Runtime فعلی MFA پشتیبانی نمی‌شوند و تا زمان پیاده‌سازی مسیر canonical غیرفعال باقی می‌مانند.</p>
@@ -447,10 +448,11 @@ function ReadonlyToggle({ label, value }: { label: string; value: boolean }) {
 
 function NumberRow({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
   return (
-    <div className="flex items-center justify-between gap-4 p-3 bg-gray-50 dark:bg-gray-700/50 rounded-xl">
+    <div className={configTheme.panel+" flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-3 min-w-0"}>
       <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{label}</span>
       <input
         type="number"
+        aria-label={label}
         value={value}
         min={min}
         max={max}
@@ -458,7 +460,7 @@ function NumberRow({ label, value, min, max, onChange }: { label: string; value:
           const v = parseInt(e.target.value, 10);
           if (!Number.isNaN(v)) onChange(v);
         }}
-        className="w-24 px-3 py-1.5 text-sm border border-gray-200 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-center"
+        className={configTheme.field+" sm:w-24 text-center"}
       />
     </div>
   );
@@ -466,7 +468,7 @@ function NumberRow({ label, value, min, max, onChange }: { label: string; value:
 
 function ScheduleRow({ label, value, onChange }: { label: string; value: string[]; onChange: (v: string[]) => void }) {
   return (
-    <div className="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-xl space-y-2">
+    <div className={configTheme.panel+" p-3 space-y-2"}>
       <label className="text-sm font-medium text-gray-700 dark:text-gray-300 block">{label}</label>
       <input
         type="text"
@@ -474,7 +476,8 @@ function ScheduleRow({ label, value, onChange }: { label: string; value: string[
         value={value.join(',')}
         onChange={(e) => onChange(e.target.value.split(',').map((item) => item.trim()))}
         placeholder="60,360,720,1440,2880,4320"
-        className="w-full px-3 py-2 text-sm font-mono border border-gray-200 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+        aria-label={label}
+        className={configTheme.field+" font-mono"}
       />
       <p className="text-xs text-gray-400">۱ تا ۱۲ مقدار دقیقه، هرکدام بین ۱ تا ۴۳۲۰۰، با ویرگول جدا شوند.</p>
     </div>

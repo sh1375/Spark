@@ -23,8 +23,8 @@ Deno.serve(withCors(async req=>{
   const parsed=await boundedBusinessJson(req,8192);
   if(!parsed.ok)return reply({error:"INVALID"},400);
   const p=parsed.value, action=p.action;
-  if(typeof action!=="string"||!["status","enable","disable","link","unlink"].includes(action))return reply({error:"INVALID"},400);
-  const allowed:Record<string,string[]>={status:["action"],enable:["action","secret","identity_mode","claim_name","identity_scope","claim_authoritative"],disable:["action"],link:["action","subject","user_id","identity_mode"],unlink:["action","user_id","identity_mode"]};
+  if(typeof action!=="string"||!["status","test","save","enable","disable","link","unlink"].includes(action))return reply({error:"INVALID"},400);
+  const allowed:Record<string,string[]>={status:["action"],test:["action","issuer","client_id"],save:["action","issuer","client_id","secret","identity_mode","claim_name","identity_scope","claim_authoritative"],enable:["action","issuer","client_id","secret","identity_mode","claim_name","identity_scope","claim_authoritative"],disable:["action"],link:["action","subject","user_id","identity_mode"],unlink:["action","user_id","identity_mode"]};
   if(Object.keys(p).some(k=>!allowed[action].includes(k)))return reply({error:"INVALID"},400);
   if(action!=="status"){
     // The full-access RPC verifies the token; independently verify the principal
@@ -32,9 +32,10 @@ Deno.serve(withCors(async req=>{
     const verified=await auth.userClient.auth.getUser();
     if(verified.error||verified.data.user?.id!==auth.userId||!aal2(req.headers.get("Authorization")||""))return reply({error:"MFA_REQUIRED"},403);
   }
-  if(action==="enable"&&(typeof p.secret!=="string"||p.secret.length>4096||/[\r\n\0]/.test(p.secret)))return reply({error:"INVALID"},400);
-  if(["enable","link","unlink"].includes(action)&&!["subject","personnel"].includes(String(p.identity_mode)))return reply({error:"INVALID"},400);
-  if(action==="enable"&&(typeof p.claim_name!=="string"||p.claim_name.length>128||typeof p.identity_scope!=="string"||p.identity_scope.length>128||typeof p.claim_authoritative!=="boolean"))return reply({error:"INVALID"},400);
+  if(["save","enable","test"].includes(action)&&(typeof p.issuer!=="string"||p.issuer.length>2048||!p.issuer||typeof p.client_id!=="string"||p.client_id.length>255||!p.client_id))return reply({error:"INVALID"},400);
+  if(["save","enable"].includes(action)&&(typeof p.secret!=="string"||p.secret.length>4096||/[\r\n\0]/.test(p.secret)))return reply({error:"INVALID"},400);
+  if(["save","enable","link","unlink"].includes(action)&&!["subject","personnel"].includes(String(p.identity_mode)))return reply({error:"INVALID"},400);
+  if(["save","enable"].includes(action)&&(typeof p.claim_name!=="string"||p.claim_name.length>128||typeof p.identity_scope!=="string"||p.identity_scope.length>128||typeof p.claim_authoritative!=="boolean"))return reply({error:"INVALID"},400);
   if((action==="link"||action==="unlink")&&!uuid(p.user_id))return reply({error:"INVALID"},400);
   if(action==="link"&&(typeof p.subject!=="string"||!p.subject||p.subject.length>255||/[\r\n\0]/.test(p.subject)))return reply({error:"INVALID"},400);
   const key=Deno.env.get("SPARK_BANK_SSO_ADMIN_KEY")||"";

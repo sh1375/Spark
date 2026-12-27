@@ -52,7 +52,7 @@ export function OrgStructurePage() {
         supabase.from('org_position_members').select('id,position_id,user_id,is_primary,assigned_at').order('is_primary', { ascending: false }),
         supabase.from('profiles').select('user_id,full_name,email,avatar_url,position,department').order('full_name'),
         supabase.from('org_level_definitions').select('id,level,label,color,icon,sort_order').order('sort_order'),
-        supabase.from('hr_sso_config').select('id,config_type,provider_name,base_url,client_id,sync_enabled,sync_interval_minutes,last_sync_at,last_sync_status,last_sync_message,field_mappings,is_active,api_key_configured,client_secret_configured'),
+        supabase.from('hr_sso_config').select('id,config_type,provider_name,base_url,client_id,sync_enabled,sync_interval_minutes,last_sync_at,last_sync_status,last_sync_message,field_mappings,is_active,api_key_configured,client_secret_configured').eq('config_type','hr'),
       ]);
       setOrg(orgData as OrgOrganization | null);
       setOrgLoading(false);
@@ -158,14 +158,14 @@ export function OrgStructurePage() {
 
   // ── HR/SSO save ───────────────────────────────────────────────────────────
   const saveHrSsoConfig = async (data: Partial<HrSsoConfig>) => {
-    if (!hrSsoLoaded) { toast.error('خواندن تنظیمات انجام نشد'); return false; }
-    const existing = hrSsoConfigs.find(c => c.config_type === data.config_type);
+    if (data.config_type !== 'hr' || !hrSsoLoaded) { toast.error('خواندن تنظیمات انجام نشد'); return false; }
+    const existing = hrSsoConfigs.find(c => c.config_type === "hr");
     const patch = {
-      config_type: data.config_type, provider_name: data.provider_name,
-      base_url: data.base_url, client_id: data.client_id,
+      config_type: 'hr', provider_name: data.provider_name,
+      base_url: data.base_url,
       sync_enabled: data.sync_enabled, sync_interval_minutes: data.sync_interval_minutes,
       field_mappings: data.field_mappings, is_active: data.is_active,
-      ...writeOnlyCredentialPatch(['api_key', 'client_secret'] as const, data, new Set(), Boolean(existing)),
+      ...writeOnlyCredentialPatch(['api_key'] as const, data, new Set(), Boolean(existing)),
       updated_at: new Date().toISOString(),
     };
     const result = existing
