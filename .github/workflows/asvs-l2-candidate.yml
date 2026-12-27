@@ -105,6 +105,7 @@ jobs:
           PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2AvatarServiceIdentity.sql
           PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2ScopedAuthDb.sql
           PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2SmsTotpAlternative.sql
+          PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2TelegramLink.sql
 
   internal-tls:
     runs-on: ubuntu-24.04
