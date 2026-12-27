@@ -45,7 +45,7 @@ const ALLOWED_TABLES = new Set([
   "org_level_definitions", "org_level_permissions", "org_position_permissions", "system_config", "spark_config",
   "spark_ai_settings", "spark_field_keywords", "spark_memory", "spark_assistant_logs", "social_channel_configs",
   "sms_providers", "sms_templates", "sms_delivery_policies", "sms_group_rules", "sms_dispatch_logs", "daily_report_config",
-  "rahyab_settings", "rahyab_inbox", "bale_link_tokens", "telegram_link_tokens", "hr_sso_config", "audit_log",
+  "rahyab_settings", "rahyab_inbox", "hr_sso_config", "audit_log",
 ]);
 
 const TABLE_PK: Record<string, string[]> = {
@@ -402,6 +402,8 @@ Deno.serve(withCors(async (req: Request) => {
     const { data, error } = await query.range(offset, offset + limit - 1);
     if (error) return json({ error: "BACKUP_READ_FAILED", code: error.code }, 500);
 
+    // Only metadata is logged, never table contents or credentials.
+    console.info(JSON.stringify({ event: "backup_export_page", actor: auth.userId, table, at: new Date().toISOString(), rows: data?.length ?? 0 }));
     return json({
       ok: true,
       backup_schema_version: 3,

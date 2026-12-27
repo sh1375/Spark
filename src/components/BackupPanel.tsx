@@ -15,7 +15,8 @@ type DataMap = Record<string, BackupRow[]>;
 type BackupMeta = { version?: string | number };
 const isBackupRow = (value: unknown): value is BackupRow =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
-const KNOWN_TABLES = new Set(TABLES.map(t => t.key));
+// Audit trails can be exported but cannot be replayed via application restore.
+const KNOWN_TABLES = new Set(TABLES.map(t => t.key).filter(key => key !== 'audit_log' && key !== 'minutes_audit_log'));
 
 async function fetchAllRows(table: string): Promise<BackupRow[]> {
   const rows: BackupRow[] = [];
@@ -240,6 +241,6 @@ export function BackupPanel() {
       </label>
     </div>
     <button onClick={runBackup} disabled={running || !selected.size || !backupPassword || !backupPasswordConfirm} className="w-full py-3 bg-blue-500 text-white rounded-2xl disabled:opacity-50 flex justify-center items-center gap-2">{running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}دریافت پشتیبان ({selected.size} جدول)</button>
-    <div className="border-t pt-5"><button onClick={() => setRestoreOpen(v => !v)} className="w-full flex items-center gap-3 text-right"><Upload className="w-5 h-5 text-emerald-600" /><div className="flex-1"><h3 className="font-bold dark:text-white">بازیابی / وارد کردن پشتیبان</h3><p className="text-sm text-gray-500">Restore نسخه 3 با ترتیب وابستگی</p></div>{restoreOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</button>{restoreOpen && <div className="mt-4"><RestorePanel /></div>}</div>
+    <div className="border-t pt-5"><button onClick={() => setRestoreOpen(v => !v)} className="w-full flex items-center gap-3 text-right"><Upload className="w-5 h-5 text-emerald-600" /><div className="flex-1"><h3 className="font-bold dark:text-white">بازیابی / وارد کردن پشتیبان</h3><p className="text-sm text-gray-500">Restore نسخه 3 با ترتیب وابستگی؛ لاگ‌های حسابرسی و توکن‌های اتصال بازگردانی نمی‌شوند</p></div>{restoreOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</button>{restoreOpen && <div className="mt-4"><RestorePanel /></div>}</div>
   </div>;
 }

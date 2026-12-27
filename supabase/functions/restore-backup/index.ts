@@ -47,9 +47,9 @@ const ALLOWED_TABLES = new Set([
   "system_config", "spark_config", "spark_ai_settings", "spark_field_keywords", "spark_memory",
   "spark_assistant_logs", "social_channel_configs", "sms_providers", "sms_templates", "sms_delivery_policies", "sms_group_rules",
   "sms_dispatch_logs", "daily_report_config", "rahyab_settings", "rahyab_inbox",
-  "bale_link_tokens", "telegram_link_tokens", "hr_sso_config", "audit_log",
+  "hr_sso_config",
   "minutes", "minutes_agenda_results", "minutes_approval_comments", "minutes_approvals",
-  "minutes_attachments", "minutes_audit_log", "minutes_decision_reminders",
+  "minutes_attachments", "minutes_decision_reminders",
   "minutes_decision_updates", "minutes_decisions", "minutes_external_participants", "minutes_participants",
 ]);
 
@@ -316,6 +316,9 @@ Deno.serve(withCors(async (req: Request) => {
       tables[name] = rows as Record<string, unknown>[];
     }
 
+    // Do not partially mutate an import containing unsupported/protected tables.
+    if (rejectedTables.length) return json({ ok: false, error: "PROTECTED_OR_UNKNOWN_TABLE", rejected_tables: rejectedTables, results: {} }, 400);
+
     // A browser export is not a transaction-consistent database snapshot.
     // Never perform irreversible multi-table deletes over independent HTTP requests.
     if (payload.strategy === "replace") {
@@ -341,6 +344,7 @@ Deno.serve(withCors(async (req: Request) => {
       }
     }
 
+    console.info(JSON.stringify({ event: "backup_restore_result", actor: auth.userId, at: new Date().toISOString(), tables: sorted, outcome: incomplete() ? "incomplete" : "success" }));
     return json({
       ok: !incomplete(),
       ...(incomplete() ? { error: "RESTORE_INCOMPLETE" } : {}),
