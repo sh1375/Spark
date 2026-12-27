@@ -739,7 +739,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode
                       <div className="spark-reference-tabs" role="tablist" aria-label="روش ورود">
                         {credentialTabs.map(({method,label,icon:Icon})=><button type="button" key={method} role="tab" aria-selected={credentialMethod===method} className={credentialMethod===method?'is-active':''} onClick={()=>setCredentialMethod(method)}><Icon/><span>{label}</span></button>)}
                       </div>
-                      <button type="button" className="spark-reference-submit" disabled={loading||credentialTabs.length===0} onClick={()=>{
+                      <button type="button" className="spark-reference-submit spark-native-entry-submit" disabled={loading||(!phoneOtpAvailable&&credentialTabs.length===0)} onClick={()=>{
                         setLoading(true);
                         void beginNativePasswordLogin(credentialMethod).catch(()=>{setLoading(false);toast.error('در حال حاضر امکان ورود وجود ندارد.');});
                       }}>{loading?<LoaderCircle className="spark-spin"/>:<><span>ورود</span><ArrowLeft/></>}</button>

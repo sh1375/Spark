@@ -1394,3 +1394,5 @@
 .spark-native-account-page .spark-reference-hero { display:none; }
 .spark-native-account-page .spark-reference-shell { width:min(520px,100%); }
 .spark-native-password-page .spark-native-methods button { cursor:pointer; }
+.spark-native-entry-submit { position:relative; justify-content:center; }
+.spark-native-entry-submit > svg:not(.spark-spin) { position:absolute; left:24px; }
