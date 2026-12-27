@@ -106,7 +106,7 @@ async function boundedBody(req:Request|Response):Promise<Uint8Array|null>{
   if(contentLength!==null&&(!/^\d+$/.test(contentLength)||Number(contentLength)>FRAME_MAX))return null;
   const reader=req.body?.getReader();if(!reader)return new Uint8Array();
   const chunks:Uint8Array[]=[];let total=0;
-  let timer:number|undefined;
+  let timer:ReturnType<typeof setTimeout>|undefined;
   const deadline=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error("body timeout")),5000)});
   try{for(;;){const {done,value}=await Promise.race([reader.read(),deadline]);if(done)break;total+=value.byteLength;
     if(total>FRAME_MAX){void reader.cancel();return null;}chunks.push(value);}
