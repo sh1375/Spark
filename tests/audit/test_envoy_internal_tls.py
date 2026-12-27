@@ -36,3 +36,21 @@ class TlsStageTest(unittest.TestCase):
     def test_refuse_nonpinned_shape_or_existing_tls(self):
         for bad in (FIXTURE.replace('port_value: 8000','port_value: 9999'),FIXTURE.replace('name: supabase\n','name: other\n'),tls.stage(FIXTURE)):
             with self.assertRaises(ValueError): tls.stage(bad)
+
+    def test_auth_upstream_exact_validation(self):
+        raw="""resources:
+  - '@type': type.googleapis.com/envoy.config.cluster.v3.Cluster
+    name: auth
+    connect_timeout: 5s
+
+  - '@type': type.googleapis.com/envoy.config.cluster.v3.Cluster
+    name: rest
+    connect_timeout: 5s
+"""
+        out=tls.stage_auth_cluster(raw)
+        self.assertIn("sni: auth",out)
+        self.assertIn("exact: auth",out)
+        self.assertIn("trusted_ca:",out)
+        self.assertEqual(out.count("transport_socket:"),1)
+        self.assertTrue(out.endswith(raw[raw.index("  - '@type'",raw.index("name: auth")):]))
+        with self.assertRaises(ValueError):tls.stage_auth_cluster(out)

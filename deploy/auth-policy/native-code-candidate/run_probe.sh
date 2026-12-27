@@ -11,7 +11,7 @@ docker image inspect "$auth" "$db" "$py" >/dev/null
 suffix="$(openssl rand -hex 8)"
 net="spark-native-code-$suffix"
 net_id=""; pg_id=""; api_id=""; probe_id=""
-pw=""; jwt=""; key=""
+pw=""; jwt=""; key=""; tlsdir=""; tlsargs=(); probetlsargs=(); scheme=http
 cleanup() {
   local rc=$?
   trap - EXIT
@@ -32,6 +32,7 @@ cleanup() {
     [[ -z "$id" ]] || docker rm -f -v "$id" >/dev/null 2>&1 || true
   done
   [[ -z "$net_id" ]] || docker network rm "$net_id" >/dev/null 2>&1 || true
+  if [[ -n "$tlsdir" && "$tlsdir" == /tmp/spark-auth-tls-fixture-* && -d "$tlsdir" ]]; then rm -rf -- "$tlsdir"; fi
   exit "$rc"
 }
 trap cleanup EXIT
@@ -57,9 +58,26 @@ CREATE ROLE authenticated NOLOGIN;
 CREATE ROLE service_role NOLOGIN BYPASSRLS;
 SQL
 
+if [[ "${TEST_SPARK_AUTH_TLS:-false}" == true ]]; then
+  scheme=https
+  tlsdir="$(mktemp -d /tmp/spark-auth-tls-fixture-XXXXXXXX)"
+  pki="$here/../../security/internal_pki.py"
+  python3 "$pki" init-ca "$tlsdir/ca"
+  python3 "$pki" csr "$tlsdir/csr" --name spark-auth --dns api --dns auth --dns localhost
+  python3 "$pki" issue "$tlsdir/ca" "$tlsdir/csr/service.csr" "$tlsdir/issued" --purpose server --days 1 --dns api --dns auth --dns localhost
+  mkdir -m 755 "$tlsdir/runtime"
+  install -m 644 "$tlsdir/ca/ca.crt" "$tlsdir/runtime/ca.crt"
+  install -m 644 "$tlsdir/issued/service.crt" "$tlsdir/runtime/service.crt"
+  # The fixture runs the approved pinned Auth image. Put the key in a private
+  # mount; its runtime UID is unknown, so grant read via Docker root for the
+  # disposable TLS fixture only. No production key or user data exists here.
+  install -m 600 "$tlsdir/csr/service.key" "$tlsdir/runtime/service.key"
+  tlsargs=(--user 0:0 -v "$tlsdir/runtime:/run/spark-auth-tls:ro" -e SPARK_AUTH_TLS_REQUIRED=true -e SPARK_AUTH_TLS_CERT_FILE=/run/spark-auth-tls/service.crt -e SPARK_AUTH_TLS_KEY_FILE=/run/spark-auth-tls/service.key)
+  probetlsargs=(-v "$tlsdir/runtime/ca.crt:/fixture/ca.crt:ro" -e TEST_SPARK_AUTH_TLS=true)
+fi
 api_id="$(docker create --pull=never --name "$net-api" --network "$net_id" --network-alias api --memory 1g \
-  -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 -e API_EXTERNAL_URL=http://api:9999 \
-  -e GOTRUE_SITE_URL=http://api:9999 -e GOTRUE_DB_DRIVER=postgres -e GOTRUE_DB_NAMESPACE=auth \
+  "${tlsargs[@]}" -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 -e "API_EXTERNAL_URL=$scheme://api:9999" \
+  -e "GOTRUE_SITE_URL=$scheme://api:9999" -e GOTRUE_DB_DRIVER=postgres -e GOTRUE_DB_NAMESPACE=auth \
   -e "GOTRUE_DB_DATABASE_URL=postgres://postgres:$pw@db:5432/postgres?sslmode=disable" \
   -e GOTRUE_JWT_AUD=authenticated -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated \
   -e "GOTRUE_JWT_SECRET=$jwt" -e GOTRUE_JWT_EXP=3600 \
@@ -87,12 +105,16 @@ acl="$(docker exec "$pg_id" psql -U postgres -At -v ON_ERROR_STOP=1 -c "select r
 echo "Native-code migration and ACL: PASS"
 
 probe_id="$(docker create --pull=never -i --name "$net-probe" --network "$net_id" --memory 256m \
-  -e "TEST_NATIVE_PASSWORD_CODE_KEY=$key" -e "TEST_COMBINED_NATIVE_MFA=${TEST_COMBINED_NATIVE_MFA:-false}" -e "TEST_SPARK_L2_ARGON2=${TEST_SPARK_L2_ARGON2:-false}" --entrypoint python3 "$py" -B -)"
+  "${probetlsargs[@]}" -e "TEST_NATIVE_PASSWORD_CODE_KEY=$key" -e "TEST_COMBINED_NATIVE_MFA=${TEST_COMBINED_NATIVE_MFA:-false}" -e "TEST_SPARK_L2_ARGON2=${TEST_SPARK_L2_ARGON2:-false}" --entrypoint python3 "$py" -B -)"
 docker start -a -i "$probe_id" <"$here/probe.py"
 [[ "$(docker inspect --format '{{.State.ExitCode}}' "$probe_id")" == 0 ]] || { echo "FAIL: native code HTTP probe"; exit 1; }
 if [[ "${TEST_SPARK_L2_ARGON2:-false}" == "true" ]]; then
   # Only an aggregate boolean; never print stored password hashes.
   [[ "$(docker exec "$pg_id" psql -U postgres -Atc "select count(*)>0 and bool_and(left(encrypted_password,10)=concat(chr(36),'argon2id',chr(36))) from auth.users where encrypted_password is not null")" == t ]] || { echo "FAIL: Argon2id storage format"; exit 1; }
   echo "ARGON2ID_NATIVE_STORAGE_AND_LONG_PASSWORD_PASS"
+fi
+if [[ "${TEST_SPARK_AUTH_TLS:-false}" == true ]]; then
+  docker exec "$api_id" /usr/local/bin/spark-auth-health
+  echo "AUTH_TLS_STRICT_HEALTH_PASS"
 fi
 echo "Disposable native code backend acceptance complete (not ASVS certification)."

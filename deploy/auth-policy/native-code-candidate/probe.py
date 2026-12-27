@@ -1,18 +1,20 @@
 """Run ONLY inside a disposable internal Docker network against service api:9999."""
 import base64, concurrent.futures, hashlib, json, os, secrets, time
-import urllib.error, urllib.request
+import urllib.error, urllib.request, ssl
 
 KEY=os.environ["TEST_NATIVE_PASSWORD_CODE_KEY"]
 CLIENT="spark-test-browser"
 REDIRECT="https://spark.invalid/auth/callback"
-HOST="http://api:9999"
+TLS=os.environ.get("TEST_SPARK_AUTH_TLS")=="true"
+HOST=("https" if TLS else "http")+"://api:9999"
+CONTEXT=ssl.create_default_context(cafile="/fixture/ca.crt") if TLS else None
 def req(path,body=None,key=None,token=None):
     h={"Content-Type":"application/json"}
     if key is not None:h["X-Spark-Native-Code-Key"]=key
     if token is not None:h["Authorization"]="Bearer "+token
     q=urllib.request.Request(HOST+path, None if body is None else json.dumps(body).encode(),h)
     try:
-        with urllib.request.urlopen(q,timeout=10) as r:
+        with urllib.request.urlopen(q,timeout=10,context=CONTEXT) as r:
             raw=r.read()
             return r.status,json.loads(raw) if raw else {}
     except urllib.error.HTTPError as e:return e.code,{}
@@ -29,6 +31,18 @@ for _ in range(60):
         if req("/health")[0]==200:break
     except Exception:time.sleep(2)
 else:raise SystemExit("fixture not available")
+if TLS:
+    # HTTPS with a correctly trusted CA is already used by every assertion below.
+    # Plain HTTP, a missing CA and a wrong host must not receive application data.
+    try:
+        with urllib.request.urlopen("http://api:9999/health",timeout=3) as r:
+            check("plaintext Auth rejected",r.status>=400)
+    except (OSError,urllib.error.URLError): print("plaintext Auth rejected: PASS",flush=True)
+    try:
+        urllib.request.urlopen(HOST+"/health",timeout=3)
+        check("untrusted CA rejected",False)
+    except (OSError,urllib.error.URLError): print("untrusted CA rejected: PASS",flush=True)
+    check("strict CA validation active",CONTEXT.check_hostname and CONTEXT.verify_mode==ssl.CERT_REQUIRED)
 account={"email":"native-code-"+secrets.token_hex(8)+"@example.invalid","password":("ش"*64+secrets.token_hex(16)) if os.environ.get("TEST_SPARK_L2_ARGON2")=="true" else ("fixture-only-long-"+secrets.token_hex(16))}
 check("fixture signup",req("/signup",account)[0]==200)
 check("legacy password grant disabled",denied(req("/token?grant_type=password",account)[0]))

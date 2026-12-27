@@ -161,3 +161,60 @@ func TestSparkArgon2PasswordPolicy(t *testing.T) {
 ''')
 
 print("Prepared exact upstream with Argon2id, contextual words and 4000 offline entries")
+
+# Native Auth server can use TLS directly. Both paths remain buildable while
+# the coordinated client/gateway cutover is prepared. When TLS is required
+# or configured incompletely, there is no plaintext fallback.
+serve_file=src/"cmd/serve_cmd.go"
+serve_source=serve_file.read_text()
+anchor="\terr = httpSrv.Serve(listener)"
+if serve_source.count(anchor)!=1 or serve_source.count('\t"net/http"')!=1:
+    raise SystemExit("Upstream Auth listener changed")
+serve_source=serve_source.replace('\t"net/http"','\t"net/http"\n\t"crypto/tls"\n\t"os"',1)
+serve_source=serve_source.replace(anchor,'''\tcertFile, keyFile := os.Getenv("SPARK_AUTH_TLS_CERT_FILE"), os.Getenv("SPARK_AUTH_TLS_KEY_FILE")
+\trequireTLS := os.Getenv("SPARK_AUTH_TLS_REQUIRED")
+\tif requireTLS != "" && requireTLS != "true" && requireTLS != "false" {
+\t\tlog.Fatal("invalid Auth TLS policy")
+\t}
+\tif certFile != "" || keyFile != "" || requireTLS == "true" {
+\t\tif certFile == "" || keyFile == "" {
+\t\t\tlog.Fatal("required Auth TLS configuration unavailable")
+\t\t}
+\t\thttpSrv.TLSConfig = &tls.Config{
+\t\t\tMinVersion: tls.VersionTLS12,
+\t\t\tCipherSuites: []uint16{
+\t\t\t\ttls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+\t\t\t\ttls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+\t\t\t},
+\t\t}
+\t\terr = httpSrv.ServeTLS(listener, certFile, keyFile)
+\t} else {
+\t\terr = httpSrv.Serve(listener)
+\t}''',1)
+serve_file.write_text(serve_source)
+# Local health probe performs strict certificate and hostname validation.
+health_dir=src/"cmd/spark-auth-health"
+health_dir.mkdir(exist_ok=False)
+(health_dir/"main.go").write_text('''package main
+import (
+    "crypto/tls"
+    "crypto/x509"
+    "net/http"
+    "os"
+    "time"
+)
+func main() {
+    pem, err := os.ReadFile("/run/spark-auth-tls/ca.crt")
+    if err != nil { os.Exit(1) }
+    roots := x509.NewCertPool()
+    if !roots.AppendCertsFromPEM(pem) { os.Exit(1) }
+    transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
+    client := &http.Client{Transport: transport, Timeout: 4*time.Second,
+      CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+    res, err := client.Get("https://localhost:9999/health")
+    if err != nil { os.Exit(1) }
+    defer res.Body.Close()
+    if res.StatusCode != 200 { os.Exit(1) }
+}
+''')
+print("Prepared optional, fail-closed native Auth TLS and strict health client")

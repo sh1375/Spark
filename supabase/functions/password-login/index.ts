@@ -130,7 +130,7 @@ function chooseConfirmedCredential(authUser: JsonObject, password: string): Pass
 async function localLogout(accessToken: string): Promise<void> {
   try {
     await fetch(`${Deno.env.get("SUPABASE_URL")}/auth/v1/logout?scope=local`, {
-      method: "POST",
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
       headers: {
         "Authorization": `Bearer ${accessToken}`,
         "apikey": publicApiKey(),
@@ -214,14 +214,28 @@ async function codeHash(code:string):Promise<string> {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code))),b=>b.toString(16).padStart(2,"0")).join("");
 }
 async function nativeCodePost(config:NativeConfig,action:"authorize"|"exchange",body:Record<string,unknown>):Promise<{status:number;data:JsonObject|null}> {
-  // Fixed private Docker Auth service, never an externally derived URL.
-  const r=await fetch("http://auth:9999/spark/native-password/"+action,{
-    method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),
-    headers:{"Content-Type":"application/json","X-Spark-Native-Code-Key":config.key},
-    body:JSON.stringify(body),
-  });
-  const result=r.ok ? resultObject(await r.json()):null;
-  return {status:r.status,data:result};
+  // Fixed private Docker service, never an externally derived URL. A required
+  // TLS configuration cannot fall back to plaintext on any error.
+  const encoded=Deno.env.get("SPARK_NATIVE_AUTH_CA_B64")||"";
+  const required=Deno.env.get("SPARK_NATIVE_AUTH_TLS_REQUIRED")==="true";
+  let client:Deno.HttpClient|undefined;
+  try {
+    if(required||encoded){
+      if(!encoded||encoded.length>16384)throw new Error("AUTH_TLS_CONFIGURATION");
+      const ca=atob(encoded);
+      if(!/^-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\r?\n?$/.test(ca))throw new Error("AUTH_TLS_CONFIGURATION");
+      client=Deno.createHttpClient({caCerts:[ca]});
+    }
+    const origin=client?"https://auth:9999":"http://auth:9999";
+    const r=await fetch(origin+"/spark/native-password/"+action,{
+      ...(client?{client}:{}),method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),
+      headers:{"Content-Type":"application/json","X-Spark-Native-Code-Key":config.key},
+      body:JSON.stringify(body),
+    });
+    const result=r.ok ? resultObject(await r.json()):null;
+    if(!r.ok)await r.body?.cancel();
+    return {status:r.status,data:result};
+  }finally{client?.close();}
 }
 async function exchangeNativePasswordCode(req:Request,origin:string,config:NativeConfig,body:JsonObject):Promise<Response> {
   if(!db||origin!==config.appOrigin||body.client_id!==config.client_id||body.redirect_uri!==config.redirect_uri||!canonical32(body.code)||!canonical32(body.state)||typeof body.code_verifier!=="string"||! /^[A-Za-z0-9._~-]{43,128}$/.test(body.code_verifier)||Object.keys(body).some(k=>!["operation","client_id","redirect_uri","code","state","code_verifier"].includes(k)))return json({error:"INVALID_REQUEST"},400,origin);

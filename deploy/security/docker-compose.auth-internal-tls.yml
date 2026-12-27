@@ -1,0 +1,26 @@
+# Staged coordinated native Auth TLS cutover. Use the exact same Supabase
+# Compose project and a test-verified custom image. No new public port.
+services:
+  auth:
+    image: "${SPARK_AUTH_CANDIDATE_IMAGE:?verified image required}"
+    environment:
+      SPARK_AUTH_TLS_REQUIRED: "true"
+      SPARK_AUTH_TLS_CERT_FILE: /run/spark-auth-tls/service.crt
+      SPARK_AUTH_TLS_KEY_FILE: /run/spark-auth-tls/service.key
+    volumes:
+      - "${SPARK_AUTH_TLS_CERT:?Auth certificate required}:/run/spark-auth-tls/service.crt:ro"
+      - "${SPARK_AUTH_TLS_KEY:?Auth private key required}:/run/spark-auth-tls/service.key:ro"
+      - "${SPARK_AUTH_CA_FILE:?Auth CA required}:/run/spark-auth-tls/ca.crt:ro"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/spark-auth-health"]
+      timeout: 5s
+      interval: 10s
+      retries: 5
+  api-gw:
+    volumes:
+      - "${SPARK_AUTH_TLS_CDS:?verified TLS CDS required}:/etc/envoy/cds.yaml:ro"
+      - "${SPARK_AUTH_CA_FILE:?Auth CA required}:/etc/envoy/spark-auth-trust/ca.crt:ro"
+  functions:
+    environment:
+      SPARK_NATIVE_AUTH_TLS_REQUIRED: "true"
+      SPARK_NATIVE_AUTH_CA_B64: "${SPARK_NATIVE_AUTH_CA_B64:?public CA trust data required}"
