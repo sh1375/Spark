@@ -6,6 +6,7 @@ import { supabase } from '../../lib/supabase';
 import toast from 'react-hot-toast';
 import type { SmsProvider } from './types';
 import { ProviderForm } from './ProviderForm';
+import { groupSmsConnections, smsMethod } from './providerCatalog';
 
 function PhoneLoginProviderCard({ providers }: { providers: SmsProvider[] }) {
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
@@ -95,11 +96,9 @@ function PhoneLoginProviderCard({ providers }: { providers: SmsProvider[] }) {
               className="appearance-none w-full px-4 py-2.5 border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 [&>option]:bg-white [&>option]:text-gray-900 dark:[&>option]:bg-gray-700 dark:[&>option]:text-white"
             >
               <option value="">— انتخاب کنید —</option>
-              {activeProviders.map(p => (
-                <option key={p.id} value={p.id}>
-                  {p.title} ({p.provider_type === 'rahyab' ? 'SOAP' : p.provider_type === 'rahyab_rest' ? 'REST' : 'REST API'})
-                </option>
-              ))}
+              {groupSmsConnections(activeProviders).map(group => <optgroup key={group.key} label={group.label}>
+                {group.connections.map(p => <option key={p.id} value={p.id}>{p.title} ({smsMethod(p)})</option>)}
+              </optgroup>)}
             </select>
             <ChevronDown className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
           </div>
@@ -115,6 +114,8 @@ export function ProvidersTab() {
   const [providers, setProviders] = useState<SmsProvider[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Partial<SmsProvider> | null | 'new'>(null);
+  const [newVendor, setNewVendor] = useState<string | undefined>();
+  const groupedProviders = groupSmsConnections(providers);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
 
@@ -144,6 +145,7 @@ export function ProvidersTab() {
   if (editing !== null) {
     return <ProviderForm
       provider={editing === 'new' ? null : editing}
+      initialVendor={editing === 'new' ? newVendor : undefined}
       onSave={() => { setEditing(null); load(); }}
       onCancel={() => setEditing(null)}
     />;
@@ -152,12 +154,12 @@ export function ProvidersTab() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <span className="text-sm text-gray-500 dark:text-gray-400">{providers.length} سرویس‌دهنده</span>
+        <span className="text-sm text-gray-500 dark:text-gray-400">{groupedProviders.length} سرویس‌دهنده · {providers.length} روش اتصال</span>
         <div className="flex gap-2">
           <button onClick={load} className="p-2 rounded-xl bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-500 transition-colors">
             <RefreshCw className="w-4 h-4" />
           </button>
-          <button onClick={() => setEditing('new')}
+          <button onClick={() => { setNewVendor(undefined); setEditing('new'); }}
             className="flex items-center gap-2 px-4 py-2 bg-green-500 hover:bg-green-600 text-white rounded-xl text-sm font-medium transition">
             <Plus className="w-4 h-4" />افزودن سرویس‌دهنده
           </button>
@@ -169,12 +171,19 @@ export function ProvidersTab() {
         <div className="py-14 text-center bg-white dark:bg-gray-800 rounded-2xl border border-dashed border-gray-200 dark:border-gray-700">
           <Globe className="w-10 h-10 text-gray-200 dark:text-gray-600 mx-auto mb-3" />
           <p className="text-gray-400 text-sm">هیچ سرویس‌دهنده‌ای تعریف نشده</p>
-          <button onClick={() => setEditing('new')} className="mt-3 text-sm text-green-500 hover:text-green-600 font-medium">افزودن اولین سرویس‌دهنده</button>
+          <button onClick={() => { setNewVendor(undefined); setEditing('new'); }} className="mt-3 text-sm text-green-500 hover:text-green-600 font-medium">افزودن اولین سرویس‌دهنده</button>
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {providers.map(p => (
+      <div className="space-y-4">
+        {groupedProviders.map(group => (
+          <section key={group.key} className="rounded-2xl border border-gray-200 dark:border-gray-700 p-3 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <h4 className="font-semibold text-gray-800 dark:text-white">{group.label} <span className="text-xs font-normal text-gray-500">({group.connections.length} اتصال)</span></h4>
+              {(group.key === 'rahyab' || group.key === 'sms.ir') && <button type="button" onClick={() => { setNewVendor(group.key); setEditing('new'); }} className="text-sm text-green-600 dark:text-green-400 flex items-center gap-1"><Plus className="w-4 h-4" />افزودن روش اتصال</button>}
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        {group.connections.map(p => (
           <div key={p.id} className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-5">
             <div className="flex items-start justify-between gap-3 mb-3">
               <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -183,7 +192,7 @@ export function ProvidersTab() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold text-gray-800 dark:text-white truncate">{p.title}</p>
-                  <p className="text-xs text-gray-400 font-mono">{p.provider_type === 'rahyab' ? 'رهیاب رایان — SOAP' : p.provider_type === 'rahyab_rest' ? 'رهیاب رایان — REST' : (p.provider_name || 'REST API')}</p>
+                  <p className="text-xs text-gray-400 font-mono">{smsMethod(p)}</p>
                 </div>
               </div>
               <div className="relative flex-shrink-0" ref={menuOpen === p.id ? menuRef : undefined}>
@@ -225,6 +234,9 @@ export function ProvidersTab() {
               {p.is_default && <span className="text-xs px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400">پیش‌فرض</span>}
             </div>
           </div>
+        ))}
+            </div>
+          </section>
         ))}
       </div>
 

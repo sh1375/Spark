@@ -9,6 +9,7 @@ import {
 import type { SmsProvider, UserGroup } from './types';
 import { CATEGORY_COLORS, inp } from './types';
 import { SmsToggle as Toggle } from '../ConfigToggle';
+import { groupSmsConnections, smsMethod } from './providerCatalog';
 
 function GroupSelector({ groups, selected, onSelect }: { groups: UserGroup[]; selected: string | null; onSelect: (id: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -52,7 +53,7 @@ export function GroupsTab() {
       setGroups(g);
       setSelectedGroup(current => current && g.some(row => row.id === current) ? current : (g[0]?.id || null));
     });
-    supabase.from('sms_providers').select('id, title, is_active, provider_type').eq('is_active', true).then(({ data }) => {
+    supabase.from('sms_providers').select('id, title, is_active, provider_type, provider_name').eq('is_active', true).then(({ data }) => {
       setProviders((data || []) as SmsProvider[]);
     });
   }, [optionsRevision]);
@@ -131,11 +132,9 @@ export function GroupsTab() {
                             className="appearance-none text-xs pr-2 pl-6 py-1.5 border border-gray-200 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-202 focus:outline-none focus:ring-1 focus:ring-green-500 max-w-36 [&>option]:bg-white [&>option]:text-gray-900 dark:[&>option]:bg-gray-700 dark:[&>option]:text-white"
                           >
                             <option value="">پیش‌فرض (سرویس‌دهنده اصلی)</option>
-                            {providers.map(p => (
-                              <option key={p.id} value={p.id}>
-                                {p.title}{p.provider_type === 'rahyab' ? ' (SOAP)' : p.provider_type === 'rahyab_rest' ? ' (REST)' : ''}
-                              </option>
-                            ))}
+                            {groupSmsConnections(providers).map(group => <optgroup key={group.key} label={group.label}>
+                              {group.connections.map(p => <option key={p.id} value={p.id}>{p.title} ({smsMethod(p)})</option>)}
+                            </optgroup>)}
                           </select>
                           <ChevronDown className="absolute left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-gray-400 pointer-events-none" />
                         </div>

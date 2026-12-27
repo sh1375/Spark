@@ -5,9 +5,10 @@ import toast from 'react-hot-toast';
 import { DebugLog, RequestLogPanel } from '../RahyabConfigPanel';
 import type { SmsProvider, TestStatus, RahyabTestCard } from './types';
 import { inp, RAHYAB_TESTS, RAHYAB_REST_TESTS, DELIVERY_STATUS } from './types';
+import { groupSmsConnections, smsMethod } from './providerCatalog';
 
 export function TestTab() {
-  const [providers, setProviders] = useState<Pick<SmsProvider, 'id' | 'title' | 'provider_type' | 'is_default' | 'line_number'>[]>([]);
+  const [providers, setProviders] = useState<Pick<SmsProvider, 'id' | 'title' | 'provider_type' | 'provider_name' | 'is_default' | 'line_number'>[]>([]);
   const [selectedProvider, setSelectedProvider] = useState<string>('');
   const [testPhone, setTestPhone] = useState('');
   const [testMessage, setTestMessage] = useState('این یک پیامک آزمایشی از سامانه است.');
@@ -37,7 +38,7 @@ export function TestTab() {
   const isRahyabRestProvider = selectedProviderObj?.provider_type === 'rahyab_rest';
 
   useEffect(() => {
-    supabase.from('sms_providers').select('id,title,provider_type,is_default,line_number').eq('is_active', true).order('created_at')
+    supabase.from('sms_providers').select('id,title,provider_type,provider_name,is_default,line_number').eq('is_active', true).order('created_at')
       .then(({ data }) => {
         const list = data || [];
         setProviders(list);
@@ -332,11 +333,9 @@ export function TestTab() {
               {!selectedProvider && (
                 <option value="" disabled>انتخاب سرویس‌دهنده...</option>
               )}
-              {providers.map(p => (
-                <option key={p.id} value={p.id}>
-                  {p.title}{p.is_default ? ' (پیش‌فرض)' : ''}{p.provider_type === 'rahyab' ? ' — SOAP' : p.provider_type === 'rahyab_rest' ? ' — REST' : p.line_number ? ` — ${p.line_number}` : ''}
-                </option>
-              ))}
+              {groupSmsConnections(providers).map(group => <optgroup key={group.key} label={group.label}>
+                {group.connections.map(p => <option key={p.id} value={p.id}>{p.title} ({smsMethod(p)}){p.is_default ? ' (پیش‌فرض)' : ''}</option>)}
+              </optgroup>)}
             </select>
             <ChevronDown className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
           </div>

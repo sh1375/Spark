@@ -8,7 +8,8 @@ import type { SmsProvider } from './types';
 import { inp, PROVIDER_TYPES } from './types';
 import { SmsToggle as Toggle } from '../ConfigToggle';
 
-export function ProviderForm({ provider, onSave, onCancel }: {
+export function ProviderForm({ provider, initialVendor, onSave, onCancel }: {
+  initialVendor?: string;
   provider: Partial<SmsProvider> | null;
   onSave: () => void;
   onCancel: () => void;
@@ -29,7 +30,8 @@ export function ProviderForm({ provider, onSave, onCancel }: {
     sender_number: '', is_active: false, username: '', password: '', token: '', is_default: false,
   };
 
-  const [form, setForm] = useState<Partial<SmsProvider>>(provider ? { ...provider, api_key: '', username: '', password: '', token: '' } : blankRest);
+  const [form, setForm] = useState<Partial<SmsProvider>>(provider ? { ...provider, api_key: '', username: '', password: '', token: '' } : initialVendor === 'rahyab' ? blankRahyab : blankRest);
+  const [selectedVendor, setSelectedVendor] = useState(initialVendor || (provider?.provider_type === 'rahyab' || provider?.provider_type === 'rahyab_rest' ? 'rahyab' : 'sms.ir'));
   const [saving, setSaving] = useState(false);
   const [showPass, setShowPass] = useState(false);
   const [clearFields, setClearFields] = useState<Set<SmsCredentialField>>(new Set());
@@ -100,9 +102,13 @@ export function ProviderForm({ provider, onSave, onCancel }: {
       {form.id && <p className="text-xs text-gray-500">اعتبارنامه‌های ثبت‌شده نمایش داده نمی‌شوند. فیلد خالی مقدار قبلی را حفظ می‌کند؛ برای حذف، گزینه پاک کردن را انتخاب کنید.</p>}
       {/* Type selector */}
       <div>
-        <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-2">نوع سرویس‌دهنده *</label>
+        <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-2">سرویس‌دهنده *</label>
+        <div className="flex flex-wrap gap-2 mb-4">
+          {[{key:'sms.ir',label:'SMS.ir'},{key:'rahyab',label:'رهیاب رایان'}].map(vendor => <button key={vendor.key} type="button" aria-pressed={selectedVendor===vendor.key} disabled={!!form.id || !!initialVendor} onClick={() => {setSelectedVendor(vendor.key); switchType(vendor.key==='rahyab'?'rahyab':'rest');}} className={`px-4 py-2 rounded-xl border text-sm ${selectedVendor===vendor.key?'border-green-500 text-green-600 dark:text-green-400':'border-gray-200 dark:border-gray-600'}`}>{vendor.label}</button>)}
+        </div>
+        <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-2">روش اتصال *</label>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {PROVIDER_TYPES.map(pt => (
+          {PROVIDER_TYPES.filter(pt => form.id ? pt.key === form.provider_type : selectedVendor === 'rahyab' ? pt.key === 'rahyab' || pt.key === 'rahyab_rest' : pt.key === 'rest').map(pt => (
             <button key={pt.key} type="button"
               onClick={() => !form.id && switchType(pt.key)}
               disabled={!!form.id}
@@ -114,7 +120,7 @@ export function ProviderForm({ provider, onSave, onCancel }: {
             </button>
           ))}
         </div>
-        {form.id && <p className="text-xs text-gray-400 mt-1.5">نوع سرویس‌دهنده پس از ایجاد قابل تغییر نیست.</p>}
+        {form.id && <p className="text-xs text-gray-400 mt-1.5">برای حفظ سوابق، روش اتصال ثبت‌شده تغییر نمی‌کند؛ می‌توانید اتصال دیگری اضافه کنید.</p>}
       </div>
 
       {/* Title */}
