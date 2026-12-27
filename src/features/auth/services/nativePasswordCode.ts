@@ -58,8 +58,8 @@ export function getNativeAuthRequest():NativeRequest|null{
   return authRequest;
 }
 type Result={status:number;data:Record<string,unknown>};
-async function passwordEndpoint(body:Record<string,unknown>):Promise<Result>{
-  const r=await fetch('/functions/v1/password-login',{
+async function nativeEndpoint(endpoint:'password-login'|'request-phone-login-otp-v2'|'verify-phone-login-otp-v2',body:Record<string,unknown>):Promise<Result>{
+  const r=await fetch('/functions/v1/'+endpoint,{
     method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
     signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json','apikey':import.meta.env.VITE_SUPABASE_ANON_KEY},body:JSON.stringify(body)
   });
@@ -69,7 +69,7 @@ async function passwordEndpoint(body:Record<string,unknown>):Promise<Result>{
 export async function authorizeNativePassword(request:NativeRequest,method:LoginMethod,identifier:string,password:string):Promise<number>{
   const c=nativeCodeConfig();
   if(!c||location.origin!==c.authOrigin||!methods.includes(method)||getNativeAuthRequest()!==request)throw new Error('native login unavailable');
-  const result=await passwordEndpoint({...request,operation:'authorize',method,identifier,password});
+  const result=await nativeEndpoint('password-login',{...request,operation:'authorize',method,identifier,password});
   if(result.status!==200)return result.status;
   const {code,state,redirect_uri,client_id}=result.data;
   if(!canonical32(code)||state!==request.state||redirect_uri!==c.callback||client_id!==c.clientId)throw new Error('native login response invalid');
@@ -77,19 +77,37 @@ export async function authorizeNativePassword(request:NativeRequest,method:Login
   location.replace(callback.href);
   return 200;
 }
+export async function nativeSmsRequest(request:NativeRequest,phone:string):Promise<Result>{
+  const c=nativeCodeConfig();
+  if(!c||location.origin!==c.authOrigin||getNativeAuthRequest()!==request)throw new Error('native login unavailable');
+  return nativeEndpoint('request-phone-login-otp-v2',{phone});
+}
+export async function nativeSmsVerify(request:NativeRequest,phone:string,challenge_id:string,otp:string):Promise<Result>{
+  const c=nativeCodeConfig();
+  if(!c||location.origin!==c.authOrigin||getNativeAuthRequest()!==request)throw new Error('native login unavailable');
+  const {client_id,redirect_uri,state,code_challenge,code_challenge_method}=request;
+  const result=await nativeEndpoint('verify-phone-login-otp-v2',{phone,challenge_id,otp,client_id,redirect_uri,state,code_challenge,code_challenge_method});
+  if(result.status!==200)return result;
+  const {code,state:returnedState,redirect_uri:returnedUri,client_id:returnedClient}=result.data;
+  if(!canonical32(code)||returnedState!==state||returnedUri!==c.callback||returnedClient!==c.clientId)throw new Error('native SMS response invalid');
+  const callback=new URL(c.callback);callback.hash=new URLSearchParams({code,state,flow:'sms'}).toString();
+  location.replace(callback.href);
+  return result;
+}
 let callbackPromise:Promise<void>|undefined;
 export function completeNativeCallback():Promise<void>{
   if(callbackPromise)return callbackPromise;
   callbackPromise=(async()=>{
     const c=nativeCodeConfig();
     if(!c||location.origin!==c.appOrigin||location.href.split('#')[0]!==c.callback)throw new Error('invalid native callback');
-    const p=parseFragment(location.hash,['code','state']);
+    const sms=parseFragment(location.hash,['code','state','flow']);
+    const p=sms?.flow==='sms'?sms:parseFragment(location.hash,['code','state']);
     // Clear the code before loading the SDK, performing fetch, or rendering errors.
     history.replaceState(null,'',location.pathname);
     const raw=sessionStorage.getItem(pendingKey);sessionStorage.removeItem(pendingKey);
     let pending:Pending;try{pending=JSON.parse(raw??'null');}catch{throw new Error('invalid native state');}
     if(!p||!pending||!canonical32(p.code)||!canonical32(p.state)||!canonical32(pending.verifier)||p.state!==pending.state||pending.clientId!==c.clientId||pending.callback!==c.callback||!Number.isFinite(pending.issuedAt)||pending.issuedAt>Date.now()||Date.now()-pending.issuedAt>600000)throw new Error('invalid native state');
-    const result=await passwordEndpoint({operation:'exchange',client_id:c.clientId,redirect_uri:c.callback,code:p.code,state:p.state,code_verifier:pending.verifier});
+    const result=await nativeEndpoint(sms?.flow==='sms'?'verify-phone-login-otp-v2':'password-login',{operation:'exchange',client_id:c.clientId,redirect_uri:c.callback,code:p.code,state:p.state,code_verifier:pending.verifier});
     if(result.status!==200||typeof result.data.access_token!=='string'||typeof result.data.refresh_token!=='string')throw new Error('native code exchange failed');
     const {supabase}=await import('../../../lib/supabase');
     const session=await supabase.auth.setSession({access_token:result.data.access_token,refresh_token:result.data.refresh_token});

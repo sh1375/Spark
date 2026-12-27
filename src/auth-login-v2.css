@@ -1385,3 +1385,12 @@
   color: rgb(var(--spark-neon-soft));
   font-size: 13px;
 }
+
+/* Keep the label at the geometrical center despite the decorative door. */
+.spark-native-password-page .spark-reference-form:has(input[autocomplete="username"]) > .spark-reference-submit { padding-inline: 82px; }
+@media (max-width: 380px) { .spark-native-password-page .spark-reference-form:has(input[autocomplete="username"]) > .spark-reference-submit { padding-inline: 70px; } }
+.spark-native-password-page .spark-native-methods button { min-width: 0; }
+
+.spark-native-account-page .spark-reference-hero { display:none; }
+.spark-native-account-page .spark-reference-shell { width:min(520px,100%); }
+.spark-native-password-page .spark-native-methods button { cursor:pointer; }

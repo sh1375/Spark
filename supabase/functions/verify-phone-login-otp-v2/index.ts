@@ -1,3 +1,5 @@
+import { nativeSmsEnabled,nativeSmsConfig } from "../_shared/nativeSmsConfig.ts";
+import { issueNativeSmsCode,exchangeNativeSmsCode,validNativeSmsAuthorize,validNativeSmsExchange } from "./nativeSmsCodes.ts";
 import { recordLoginConnection } from "../_shared/sessionConnection.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
@@ -488,11 +490,27 @@ Deno.serve(async (req: Request) => {
   }
 
   const body = parsed as Record<string, unknown>;
+  const native=nativeSmsEnabled?nativeSmsConfig():null;
+  if(nativeSmsEnabled&&!native)return jsonResponse({error:"LOGIN_UNAVAILABLE"},503,allowedOrigin);
+  if(native&&body.operation==="exchange"){
+    if(allowedOrigin!==native.appOrigin||!validNativeSmsExchange(body,native))return jsonResponse({error:"INVALID_REQUEST"},400,allowedOrigin);
+    let issued:SessionResult|null=null;
+    try{
+      issued=await exchangeNativeSmsCode(native,body.code as string,body.state as string,body.code_verifier as string);
+      if(!issued)return jsonResponse({error:"INVALID_OR_EXPIRED_OTP"},401,allowedOrigin);
+      await getReadiness();
+      const admin=adminClient();
+      if(!(await recheckEligibility(admin,issued.userId)).eligible)throw Error("NOT_ELIGIBLE");
+      await validateTokenWithAdmin(admin,issued.accessToken,issued.userId);
+      return jsonResponse({access_token:issued.accessToken,refresh_token:issued.refreshToken,login_method:"phone_otp"},200,allowedOrigin);
+    }catch{if(issued)await localLogout(issued.accessToken);return jsonResponse({error:"LOGIN_UNAVAILABLE"},503,allowedOrigin);}
+  }
+  if(native&&(allowedOrigin!==native.authOrigin||!validNativeSmsAuthorize(body,native)))return jsonResponse({error:"INVALID_REQUEST"},400,allowedOrigin);
   const bodyKeys = Object.keys(body);
-  if (bodyKeys.length !== 3 ||
+  if (!native&&(bodyKeys.length !== 3 ||
       !bodyKeys.includes("challenge_id") ||
       !bodyKeys.includes("phone") ||
-      !bodyKeys.includes("otp")) {
+      !bodyKeys.includes("otp"))) {
     return jsonResponse({ error: "INVALID_BODY" }, 400, allowedOrigin);
   }
 
@@ -698,6 +716,13 @@ Deno.serve(async (req: Request) => {
   await recordLoginConnection(admin, req, jwtClaims.sessionId, claim.userId);
 
   await writeAudit(admin);
+
+  if(native){
+    try{
+      const result=await issueNativeSmsCode(native,body.state as string,body.code_challenge as string,session);
+      return jsonResponse(result,200,allowedOrigin);
+    }catch{await localLogout(session.accessToken);return jsonResponse({error:"LOGIN_UNAVAILABLE"},503,allowedOrigin);}
+  }
 
   return jsonResponse(
     {

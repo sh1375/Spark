@@ -1,3 +1,4 @@
+import { nativeCredentialOriginAllowed } from "../_shared/nativeSmsConfig.ts";
 import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 
@@ -44,6 +45,7 @@ async function forwardToUnified(req: Request, payload: unknown): Promise<Respons
 Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
   if (req.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
+  if (!nativeCredentialOriginAllowed(req.headers.get("Origin"))) return json({ok:false,error:"INVALID_REQUEST"},403);
 
   try {
     const body = await req.json() as { phone?: string };

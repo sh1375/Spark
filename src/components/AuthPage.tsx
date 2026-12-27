@@ -1,4 +1,4 @@
-import { nativePasswordCodeEnabled,beginNativePasswordLogin } from '../features/auth/services/nativePasswordCode';
+import { nativePasswordCodeEnabled,beginNativePasswordLogin,nativeCodeConfig } from '../features/auth/services/nativePasswordCode';
 import { validPassword } from "../../supabase/functions/_shared/passwordPolicy.ts";
 import { recordBrowserLoginConnection } from '../features/auth/services/browserLoginConnection';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -27,7 +27,7 @@ import {
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { normalizeIranPhone } from '../lib/phoneNormalize';
-const NativeLoginAmbient = lazy(() => import('../features/auth/components/NativePasswordCodePages').then(m => ({ default: m.NativeLoginAmbient })));
+
 const OtpCodeInput = lazy(() => import('../features/auth/components/OtpCodeInput'));
 
 type AuthMode = 'login' | 'register' | 'reset';
@@ -50,6 +50,7 @@ export type PublicAuthBootstrapPromise = Promise<[
 interface AuthPageProps {
   onSuccess: () => void;
   initialAuthBootstrap?: PublicAuthBootstrapPromise | null;
+  dedicatedMode?: 'register' | 'reset';
 }
 
 interface PublicAuthConfig {
@@ -120,12 +121,9 @@ function maskPhone(phone: string): string {
   return `${normalized.slice(0, 4)}${'*'.repeat(normalized.length - 7)}${normalized.slice(-3)}`;
 }
 
-export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPageProps) {
-  const [mode, setMode] = useState<AuthMode>('login');
-  const [loginTab, setLoginTab] = useState<LoginTab>(() => nativePasswordCodeEnabled && window.location.search === '?login=sms' ? 'phone_otp' : 'password');
-  useEffect(() => {
-    if (nativePasswordCodeEnabled && window.location.search === '?login=sms') window.history.replaceState(window.history.state, '', window.location.pathname + window.location.hash);
-  }, []);
+export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode }: AuthPageProps) {
+  const [mode, setMode] = useState<AuthMode>(dedicatedMode ?? 'login');
+  const [loginTab, setLoginTab] = useState<LoginTab>('password');
   const [credentialMethod, setCredentialMethod] = useState<CredentialMethod>('username');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -466,7 +464,20 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
     }
   };
 
+  const openRegistration = () => {
+    const native=nativeCodeConfig();
+    if(native){window.location.assign(native.authOrigin+'/register');return;}
+    setRegistrationConflicts(EMPTY_REGISTRATION_CONFLICTS);
+    setMode('register');
+  };
+  const returnToLogin = () => {
+    const native=nativeCodeConfig();
+    if(dedicatedMode&&native){window.location.assign(native.appOrigin+'/');return;}
+    setMode('login');
+  };
   const openRecovery = () => {
+    const native=nativeCodeConfig();
+    if(native){window.location.assign(native.authOrigin+'/forgot-password');return;}
     setMode('reset');
     setRecoveryStep('phone');
     void loadAuthConfig();
@@ -582,7 +593,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
     setRegistrationLoading(true);
     setRegistrationConflicts(EMPTY_REGISTRATION_CONFLICTS);
     try {
-      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/request-public-registration-otp`, {
+      const response = await fetch('/functions/v1/request-public-registration-otp', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -638,7 +649,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
     setRegistrationOtpError('');
     setRegistrationLoading(true);
     try {
-      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/verify-public-registration-otp`, {
+      const response = await fetch('/functions/v1/verify-public-registration-otp', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -663,7 +674,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
         setRegistrationStep('otp');
         return;
       }
-      if (result.session?.access_token && result.session?.refresh_token) {
+      if (!dedicatedMode && result.session?.access_token && result.session?.refresh_token) {
         const { error: sessionError } = await supabase.auth.setSession({
           access_token: result.session.access_token,
           refresh_token: result.session.refresh_token,
@@ -695,15 +706,14 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
   const phoneOtpAvailable = authConfig?.phone_login_canonical_enabled === true && authConfig?.phone_login_ready === true;
   const recoveryAvailable = authConfig?.phone_password_recovery_canonical_ready === true;
 
-  const nativeOtpView = nativePasswordCodeEnabled && mode === 'login' && loginTab === 'phone_otp';
+  
   return (
-    <div className={`spark-reference-login${nativeOtpView ? ' spark-native-password-page spark-native-otp-page' : ''}`} data-auth-mode={mode} data-native-auth={nativePasswordCodeEnabled ? 'true' : 'false'} dir="rtl">
+    <div className={`spark-reference-login${dedicatedMode ? " spark-native-password-page spark-native-account-page" : ""}`} data-auth-mode={mode} data-native-auth={nativePasswordCodeEnabled ? 'true' : 'false'} dir="rtl">
       <div className="spark-reference-matrix" aria-hidden="true" />
       <div className="spark-reference-grid" aria-hidden="true" />
       <div className="spark-reference-aurora spark-reference-aurora-a" aria-hidden="true" />
       <div className="spark-reference-aurora spark-reference-aurora-b" aria-hidden="true" />
 
-      {nativeOtpView && <Suspense fallback={null}><NativeLoginAmbient/></Suspense>}
       <main className="spark-reference-shell">
         <section className="spark-reference-form-panel" aria-label="ورود به سامانه اسپارک">
           <div className="spark-reference-form-inner">
@@ -734,9 +744,8 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
                         void beginNativePasswordLogin(credentialMethod).catch(()=>{setLoading(false);toast.error('در حال حاضر امکان ورود وجود ندارد.');});
                       }}>{loading?<LoaderCircle className="spark-spin"/>:<><span>ورود</span><ArrowLeft/></>}</button>
                       <button type="button" className="spark-reference-link" onClick={openRecovery}>رمز عبور خود را فراموش کرده‌ام؟</button>
-                      {(phoneOtpAvailable||authConfig?.registration_ready===true)&&<div className="spark-reference-secondary-actions">
-                        {phoneOtpAvailable&&<button type="button" onClick={()=>setLoginTab('phone_otp')}><Smartphone/>ورود با کد پیامکی</button>}
-                        {authConfig?.registration_ready===true&&<button type="button" onClick={()=>{setRegistrationConflicts(EMPTY_REGISTRATION_CONFLICTS);setMode('register');}}><UserPlus/>ثبت‌نام</button>}
+                      {authConfig?.registration_ready===true&&<div className="spark-reference-secondary-actions">
+                        {authConfig?.registration_ready===true&&<button type="button" onClick={openRegistration}><UserPlus/>ثبت‌نام</button>}
                       </div>}
                     </div>
                   ) : (
@@ -823,7 +832,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
                         {(phoneOtpAvailable || authConfig?.registration_ready === true) && (
                           <div className="spark-reference-secondary-actions">
                             {phoneOtpAvailable && <button type="button" onClick={() => setLoginTab('phone_otp')}><Smartphone />ورود با کد پیامکی</button>}
-                            {authConfig?.registration_ready === true && <button type="button" onClick={() => { setRegistrationConflicts(EMPTY_REGISTRATION_CONFLICTS); setMode('register'); }}><UserPlus />ثبت‌نام</button>}
+                            {authConfig?.registration_ready === true && <button type="button" onClick={openRegistration}><UserPlus />ثبت‌نام</button>}
                           </div>
                         )}
                       </>
@@ -832,16 +841,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
                   )
                 ) : (
                   <div className="spark-reference-form spark-reference-compact-flow">
-                    {nativeOtpView && <nav className="spark-login-unified-tabs spark-native-methods" aria-label="روش ورود">
-                      <button type="button" className="spark-login-unified-tab" disabled={loading||credentialTabs.length===0||phoneOtpLoading} onClick={()=>{
-                        setLoading(true);
-                        void beginNativePasswordLogin(credentialMethod).catch(()=>{setLoading(false);toast.error('در حال حاضر امکان ورود وجود ندارد.');});
-                      }}><KeyRound/>ورود</button>
-                      <span className="spark-login-unified-tab is-active" aria-current="page"><Smartphone/>ورود با کد پیامکی</span>
-                    </nav>}
-                    {nativeOtpView && !phoneOtpAvailable ? (
-                      <div className="spark-reference-inline-state">{authConfigLoading ? 'در حال بررسی روش ورود پیامکی...' : 'ورود با کد پیامکی در حال حاضر فعال نیست.'}</div>
-                    ) : phoneOtpStep === 'phone' ? (
+                    {phoneOtpStep === 'phone' ? (
                       <form onSubmit={handlePhoneOtpRequest} className="spark-reference-form">
                         <label className="spark-reference-field">
                           <span>شماره موبایل</span>
@@ -877,8 +877,8 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
                         </button>
                       </div>
                     )}
-                    {!nativeOtpView && <button type="button" className="spark-reference-back" onClick={() => { setLoginTab('password'); setPhoneOtpStep('phone'); }}><ChevronRight />بازگشت به ورود</button>}
-                    {nativeOtpView && <button type="button" className="spark-reference-back" onClick={() => { setLoginTab('password'); setPhoneOtpStep('phone'); }}><ChevronRight />بازگشت به سامانه و سایر روش‌های ورود</button>}
+                    <button type="button" className="spark-reference-back" onClick={() => { setLoginTab('password'); setPhoneOtpStep('phone'); }}><ChevronRight />بازگشت به ورود</button>
+                    
                   </div>
                 )}
               </>
@@ -922,7 +922,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
                 ) : (
                   <div className="spark-reference-success"><ShieldCheck /><strong>رمز عبور با موفقیت تغییر کرد</strong><p>اکنون می‌توانید با رمز جدید وارد سامانه شوید.</p></div>
                 )}
-                <button type="button" className="spark-reference-back" onClick={() => setMode('login')}><ChevronRight />بازگشت به صفحه ورود</button>
+                <button type="button" className="spark-reference-back" onClick={returnToLogin}><ChevronRight />بازگشت به صفحه ورود</button>
               </div>
             )}
 
@@ -1011,7 +1011,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null }: AuthPagePro
                 ) : (
                   <div className="spark-reference-inline-state"><LoaderCircle className="spark-spin" /> در حال تکمیل ثبت‌نام...</div>
                 )}
-                <button type="button" className="spark-reference-back" onClick={() => { setRegistrationConflicts(EMPTY_REGISTRATION_CONFLICTS); setMode('login'); setRegistrationStep('details'); }}><ChevronRight />بازگشت به صفحه ورود</button>
+                <button type="button" className="spark-reference-back" onClick={() => { setRegistrationConflicts(EMPTY_REGISTRATION_CONFLICTS); returnToLogin(); setRegistrationStep('details'); }}><ChevronRight />بازگشت به صفحه ورود</button>
               </div>
             )}
 

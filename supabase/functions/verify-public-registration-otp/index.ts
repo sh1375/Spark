@@ -1,3 +1,4 @@
+import { nativeCredentialOriginAllowed,nativeSmsEnabled } from "../_shared/nativeSmsConfig.ts";
 import { validPassword } from "../_shared/passwordPolicy.ts";
 import { recordLoginConnection } from "../_shared/sessionConnection.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
@@ -147,6 +148,8 @@ async function signInRegisteredUser(
     password,
   );
   if (!authEmail) return { ok: false, error: "AUTO_LOGIN_CREDENTIAL_UNAVAILABLE" };
+  // Registration completes independently; native mode always requires a fresh PKCE login, never a bearer session on the Auth origin.
+  if (nativeSmsEnabled) return { ok: false, error: "NATIVE_LOGIN_REQUIRED" };
 
   const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
     email: authEmail,
@@ -201,7 +204,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return await preflightResponse(req);
 
   const origin = getRequestOrigin(req);
-  if (!(await isOriginAllowed(origin))) return rejectOrigin();
+  if (!(await isOriginAllowed(origin)) || !nativeCredentialOriginAllowed(origin)) return rejectOrigin();
 
   const json = (data: unknown, status = 200) => corsResponse(req, data, status);
 

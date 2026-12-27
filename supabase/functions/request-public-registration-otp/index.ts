@@ -1,3 +1,4 @@
+import { nativeCredentialOriginAllowed } from "../_shared/nativeSmsConfig.ts";
 import { handleSendSms } from "../send-sms/handler.ts";
 import { dispatchLocalSms } from "../_shared/localSms.ts";
 import { smsFetch } from "../_shared/smsTransport.ts";
@@ -110,7 +111,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return await preflightResponse(req);
 
   const origin = getRequestOrigin(req);
-  if (!(await isOriginAllowed(origin))) return rejectOrigin();
+  if (!(await isOriginAllowed(origin)) || !nativeCredentialOriginAllowed(origin)) return rejectOrigin();
 
   const json = (data: unknown, status = 200) => corsResponse(req, data, status);
 

@@ -25,9 +25,33 @@ test('native credential surface and registration are not mutated by legacy login
   const shim=read('src/auth-login-unified-tabs.ts');
   assert.match(ui,/spark-native-password-page/);
   assert.match(ui,/inferNativeLoginIdentifier\(identifier\)/);
-  assert.match(ui,/\?login=sms/);
+  assert.match(ui,/ورود با شناسه/);
+  assert.match(ui,/nativeSmsVerify\(request/);
+  assert.doesNotMatch(ui,/\?login=sms/);
   assert.match(app,/data-auth-mode=\{mode\}/);
-  assert.match(app,/nativeOtpView/);
+  assert.doesNotMatch(app,/nativeOtpView|\?login=sms/);
   assert.match(shim,/\[data-auth-mode="register"\]/);
   assert.match(shim,/\[data-native-auth="true"\]/);
+});
+
+test('all credential pages stay on Auth and SMS returns a bounded PKCE code', async()=>{
+  const {readFileSync}=await import('node:fs');
+  const read=(p:string)=>readFileSync(new URL('../../'+p,import.meta.url),'utf8');
+  const ui=read('src/features/auth/components/NativePasswordCodePages.tsx');
+  const main=read('src/components/AuthPage.tsx');
+  const flow=read('src/features/auth/services/nativePasswordCode.ts');
+  const verify=read('supabase/functions/verify-phone-login-otp-v2/index.ts');
+  const codes=read('supabase/functions/verify-phone-login-otp-v2/nativeSmsCodes.ts');
+  const nginx=read('deploy/auth-policy/native-code-candidate/auth-origin.nginx.example.conf');
+  assert.match(ui,/setMode\('sms'\)/);
+  assert.match(main,/native.authOrigin\+'\/register'/);
+  assert.match(main,/native.authOrigin\+'\/forgot-password'/);
+  assert.match(flow,/flow:'sms'/);
+  assert.match(verify,/allowedOrigin!==native.authOrigin/);
+  assert.match(verify,/allowedOrigin!==native.appOrigin/);
+  assert.match(codes,/delete from private.spark_native_sms_codes where code_hash=/);
+  assert.match(codes,/code_challenge=\$\{challenge\} and expires_at>clock_timestamp\(\)/);
+  assert.match(codes,/AES-GCM/);
+  assert.match(nginx,/location = \/register/);
+  assert.match(nginx,/location = \/forgot-password/);
 });

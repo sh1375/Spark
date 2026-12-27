@@ -1,3 +1,4 @@
+import { nativeSmsEnabled,nativeSmsConfig } from "../_shared/nativeSmsConfig.ts";
 import { handleSendSms } from "../send-sms/handler.ts";
 import { dispatchLocalSms } from "../_shared/localSms.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
@@ -729,6 +730,8 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: "INVALID_BODY" }, 400, allowedOrigin);
   }
 
+  const native=nativeSmsEnabled?nativeSmsConfig():null;
+  if(nativeSmsEnabled&&(!native||allowedOrigin!==native.authOrigin))return jsonResponse({error:"INVALID_REQUEST"},400,allowedOrigin);
   const body = parsed as Record<string, unknown>;
   const bodyKeys = Object.keys(body);
   if (bodyKeys.length !== 1 || bodyKeys[0] !== "phone") {

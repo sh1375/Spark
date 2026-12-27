@@ -1,3 +1,4 @@
+import { nativeCodeConfig } from '../features/auth/services/nativePasswordCode';
 import { createClient } from '@supabase/supabase-js';
 import { Database } from '../types/supabaseExtensions';
 import { browserSessionIdentity, purgeBrowserSession, clearBrowserNotifications, finishLocalLogout, SESSION_ENDING_EVENT } from './sessionBoundary';
@@ -7,6 +8,7 @@ import { browserSessionIdentity, purgeBrowserSession, clearBrowserNotifications,
 // reached through the same origin that served the frontend. The reverse-proxy
 // chain then routes /auth, /rest, /storage, /realtime and /functions internally.
 const supabaseUrl = window.location.origin;
+const isolatedAuthOrigin = nativeCodeConfig()?.authOrigin === window.location.origin;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 
 function getSafeStorage(): Storage | undefined {
@@ -21,11 +23,11 @@ function getSafeStorage(): Storage | undefined {
 
 export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
   auth: {
-    persistSession: true,
+    persistSession: !isolatedAuthOrigin,
     storageKey: 'meeting-manager-auth',
-    storage: getSafeStorage(),
-    autoRefreshToken: true,
-    detectSessionInUrl: true,
+    storage: isolatedAuthOrigin ? undefined : getSafeStorage(),
+    autoRefreshToken: !isolatedAuthOrigin,
+    detectSessionInUrl: !isolatedAuthOrigin,
     flowType: 'implicit',
     debug: false,
   },
