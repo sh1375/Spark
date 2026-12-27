@@ -26,6 +26,8 @@ changes={"GOTRUE_PASSWORD_MIN_LENGTH":str(minimum),
          "GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD":"true"}
 env.update(changes)
 if image:
+    if effective.get("SPARK_NATIVE_PASSWORD_CODE_ENABLED") == "true" or "-combined-" in str(before["services"]["auth"].get("image","")):
+        raise SystemExit("Native generation-aware Auth is active; use a coordinated, reviewed upgrade instead of replacing its issuer")
     if image!="spark-gotrue:2.200.0-policy1":
         raise SystemExit("Require the reviewed native Spark policy image")
     subprocess.run(["docker","image","inspect",image],check=True,capture_output=True)
