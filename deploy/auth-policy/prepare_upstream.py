@@ -23,6 +23,8 @@ original=target.read_text()
 anchor="\tvar messages, reasons []string\n"
 if original.count(anchor)!=1 or "sparkCommonPassword(" in original:
     raise SystemExit("Upstream password check changed")
+if original.count("const MaxPasswordLength = 72")!=1 or original.count("if len(password) > MaxPasswordLength {")!=1: raise SystemExit("Upstream password maximum changed")
+original=original.replace("const MaxPasswordLength = 72", "const MaxPasswordLength = 256").replace("if len(password) > MaxPasswordLength {", "if !utf8.ValidString(password) || utf8.RuneCountInString(password) > MaxPasswordLength || len(password) > 1024 {")
 target.write_text(original.replace(anchor,anchor+'''
 	if sparkCommonPassword(password) {
 		reasons = append(reasons, "pwned")
@@ -77,4 +79,85 @@ func TestSparkCommonPasswordList(t *testing.T) {
 	}
 }
 ''')
-print("Prepared exact upstream with 4000 offline entries")
+
+# New credentials use the upstream-supported PHC Argon2id format. Existing
+# bcrypt/Scrypt/Argon hashes remain verifiable; bcrypt cannot truncate inputs.
+crypto_file=src/"internal/crypto/password.go"
+crypto_source=crypto_file.read_text()
+begin="func GenerateFromPassword(ctx context.Context, password string) (string, error) {"
+end="func GeneratePassword(requiredChars []string, length int) string {"
+if crypto_source.count(begin)!=1 or crypto_source.count(end)!=1 or crypto_source.count("// assume bcrypt")!=1:
+    raise SystemExit("Upstream crypto implementation changed")
+crypto_source=crypto_source.replace('"crypto/aes"', '"crypto/aes"\n\t"crypto/rand"').replace('"strings"', '"strings"\n\t"unicode/utf8"')
+crypto_source=crypto_source.replace("// assume bcrypt", "// assume bcrypt; reject overlong legacy inputs rather than silently accepting a prefix\n\tif len(password) > 72 { return bcrypt.ErrMismatchedHashAndPassword }")
+start=crypto_source.index(begin)
+finish=crypto_source.index(end)
+crypto_source=crypto_source[:start]+'''// Bound aggregate memory pressure from new password hashing jobs.
+var sparkArgonSlots = make(chan struct{}, 4)
+
+func sparkAcquireArgon(ctx context.Context) error {
+    select {
+    case sparkArgonSlots <- struct{}{}: return nil
+    case <-ctx.Done(): return ctx.Err()
+    }
+}
+func sparkReleaseArgon() { <-sparkArgonSlots }
+
+func GenerateFromPassword(ctx context.Context, password string) (string, error) {
+    if !utf8.ValidString(password) || utf8.RuneCountInString(password) > 256 || len(password) > 1024 {
+        return "", errors.New("crypto: password exceeds supported length")
+    }
+    memory, rounds := uint32(19*1024), uint32(2)
+    if PasswordHashCost == QuickHashCost {
+        memory, rounds = 1024, 1
+    }
+    salt := make([]byte, 16)
+    if _, err := rand.Read(salt); err != nil { return "", err }
+    if err := sparkAcquireArgon(ctx); err != nil { return "", err }
+    defer sparkReleaseArgon()
+    attributes := []attribute.KeyValue{
+        attribute.String("alg", "argon2id"),
+        attribute.Int64("m", int64(memory)),
+        attribute.Int64("t", int64(rounds)),
+        attribute.Int("p", 1),
+    }
+    generateFromPasswordSubmittedCounter.Add(ctx, 1, metric.WithAttributes(attributes...))
+    defer generateFromPasswordCompletedCounter.Add(ctx, 1, metric.WithAttributes(attributes...))
+    digest := argon2.IDKey([]byte(password), salt, rounds, memory, 1, 32)
+    return fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=1$%s$%s", memory, rounds, base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(digest)), nil
+}
+
+''' + crypto_source[finish:]
+# Use the same concurrency bound during verification of existing Argon2 hashes.
+compare_anchor="\tinput, err := ParseArgon2Hash(hash)\n\tif err != nil {\n\t\treturn err\n\t}\n"
+if crypto_source.count(compare_anchor)!=1: raise SystemExit("Upstream Argon2 verifier changed")
+crypto_source=crypto_source.replace(compare_anchor, compare_anchor+"\tif err := sparkAcquireArgon(ctx); err != nil { return err }\n\tdefer sparkReleaseArgon()\n")
+crypto_file.write_text(crypto_source)
+(src/"internal/crypto/spark_argon2_policy_test.go").write_text('''package crypto
+import (
+    "context"
+    "strings"
+    "testing"
+    "golang.org/x/crypto/bcrypt"
+)
+func TestSparkArgon2PasswordPolicy(t *testing.T) {
+    ctx := context.Background()
+    old := PasswordHashCost
+    PasswordHashCost = DefaultHashCost
+    defer func(){ PasswordHashCost=old }()
+    password := strings.Repeat("ش",64)
+    first, err := GenerateFromPassword(ctx,password)
+    if err != nil || !strings.HasPrefix(first,"$argon2id$v=19$m=19456,t=2,p=1$") { t.Fatalf("Argon2id format: %v",err) }
+    second, err := GenerateFromPassword(ctx,password)
+    if err != nil || first==second { t.Fatal("independent salt required") }
+    if err:=CompareHashAndPassword(ctx,first,password); err!=nil { t.Fatal(err) }
+    if err:=CompareHashAndPassword(ctx,first,password+"x"); err==nil { t.Fatal("wrong password accepted") }
+    if _, err:=GenerateFromPassword(ctx,strings.Repeat("ش",257)); err==nil { t.Fatal("unbounded input") }
+    legacy, err:=bcrypt.GenerateFromPassword([]byte(strings.Repeat("a",72)), bcrypt.MinCost)
+    if err!=nil { t.Fatal(err) }
+    if err:=CompareHashAndPassword(ctx,string(legacy),strings.Repeat("a",72)); err!=nil { t.Fatal(err) }
+    if err:=CompareHashAndPassword(ctx,string(legacy),strings.Repeat("a",72)+"x"); err==nil { t.Fatal("legacy truncation") }
+}
+''')
+
+print("Prepared exact upstream with Argon2id, contextual words and 4000 offline entries")

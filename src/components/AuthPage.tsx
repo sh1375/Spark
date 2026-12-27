@@ -550,7 +550,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode
 
   const handleRecoveryComplete = async () => {
     if (!validPassword(recoveryPassword)) {
-      toast.error('رمز باید حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج باشد');
+      toast.error('رمز باید حداقل ۸ کاراکتر، حداکثر ۲۵۶ کاراکتر و غیررایج باشد');
       return;
     }
     if (recoveryPassword !== recoveryConfirmPassword) {
@@ -594,7 +594,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode
     if (!/^[a-zA-Z][a-zA-Z0-9._]{2,}$/.test(registrationForm.username.trim())) { toast.error('نام کاربری معتبر وارد کنید'); return; }
     if (!/^[^@]+@[^@]+\.[^@]+$/.test(registrationForm.email.trim())) { toast.error('ایمیل معتبر وارد کنید'); return; }
     if (!normalizeIranPhone(registrationForm.phone)) { toast.error('شماره موبایل معتبر وارد کنید'); return; }
-    if (!validPassword(registrationForm.password)) { toast.error('رمز باید حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج باشد'); return; }
+    if (!validPassword(registrationForm.password)) { toast.error('رمز باید حداقل ۸ کاراکتر، حداکثر ۲۵۶ کاراکتر و غیررایج باشد'); return; }
     if (registrationForm.password !== registrationForm.confirmPassword) { toast.error('رمز عبور و تکرار آن مطابقت ندارند'); return; }
     if (authConfig?.registration_ready !== true) { toast.error('ثبت‌نام در حال حاضر فعال نیست.'); return; }
 

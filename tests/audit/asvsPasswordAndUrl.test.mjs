@@ -9,7 +9,9 @@ test('4000 eligible public common-password entries are denied offline', () => {
   assert.ok(commonPasswords.every(p => [...p].length>=8 && new TextEncoder().encode(p).length<=72));
   assert.ok(commonPasswords.every(p => !validPassword(p)));
   for (const value of ['91827364509182', '  سلام  ', '🍀'.repeat(18), 'not-common-passphrase-37']) assert.equal(validPassword(value),true);
-  assert.equal(validPassword('🍀'.repeat(19)),false);
+  assert.equal(validPassword('🍀'.repeat(64)),true);
+  assert.equal(validPassword('🍀'.repeat(256)),true);
+  assert.equal(validPassword('🍀'.repeat(257)),false);
   assert.equal(validPassword(bootstrapPassword()),true);
 });
 test('notes links reject unsafe schemes and credentials', () => {

@@ -225,7 +225,7 @@ Deno.serve(withNativeAccountFlow("register","verify",async (req: Request) => {
     if (!isOtpChallengeId(challenge_id)) return await json({ error: "کد نامعتبر است، منقضی شده یا امکان تکمیل ثبت‌نام وجود ندارد." }, 400);
     if (typeof otp !== "string" || !/^\d{6}$/.test(otp)) return await json({ error: "کد نامعتبر است، منقضی شده یا امکان تکمیل ثبت‌نام وجود ندارد." }, 400);
 
-    if (!validPassword(password)) return await json({ error: "رمز باید حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج باشد" }, 400);
+    if (!validPassword(password)) return await json({ error: "رمز باید حداقل ۸ کاراکتر، حداکثر ۲۵۶ کاراکتر و غیررایج باشد" }, 400);
 
     const trimmedFirst = (first_name || "").trim();
     const trimmedLast = (last_name || "").trim();

@@ -17,8 +17,38 @@ jobs:
         with:
           node-version: '24'
       - run: |
-          node --test tests/auth/asvsL2OtpPolicy.test.ts tests/spark/aiPolicy.test.ts tests/phase5/phase5EdgeGateCoverage.test.ts tests/phase5/phase5SessionIssuers.test.ts tests/audit/attachmentCleanupAuthorization.test.mjs tests/audit/edgeAuthorizationBoundaries.test.mjs
+          node --test tests/auth/asvsL2OtpPolicy.test.ts tests/audit/asvsPasswordAndUrl.test.mjs tests/spark/aiPolicy.test.ts tests/phase5/phase5EdgeGateCoverage.test.ts tests/phase5/phase5SessionIssuers.test.ts tests/audit/attachmentCleanupAuthorization.test.mjs tests/audit/edgeAuthorizationBoundaries.test.mjs
           python3 -m py_compile deploy/document-scanner/inspect_file.py deploy/auth-policy/prepare_upstream.py
           bash -n deploy/spark-cli/lib/install-platform-b.sh
       - run: npm ci --ignore-scripts
       - run: npm run build
+  native-auth:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: bash deploy/auth-policy/combined-candidate/build.sh
+  database-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: synthetic-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate SQL lifetime policy in isolated PostgreSQL
+        run: |
+          PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2OtpBounds.sql

@@ -11,6 +11,10 @@ COPY ./internal/forks/godotenv ./internal/forks/godotenv
 RUN make deps
 COPY . .
 RUN go test ./internal/api -run '^TestSpark(CommonPasswordList|AuthenticationGeneration|SmsExchangeProof|SmsExchangeProofJSON|NativePasswordCode.*)$' -count=1
+RUN go test ./internal/crypto -run '^TestSparkArgon2PasswordPolicy
+FROM ${RUNTIME_IMAGE}
+COPY --from=build /go/src/github.com/supabase/auth/auth /usr/local/bin/auth
+ -count=1
 RUN RELEASE_VERSION=2.200.0-spark-combined-candidate make build
 FROM ${RUNTIME_IMAGE}
 COPY --from=build /go/src/github.com/supabase/auth/auth /usr/local/bin/auth
