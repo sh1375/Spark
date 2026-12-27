@@ -6,9 +6,12 @@ import (
  "context"
  "crypto/aes"
  "crypto/cipher"
+ "crypto/hmac"
+ "crypto/sha256"
  "crypto/rand"
  "crypto/subtle"
  "encoding/base64"
+ "encoding/hex"
  "encoding/json"
  "errors"
  "net/http"
@@ -62,7 +65,17 @@ func bankCookie(w http.ResponseWriter,v string,max int){http.SetCookie(w,&http.C
 func bankCookieValue(r *http.Request)(string,bool){ c,e:=r.Cookie(bankSSOCookie);if e!=nil||!sparkCanonical32(c.Value){return "",false};return c.Value,true }
 func bankRequestOrigin(c bankSSOConfig,r *http.Request) bool {return r.Header.Get("Origin")==c.origin}
 func bankEqual(a,b string) bool {return subtle.ConstantTimeCompare([]byte(a),[]byte(b))==1}
-func bankPersonnelHash(c bankSSOConfig,s string) string{return sparkCodeHash("spark-bank-personnel-v1\x00"+c.issuer+"\x00"+c.client+"\x00"+s)}
+// Personnel identifiers are low-entropy. Derive a dedicated HMAC key from the
+// protected root key so a copied mapping table cannot be tested offline using
+// public issuer/client configuration. Keep the key stable with the mappings.
+func bankIdentityHash(c bankSSOConfig,kind,s string) string {
+ derived:=hmac.New(sha256.New,c.key)
+ _,_=derived.Write([]byte("spark-bank-identity-hmac-key-v1"))
+ mac:=hmac.New(sha256.New,derived.Sum(nil))
+ _,_=mac.Write([]byte("spark-bank-identity-v1\x00"+kind+"\x00"+c.issuer+"\x00"+c.client+"\x00"+s))
+ return hex.EncodeToString(mac.Sum(nil))
+}
+func bankPersonnelHash(c bankSSOConfig,s string) string{return bankIdentityHash(c,"personnel",s)}
 var bankClaimPattern=regexp.MustCompile("^[A-Za-z][A-Za-z0-9._:/-]{0,127}$")
 var bankPersonnelPattern=regexp.MustCompile("^[0-9]{1,32}$")
 func bankMode(mode,claim,scope string)bool{
@@ -70,7 +83,7 @@ func bankMode(mode,claim,scope string)bool{
  if mode=="personnel"&&!bankClaimPattern.MatchString(claim){return false};switch strings.ToLower(claim){case "iss","aud","iat","exp","nbf","nonce","azp","name","given_name","family_name","email","email_verified","phone_number","preferred_username","role","roles","groups","sid","at_hash","c_hash":return false}
  if scope!=""&&(!bankClaimPattern.MatchString(scope)||strings.EqualFold(scope,"offline_access")||strings.EqualFold(scope,"openid")){return false};return true
 }
-func bankSubjectHash(c bankSSOConfig,s string) string {return sparkCodeHash("spark-bank-sub-v1\x00"+c.issuer+"\x00"+c.client+"\x00"+s)}
+func bankSubjectHash(c bankSSOConfig,s string) string {return bankIdentityHash(c,"subject",s)}
 type bankRow struct {Secret string `db:"secret_cipher"`; Enabled bool `db:"enabled"`; Generation uuid.UUID `db:"generation"`; Mode string `db:"identity_mode"`; Claim string `db:"claim_name"`; Scope string `db:"identity_scope"`}
 func bankRead(tx *storage.Connection,c bankSSOConfig,lock bool)(bankRow,error){
  var row bankRow

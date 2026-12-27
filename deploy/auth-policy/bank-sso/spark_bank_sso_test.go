@@ -9,6 +9,7 @@ import (
  "encoding/base64"
  "encoding/json"
  "net/http/httptest"
+ "regexp"
  "time"
  "net/http"
  "strings"
@@ -24,6 +25,12 @@ func TestSparkBankSSOBoundary(t *testing.T) {
  r,_:=http.NewRequest("GET","https://wrong.example/token",nil);if _,e=(bankTransport{http.DefaultTransport,"https://identity.bank.example"}).RoundTrip(r);e==nil{t.Fatal("unexpected outbound host accepted")}
  if bankSubjectHash(c,"employee-1")==bankSubjectHash(changed,"employee-1"){t.Fatal("subject not scoped")}
  if bankSubjectHash(c,"employee-1")==bankSubjectHash(c,"employee-2"){t.Fatal("subject collision")}
+ differentKey:=c;differentKey.key=bytes.Repeat([]byte{8},32)
+ if bankPersonnelHash(c,"001234")==bankPersonnelHash(differentKey,"001234"){t.Fatal("personnel hash not keyed")}
+ if bankSubjectHash(c,"001234")==bankPersonnelHash(c,"001234"){t.Fatal("mapping domains not separated")}
+ if bankPersonnelHash(c,"001234")==bankPersonnelHash(c,"1234"){t.Fatal("leading zeros not preserved")}
+ if bankPersonnelHash(c,"001234")==sparkCodeHash("spark-bank-personnel-v1\x00"+c.issuer+"\x00"+c.client+"\x00"+"001234"){t.Fatal("unkeyed personnel hash accepted")}
+ if !regexp.MustCompile("^[0-9a-f]{64}$").MatchString(bankPersonnelHash(c,"001234")){t.Fatal("mapping digest format changed")}
 }
 
 func TestSparkBankSSOOIDC(t *testing.T) {
