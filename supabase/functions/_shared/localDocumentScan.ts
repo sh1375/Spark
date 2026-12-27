@@ -19,8 +19,13 @@ export interface ScannerProvider {
     deadline?: number,
   ): Promise<Proof | Rejection | 'reject' | 'unavailable' | 'busy'>;
 }
+// Web Crypto and Fetch require an ArrayBuffer-backed view under modern TS.
+// Normal uploads already use ArrayBuffer; only shared-buffer views need a copy.
+function arrayBufferBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  return bytes.buffer instanceof ArrayBuffer ? bytes as Uint8Array<ArrayBuffer> : new Uint8Array(bytes);
+}
 export async function attachmentDigest(bytes: Uint8Array) {
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const digest = await crypto.subtle.digest('SHA-256', arrayBufferBytes(bytes));
   return Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('');
 }
 // Edge user workers cannot read sibling service files through the virtual FS.
@@ -51,7 +56,7 @@ const local: ScannerProvider = {
         client,
         method: 'POST',
         headers: { 'X-Spark-Envelope': locked ? '1' : '0' },
-        body: bytes,
+        body: arrayBufferBytes(bytes),
         redirect: 'error',
         signal: AbortSignal.timeout(remaining),
       });
