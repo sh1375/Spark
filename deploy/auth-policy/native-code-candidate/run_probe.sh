@@ -87,7 +87,12 @@ acl="$(docker exec "$pg_id" psql -U postgres -At -v ON_ERROR_STOP=1 -c "select r
 echo "Native-code migration and ACL: PASS"
 
 probe_id="$(docker create --pull=never -i --name "$net-probe" --network "$net_id" --memory 256m \
-  -e "TEST_NATIVE_PASSWORD_CODE_KEY=$key" -e "TEST_COMBINED_NATIVE_MFA=${TEST_COMBINED_NATIVE_MFA:-false}" --entrypoint python3 "$py" -B -)"
+  -e "TEST_NATIVE_PASSWORD_CODE_KEY=$key" -e "TEST_COMBINED_NATIVE_MFA=${TEST_COMBINED_NATIVE_MFA:-false}" -e "TEST_SPARK_L2_ARGON2=${TEST_SPARK_L2_ARGON2:-false}" --entrypoint python3 "$py" -B -)"
 docker start -a -i "$probe_id" <"$here/probe.py"
 [[ "$(docker inspect --format '{{.State.ExitCode}}' "$probe_id")" == 0 ]] || { echo "FAIL: native code HTTP probe"; exit 1; }
+if [[ "${TEST_SPARK_L2_ARGON2:-false}" == "true" ]]; then
+  # Only an aggregate boolean; never print stored password hashes.
+  [[ "$(docker exec "$pg_id" psql -U postgres -Atc "select count(*)>0 and bool_and(left(encrypted_password,10)=concat(chr(36),'argon2id',chr(36))) from auth.users where encrypted_password is not null")" == t ]] || { echo "FAIL: Argon2id storage format"; exit 1; }
+  echo "ARGON2ID_NATIVE_STORAGE_AND_LONG_PASSWORD_PASS"
+fi
 echo "Disposable native code backend acceptance complete (not ASVS certification)."

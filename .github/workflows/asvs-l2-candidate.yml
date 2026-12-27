@@ -47,6 +47,12 @@ jobs:
         with:
           persist-credentials: false
       - run: bash deploy/auth-policy/combined-candidate/build.sh
+      - name: Native long password, PKCE and TOTP runtime acceptance
+        run: |
+          docker pull postgres:17
+          docker pull python:3.13-slim
+          rev=$(git rev-parse --short=12 HEAD)
+          TEST_SPARK_L2_ARGON2=true TEST_COMBINED_NATIVE_MFA=true bash deploy/auth-policy/native-code-candidate/run_probe.sh "spark-gotrue:2.200.0-combined-$rev" postgres:17 python:3.13-slim
   database-policy:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

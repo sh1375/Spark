@@ -29,7 +29,7 @@ for _ in range(60):
         if req("/health")[0]==200:break
     except Exception:time.sleep(2)
 else:raise SystemExit("fixture not available")
-account={"email":"native-code-"+secrets.token_hex(8)+"@example.invalid","password":"fixture-only-long-"+secrets.token_hex(16)}
+account={"email":"native-code-"+secrets.token_hex(8)+"@example.invalid","password":("ش"*64+secrets.token_hex(16)) if os.environ.get("TEST_SPARK_L2_ARGON2")=="true" else ("fixture-only-long-"+secrets.token_hex(16))}
 check("fixture signup",req("/signup",account)[0]==200)
 check("legacy password grant disabled",denied(req("/token?grant_type=password",account)[0]))
 for grant in ("pkce","id_token","web3","token"):
