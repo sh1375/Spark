@@ -245,11 +245,11 @@ map $http_upgrade $spark_connection_upgrade {
     '' close;
 }
 map $http_x_forwarded_proto $spark_forwarded_proto {
-    default $http_x_forwarded_proto;
+    default $scheme;
     '' $scheme;
 }
 map $http_x_forwarded_host $spark_forwarded_host {
-    default $http_x_forwarded_host;
+    default $host;
     '' $host;
 }
 
@@ -282,7 +282,7 @@ server {
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "camera=(self), microphone=(self), geolocation=(), display-capture=(self)" always;
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: http: https:; font-src 'self' data:; connect-src 'self' https://accounts.google.com https://oauth2.googleapis.com; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' https://accounts.google.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self' https://accounts.google.com; object-src 'none'; manifest-src 'self'" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: http: https:; font-src 'self' data:; connect-src 'self' https://accounts.google.com https://oauth2.googleapis.com; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' https://accounts.google.com; frame-ancestors 'self'; base-uri 'none'; form-action 'self' https://accounts.google.com; object-src 'none'; manifest-src 'self'" always;
 
     location ^~ /realtime/v1/ {
         access_log off;
@@ -293,7 +293,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $spark_forwarded_host;
         proxy_set_header X-Forwarded-Proto $spark_forwarded_proto;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_read_timeout 3600s;
     }
 
@@ -308,7 +308,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $spark_forwarded_host;
         proxy_set_header X-Forwarded-Proto $spark_forwarded_proto;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
     }
 
     location = /functions/v1/task-attachment-upload {
@@ -322,7 +322,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $spark_forwarded_host;
         proxy_set_header X-Forwarded-Proto $spark_forwarded_proto;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
     }
 
     location = /functions/v1/minutes-attachment-upload {
@@ -336,7 +336,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $spark_forwarded_host;
         proxy_set_header X-Forwarded-Proto $spark_forwarded_proto;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
     }
 
     location ^~ /functions/v1/ {
@@ -345,7 +345,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $spark_forwarded_host;
         proxy_set_header X-Forwarded-Proto $spark_forwarded_proto;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
     }
 
     location ~ ^/auth/v1/(token|signup|recover|otp|verify|resend)$ {
@@ -356,7 +356,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $spark_forwarded_host;
         proxy_set_header X-Forwarded-Proto $spark_forwarded_proto;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
     }
 
     location /auth/v1/ {
@@ -365,7 +365,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $spark_forwarded_host;
         proxy_set_header X-Forwarded-Proto $spark_forwarded_proto;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
     }
 
     location ^~ /rest/v1/ {
@@ -546,7 +546,7 @@ server {
         proxy_set_header Host 127.0.0.1:8000;
         proxy_set_header X-Forwarded-Host \$host;
         proxy_set_header X-Forwarded-Proto https;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_read_timeout 3600s;
     }
 }

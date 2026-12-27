@@ -139,7 +139,7 @@ server {
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "camera=(self), microphone=(self), geolocation=(), display-capture=(self)" always;
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://${API_DOMAIN} wss://${API_DOMAIN} https://meet.${APP_DOMAIN} wss://meet.${APP_DOMAIN} https://accounts.google.com https://oauth2.googleapis.com; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' https://accounts.google.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self' https://accounts.google.com; object-src 'none'; manifest-src 'self'; upgrade-insecure-requests" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://${API_DOMAIN} wss://${API_DOMAIN} https://meet.${APP_DOMAIN} wss://meet.${APP_DOMAIN} https://accounts.google.com https://oauth2.googleapis.com; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' https://accounts.google.com; frame-ancestors 'self'; base-uri 'none'; form-action 'self' https://accounts.google.com; object-src 'none'; manifest-src 'self'; upgrade-insecure-requests" always;
 
     location /assets/ { try_files \$uri =404; expires 30d; }
     location = /sw.js { try_files \$uri =404; expires -1; etag on; }
@@ -155,7 +155,7 @@ server {
         proxy_set_header Host \$host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-Host \$host;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
     }
 
     location = /functions/v1/minutes-attachment-upload {
@@ -169,7 +169,7 @@ server {
         proxy_set_header Host \$host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-Host \$host;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
     }
     # ASVS V14.2.1: prevent creation or reuse of minutes URL bearer capabilities.
     location = /storage/v1/object/sign/minutes-attachments { return 403; }
@@ -208,7 +208,7 @@ server {
         proxy_set_header Host \$host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-Host \$host;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_read_timeout 3600s;
     }
 
@@ -223,7 +223,7 @@ server {
         proxy_set_header Host \$host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-Host \$host;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
     }
 
     location = /functions/v1/minutes-attachment-upload {
@@ -237,7 +237,7 @@ server {
         proxy_set_header Host \$host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-Host \$host;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
     }
 
     location ^~ /functions/v1/ {
@@ -246,7 +246,7 @@ server {
         proxy_set_header Host \$host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-Host \$host;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
     }
 
     location ~ ^/auth/v1/(token|signup|recover|otp|verify|resend)$ {
@@ -257,7 +257,7 @@ server {
         proxy_set_header Host \$host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-Host \$host;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
     }
 
     location /auth/v1/ {
@@ -266,7 +266,7 @@ server {
         proxy_set_header Host \$host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-Host \$host;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
     }
 
     location ^~ /rest/v1/ {

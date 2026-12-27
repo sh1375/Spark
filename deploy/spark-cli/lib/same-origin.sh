@@ -10,7 +10,7 @@
 spark_browser_cors_patch_nginx_file() {
   local origins
   origins="$(spark_edge_origins)" || return 1
-  python3 "$(dirname -- "${BASH_SOURCE[0]}")/browser-cors.py" "$1" "$origins"
+  python3 "$(dirname -- "${BASH_SOURCE[0]}")/browser-cors.py" "$1" "$origins" --trusted-proxies "${SPARK_TRUSTED_WAF_CIDRS:-}"
 }
 
 spark_same_origin_patch_nginx_file() {
@@ -135,7 +135,7 @@ routes = r'''
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_read_timeout 3600s;
     }
 
@@ -150,7 +150,7 @@ routes = r'''
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
     }
 
     location = /functions/v1/task-attachment-upload {
@@ -164,7 +164,7 @@ routes = r'''
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
     }
 
     location = /functions/v1/minutes-attachment-upload {
@@ -178,7 +178,7 @@ routes = r'''
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
     }
 
     location ^~ /functions/v1/ {
@@ -187,7 +187,7 @@ routes = r'''
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
     }
 
     location ~ ^/auth/v1/(token|signup|recover|otp|verify|resend)$ {
@@ -198,7 +198,7 @@ routes = r'''
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
     }
 
     location ^~ /auth/v1/ {
@@ -207,7 +207,7 @@ routes = r'''
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
     }
 
     location ^~ /rest/v1/ {

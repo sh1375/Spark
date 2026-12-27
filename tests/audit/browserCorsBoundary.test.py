@@ -30,6 +30,8 @@ class Reflect(http.server.BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin", "*"))
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "authorization,apikey,content-type")
+        for name in ("X-Forwarded-For","X-Forwarded-Host","X-Forwarded-Proto","X-Real-IP","X-Spark-Client-IP","X-User-ID","CF-Connecting-IP","Forwarded"):
+            self.send_header("X-Observed-"+name,self.headers.get(name,"absent"))
         self.end_headers()
         self.wfile.write(b"synthetic")
 
@@ -47,6 +49,11 @@ class BrowserCors(unittest.TestCase):
         for bad in ("", "*", "null", "https://ui.example.invalid/path", "https://ui.example.invalid?x=1", "https://a@b", "https://ui.example.invalid:443", "https://ui.example.invalid;\n"):
             with self.assertRaises(ValueError):
                 cors.render(text, bad)
+        for bad in ("0.0.0.0/0","::/0","127.0.0.1","10.0.0.5/24","127.0.0.1/32, *"):
+            with self.assertRaises(ValueError): cors.render(text,"https://ui.example.invalid",bad)
+        trusted,c=cors.render(text,"https://ui.example.invalid","192.0.2.5/32,2001:db8::1/128")
+        self.assertIn("set_real_ip_from 192.0.2.5/32;",trusted)
+        self.assertEqual(cors.render(trusted,"https://ui.example.invalid","192.0.2.5/32,2001:db8::1/128")[0],trusted)
         with self.assertRaises(ValueError):
             cors.render("server {\n    location / { return 200; }\n}\n", "https://ui.example.invalid")
         with self.assertRaises(ValueError):
@@ -95,6 +102,7 @@ class BrowserCors(unittest.TestCase):
                         for origin, expected in ((None, 200), ("https://ui.example.invalid:8443", 200), ("http://192.0.2.1", 200), ("http://[2001:db8::1]", 200), ("null", 403), ("https://ui.example.invalid", 403), ("https://ui.example.invalid:8443.evil.invalid", 403), ("https://other.invalid", 403), ("HTTPS://ui.example.invalid:8443", 403), ("https://ui.example.invalid:8443, https://other.invalid", 403)):
                             conn = http.client.HTTPConnection("127.0.0.1", listen, timeout=3)
                             headers = {} if origin is None else {"Origin": origin}
+                            headers.update({"X-Forwarded-For":"203.0.113.1","X-Real-IP":"203.0.113.1","X-Spark-Client-IP":"203.0.113.1","X-Forwarded-Host":"evil.invalid","X-Forwarded-Proto":"https","X-User-ID":"spoofed","CF-Connecting-IP":"203.0.113.1","Forwarded":"for=203.0.113.1"})
                             if method == "OPTIONS":
                                 headers.update({"Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,apikey,content-type"})
                             conn.request(method, f"/{endpoint}/v1/fixture", headers=headers)
@@ -103,8 +111,22 @@ class BrowserCors(unittest.TestCase):
                             expected_origin = origin if expected == 200 and origin is not None else None
                             self.assertEqual(response.getheader("Access-Control-Allow-Origin"), expected_origin)
                             self.assertEqual(response.getheader("Strict-Transport-Security"), "max-age=31536000")
+                            if expected == 200:
+                                self.assertEqual(response.getheader("X-Observed-X-Forwarded-For"),"127.0.0.1")
+                                self.assertEqual(response.getheader("X-Observed-X-Real-IP"),"127.0.0.1")
+                                self.assertEqual(response.getheader("X-Observed-X-Spark-Client-IP"),"127.0.0.1")
+                                self.assertEqual(response.getheader("X-Observed-X-Forwarded-Proto"),"http")
+                                self.assertEqual(response.getheader("X-Observed-X-Forwarded-Host"),"127.0.0.1")
+                                for name in ("X-User-ID","CF-Connecting-IP","Forwarded"):
+                                    self.assertEqual(response.getheader("X-Observed-"+name),"absent")
+                                self.assertIn("no-store",response.getheader("Cache-Control"))
+                                self.assertIn("frame-ancestors 'none'",response.getheader("Content-Security-Policy"))
                             response.read()
                             conn.close()
+                conn=http.client.HTTPConnection("127.0.0.1",listen,timeout=3)
+                conn.request("TRACE","/auth/v1/fixture")
+                self.assertIn(conn.getresponse().status,(400,405))
+                conn.close()
             finally:
                 server.terminate()
                 server.wait(timeout=10)
