@@ -33,7 +33,7 @@ func TestSparkBankSSOOIDC(t *testing.T) {
  nonce:="nonce-synthetic-only"
  sign:=func(subject,aud,iss,tokenNonce string)string{
   header,_:=json.Marshal(map[string]string{"alg":"RS256","kid":"test-key","typ":"JWT"})
-  payload,_:=json.Marshal(map[string]any{"iss":iss,"sub":subject,"aud":aud,"nonce":tokenNonce,"iat":time.Now().Unix(),"exp":time.Now().Add(time.Minute).Unix()})
+  payload,_:=json.Marshal(map[string]any{"iss":iss,"sub":subject,"employee_id":"001234","aud":aud,"nonce":tokenNonce,"iat":time.Now().Unix(),"exp":time.Now().Add(time.Minute).Unix()})
   raw:=enc.EncodeToString(header)+"."+enc.EncodeToString(payload)
   digest:=sha256.Sum256([]byte(raw));sig,err:=rsa.SignPKCS1v15(rand.Reader,key,crypto.SHA256,digest[:]);if err!=nil{t.Fatal(err)}
   return raw+"."+enc.EncodeToString(sig)
@@ -55,8 +55,9 @@ func TestSparkBankSSOOIDC(t *testing.T) {
  if client.RedirectURL!="https://spark.example/auth/v1/spark/bank-sso/callback"{t.Fatal("unexpected callback")}
  tok,e:=client.Exchange(ctx,"synthetic-code",oauth2.VerifierOption("synthetic-verifier"));if e!=nil{t.Fatal(e)}
  raw,_:=tok.Extra("id_token").(string)
- sub,e:=bankVerifyID(ctx,provider,c,raw,nonce);if e!=nil||sub!=bankSubjectHash(c,"synthetic-staff"){t.Fatal("known valid token rejected")}
+ identity,e:=bankVerifyIdentity(ctx,provider,c,raw,nonce,"subject","sub");if e!=nil||identity.subject!=bankSubjectHash(c,"synthetic-staff")||identity.lookup!=identity.subject{t.Fatal("known valid token rejected")}
+ person,e:=bankVerifyIdentity(ctx,provider,c,raw,nonce,"personnel","employee_id");if e!=nil||person.lookup!=bankPersonnelHash(c,"001234")||person.subject!=identity.subject{t.Fatal("verified personnel identity failed")}
  for _,bad:=range []string{sign("synthetic-staff","other-client",issuer,nonce),sign("synthetic-staff","spark",issuer,"wrong"),sign("synthetic-staff","spark","https://wrong.example",nonce),""} {
-  if _,e=bankVerifyID(ctx,provider,c,bad,nonce);e==nil{t.Fatal("invalid SSO token accepted")}
+  if _,e=bankVerifyIdentity(ctx,provider,c,bad,nonce,"subject","sub");e==nil{t.Fatal("invalid SSO token accepted")}
  }
 }

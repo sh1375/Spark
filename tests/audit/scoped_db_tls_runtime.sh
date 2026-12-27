@@ -62,6 +62,6 @@ docker run --rm --user 0:0 -e DENO_DIR=/cache -v "$tmp/cache:/cache" -v "$tmp/co
 docker network create --internal "$net" >/dev/null
 docker run -d --name "$name" --network "$net" --network-alias db --network-alias wrong-db -e POSTGRES_PASSWORD=fixture-admin-only \
  -v "$tmp/tls:/tls:ro" postgres:17 -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key -c ssl_min_protocol_version=TLSv1.2 -c hba_file=/tls/pg_hba.conf
-for attempt in $(seq 1 60);do if docker exec "$name" pg_isready -U postgres >/dev/null 2>&1;then break;fi;sleep 1;done
+for attempt in $(seq 1 60);do if docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1;then break;fi;sleep 1;done
 docker exec "$name" psql -U postgres -v ON_ERROR_STOP=1 -c "create role spark_password_gateway login noinherit nosuperuser nobypassrls password 'synthetic-only';"
 docker run --rm --network "$net" --user 0:0 -e DENO_DIR=/cache -v "$tmp/cache:/cache" -v "$tmp/code:/fixture:ro" --entrypoint deno denoland/deno:2.9.10 run --cached-only --node-modules-dir=none --allow-env --allow-read=/fixture --allow-net=db:5432,wrong-db:5432 /fixture/probe.ts

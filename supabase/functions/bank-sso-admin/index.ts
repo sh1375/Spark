@@ -24,7 +24,7 @@ Deno.serve(withCors(async req=>{
   if(!parsed.ok)return reply({error:"INVALID"},400);
   const p=parsed.value, action=p.action;
   if(typeof action!=="string"||!["status","enable","disable","link","unlink"].includes(action))return reply({error:"INVALID"},400);
-  const allowed:Record<string,string[]>={status:["action"],enable:["action","secret"],disable:["action"],link:["action","subject","user_id"],unlink:["action","user_id"]};
+  const allowed:Record<string,string[]>={status:["action"],enable:["action","secret","identity_mode","claim_name","identity_scope","claim_authoritative"],disable:["action"],link:["action","subject","user_id","identity_mode"],unlink:["action","user_id","identity_mode"]};
   if(Object.keys(p).some(k=>!allowed[action].includes(k)))return reply({error:"INVALID"},400);
   if(action!=="status"){
     // The full-access RPC verifies the token; independently verify the principal
@@ -33,6 +33,8 @@ Deno.serve(withCors(async req=>{
     if(verified.error||verified.data.user?.id!==auth.userId||!aal2(req.headers.get("Authorization")||""))return reply({error:"MFA_REQUIRED"},403);
   }
   if(action==="enable"&&(typeof p.secret!=="string"||p.secret.length>4096||/[\r\n\0]/.test(p.secret)))return reply({error:"INVALID"},400);
+  if(["enable","link","unlink"].includes(action)&&!["subject","personnel"].includes(String(p.identity_mode)))return reply({error:"INVALID"},400);
+  if(action==="enable"&&(typeof p.claim_name!=="string"||p.claim_name.length>128||typeof p.identity_scope!=="string"||p.identity_scope.length>128||typeof p.claim_authoritative!=="boolean"))return reply({error:"INVALID"},400);
   if((action==="link"||action==="unlink")&&!uuid(p.user_id))return reply({error:"INVALID"},400);
   if(action==="link"&&(typeof p.subject!=="string"||!p.subject||p.subject.length>255||/[\r\n\0]/.test(p.subject)))return reply({error:"INVALID"},400);
   const key=Deno.env.get("SPARK_BANK_SSO_ADMIN_KEY")||"";
@@ -52,7 +54,7 @@ Deno.serve(withCors(async req=>{
     const v=await result.json();
     // Never echo arbitrary native response properties or any credential.
     if(action==="status")return reply({ready:v.ready===true,enabled:v.enabled===true,configured:v.configured===true,
-      issuer:typeof v.issuer==="string"?v.issuer:null,client_id:typeof v.client_id==="string"?v.client_id:null,callback:typeof v.callback==="string"?v.callback:null});
+      issuer:typeof v.issuer==="string"?v.issuer:null,client_id:typeof v.client_id==="string"?v.client_id:null,callback:typeof v.callback==="string"?v.callback:null,identity_mode:v.identity_mode==="personnel"?"personnel":"subject",claim_name:typeof v.claim_name==="string"&&v.claim_name?v.claim_name:"sub",identity_scope:typeof v.identity_scope==="string"?v.identity_scope:""});
     return v.ok===true?reply({ok:true}):unavailable();
   }catch{return unavailable();}finally{client?.close();}
 }));

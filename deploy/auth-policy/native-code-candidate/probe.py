@@ -117,3 +117,7 @@ if os.environ.get("TEST_COMBINED_NATIVE_MFA") == "true":
     status,renewed=req("/token?grant_type=refresh_token",{"refresh_token":mfa["refresh_token"]})
     check("combined replacement refresh valid",status==200 and claims(renewed["access_token"]).get("spark_auth_generation")==1)
     print("Combined native code-to-TOTP generation probe passed; SQL/REST, SMS, app and all protected paths remain separate.")
+
+    if os.environ.get("TEST_SPARK_BANK_SSO")=="true":
+        # Synthetic TOTP secret only; transferred privately between disposable fixtures.
+        with open('/tmp/spark-bank-fixture.json','w') as f: json.dump({'id':claims(upgraded)['sub'],'factor_id':fid,'totp':secret},f)

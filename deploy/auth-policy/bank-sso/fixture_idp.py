@@ -19,7 +19,7 @@ SECRET=os.environ["TEST_BANK_CLIENT_SECRET"]
 codes={}; lock=threading.Lock()
 def sign(nonce):
     header=b64(json.dumps({"alg":"RS256","kid":"fixture-key","typ":"JWT"},separators=(",",":")).encode())
-    body=b64(json.dumps({"iss":ISSUER,"aud":CLIENT,"sub":"bank-fixture-employee","iat":int(time.time()),"exp":int(time.time())+120,"nonce":nonce},separators=(",",":")).encode())
+    body=b64(json.dumps({"iss":ISSUER,"aud":CLIENT,"sub":"bank-fixture-employee","employee_id":"001234","iat":int(time.time()),"exp":int(time.time())+120,"nonce":nonce},separators=(",",":")).encode())
     message=(header+"."+body).encode(); digest=hashlib.sha256(message).digest()
     di=bytes.fromhex("3031300d060960864801650304020105000420")+digest
     em=b"\x00\x01"+b"\xff"*(key_bytes-len(di)-3)+b"\x00"+di
@@ -35,7 +35,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if u.path=="/jwks":return self.json({"keys":[{"kty":"RSA","alg":"RS256","kid":"fixture-key","use":"sig","n":enc_int(n),"e":enc_int(e)}]})
         if u.path=="/connect/authorize":
             val=lambda k:q.get(k,[""])[0]
-            if any([val("client_id")!=CLIENT,val("redirect_uri")!=REDIRECT,val("response_type")!="code",val("scope")!="openid",val("code_challenge_method")!="S256",not val("state"),not val("nonce"),not val("code_challenge")]):return self.json({"error":"invalid"},400)
+            if any([val("client_id")!=CLIENT,val("redirect_uri")!=REDIRECT,val("response_type")!="code",val("scope") not in ("openid","openid profile"),val("code_challenge_method")!="S256",not val("state"),not val("nonce"),not val("code_challenge")]):return self.json({"error":"invalid"},400)
             code=secrets.token_urlsafe(32)
             with lock:codes[code]=(val("nonce"),val("code_challenge"))
             self.send_response(303);self.send_header("Location",REDIRECT+"?"+urllib.parse.urlencode({"code":code,"state":val("state")}));self.end_headers();return

@@ -129,7 +129,7 @@ acl="$(docker exec "$pg_id" psql -U postgres -At -v ON_ERROR_STOP=1 -c "select r
 echo "Native-code migration and ACL: PASS"
 
 probe_id="$(docker create --pull=never -i --name "$net-probe" --network "$net_id" --memory 256m \
-  "${probetlsargs[@]}" -e "TEST_NATIVE_PASSWORD_CODE_KEY=$key" -e "TEST_COMBINED_NATIVE_MFA=${TEST_COMBINED_NATIVE_MFA:-false}" -e "TEST_SPARK_L2_ARGON2=${TEST_SPARK_L2_ARGON2:-false}" --entrypoint python3 "$py" -B -)"
+  "${probetlsargs[@]}" -e "TEST_NATIVE_PASSWORD_CODE_KEY=$key" -e "TEST_SPARK_BANK_SSO=${TEST_SPARK_BANK_SSO:-false}" -e "TEST_COMBINED_NATIVE_MFA=${TEST_COMBINED_NATIVE_MFA:-false}" -e "TEST_SPARK_L2_ARGON2=${TEST_SPARK_L2_ARGON2:-false}" --entrypoint python3 "$py" -B -)"
 docker start -a -i "$probe_id" <"$here/probe.py"
 [[ "$(docker inspect --format '{{.State.ExitCode}}' "$probe_id")" == 0 ]] || { echo "FAIL: native code HTTP probe"; exit 1; }
 if [[ "${TEST_SPARK_L2_ARGON2:-false}" == "true" ]]; then
@@ -144,16 +144,49 @@ fi
 if [[ "${TEST_SPARK_BANK_SSO:-false}" == true ]]; then
   docker exec -i "$pg_id" psql -U postgres -d postgres -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
 DO $spark$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='supabase_auth_admin') THEN CREATE ROLE supabase_auth_admin NOLOGIN; END IF; END $spark$;
-CREATE TABLE public.profiles(user_id uuid PRIMARY KEY,is_active boolean NOT NULL);
+CREATE TABLE public.profiles(user_id uuid PRIMARY KEY,is_active boolean NOT NULL,account_status text NOT NULL,mfa_method text);
+CREATE TABLE public.custom_mfa_factors(user_id uuid,factor_type text,factor_status text);
+CREATE SCHEMA IF NOT EXISTS private;
+CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $sql$ SELECT coalesce(current_setting('request.jwt.claims',true),'{}')::jsonb $sql$;
+CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $sql$ SELECT (auth.jwt()->>'sub')::uuid $sql$;
+CREATE FUNCTION private.evaluate_current_auth_access() RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $sql$ SELECT jsonb_build_object('access_level','FULL','reason_code','AUTHORIZED','mfa_required',false,'is_admin',true) $sql$;
+CREATE FUNCTION private.has_active_login_sms_mfa_grant_impl(uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $sql$ SELECT false $sql$;
 SQL
   docker exec -i "$pg_id" psql -U postgres -d postgres -v ON_ERROR_STOP=1 >/dev/null <"$here/../../../supabase/migrations/20261227190000_bank_sso_profile_admission.sql"
-  actor="$(docker exec "$pg_id" psql -U postgres -Atc "select id from auth.users where deleted_at is null order by created_at limit 1")"
+  docker cp "$probe_id:/tmp/spark-bank-fixture.json" "$tlsdir/bank-user.json"
+  chmod 600 "$tlsdir/bank-user.json"
+  actor="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["id"])' "$tlsdir/bank-user.json")"
+  # The fixture has a deliberately minimal evaluator; substitute only the two fingerprint constants in this disposable copy.
+  fingerprint="$(docker exec "$pg_id" psql -U postgres -Atc "select encode(sha256(convert_to(rtrim(pg_get_functiondef('private.evaluate_current_auth_access()'::regprocedure),chr(13)||chr(10)),'UTF8')),'hex')")"
+  [[ "$fingerprint" =~ ^[0-9a-f]{64}$ ]]
+  sed -e "s/b8bad8049fac2d4a970d49fc43bb43c062d1887994ca1338f6eb947f00285bc6/$fingerprint/g" -e "s/30322ae6def83d5b822168c0eec25611e6c2e897abac29c8f0c954d54915af42/$fingerprint/g" "$bankhere/mandatory_local_mfa.sql" | docker exec -i "$pg_id" psql -U postgres -v ON_ERROR_STOP=1 >/dev/null
   [[ "$actor" =~ ^[0-9a-f-]{36}$ ]] || { echo "Missing synthetic user"; exit 1; }
-  docker exec "$pg_id" psql -U postgres -v ON_ERROR_STOP=1 -c "insert into public.profiles values ('$actor',true)" >/dev/null
-  [[ "$(docker exec "$pg_id" psql -U postgres -Atc "select count(*)=3 and bool_and(relrowsecurity) from pg_class where oid in ('auth.spark_bank_sso_config'::regclass,'auth.spark_bank_sso_links'::regclass,'auth.spark_bank_sso_flows'::regclass)")" == t ]]
+  docker exec "$pg_id" psql -U postgres -v ON_ERROR_STOP=1 -c "insert into public.profiles values ('$actor',true,'ACTIVE','totp')" >/dev/null
+  [[ "$(docker exec "$pg_id" psql -U postgres -Atc "select count(*)=4 and bool_and(relrowsecurity) from pg_class where oid in ('auth.spark_bank_sso_config'::regclass,'auth.spark_bank_sso_links'::regclass,'auth.spark_bank_sso_flows'::regclass,'auth.spark_bank_sso_sessions'::regclass)")" == t ]]
   bank_probe_id="$(docker create --pull=never -i --name "$net-bank-probe" --network "$net_id" --memory 256m \
-    "${probetlsargs[@]}" -e "TEST_BANK_ADMIN_KEY=$bank_admin" -e "TEST_BANK_CLIENT_SECRET=$bank_secret" -e "TEST_BANK_ACTOR=$actor" --entrypoint python3 "$py" -B -)"
+    "${probetlsargs[@]}" --user 0:0 -v "$tlsdir/bank-user.json:/fixture/bank-user.json:ro" -e "TEST_BANK_ADMIN_KEY=$bank_admin" -e "TEST_BANK_CLIENT_SECRET=$bank_secret" -e "TEST_BANK_ACTOR=$actor" --entrypoint python3 "$py" -B -)"
   docker start -a -i "$bank_probe_id" <"$bankhere/runtime_probe.py"
   [[ "$(docker inspect --format '{{.State.ExitCode}}' "$bank_probe_id")" == 0 ]] || { echo "FAIL: bank OIDC runtime"; exit 1; }
+  docker cp "$bank_probe_id:/tmp/sso-claims.json" "$tlsdir/sso-claims.json"
+  before="$(python3 -c 'import json,sys;print(json.dumps(json.load(open(sys.argv[1]))["before"]))' "$tlsdir/sso-claims.json")"
+  after="$(python3 -c 'import json,sys;print(json.dumps(json.load(open(sys.argv[1]))["after"]))' "$tlsdir/sso-claims.json")"
+  docker exec -i "$pg_id" psql -U postgres -v ON_ERROR_STOP=1 -v before="$before" -v after="$after" <<'SQL'
+BEGIN;
+SELECT set_config('request.jwt.claims', :'before', true) IS NOT NULL AS fixture_loaded \gset
+SELECT (private.evaluate_current_auth_access()->>'access_level'='RESTRICTED' AND private.evaluate_current_auth_access()->>'next_step'='verify_mfa') AS restricted \gset
+\if :restricted
+\echo BANK_SSO_BEFORE_MFA_DENIED
+\else
+\quit 5
+\endif
+SELECT set_config('request.jwt.claims', :'after', true) IS NOT NULL AS fixture_loaded \gset
+SELECT private.evaluate_current_auth_access()->>'access_level'='FULL' AS full_access \gset
+\if :full_access
+\echo BANK_SSO_AFTER_LOCAL_MFA_FULL
+\else
+\quit 6
+\endif
+ROLLBACK;
+SQL
 fi
 echo "Disposable native code backend acceptance complete (not ASVS certification)."
