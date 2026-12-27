@@ -6,7 +6,6 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEven
 import {
   ArrowLeft,
   BarChart3,
-  Check,
   ChevronRight,
   Eye,
   EyeOff,
@@ -130,7 +129,6 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberIdentifier, setRememberIdentifier] = useState(true);
   const [loading, setLoading] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<'checking' | 'connected' | 'disconnected'>('checking');
   const [authConfig, setAuthConfig] = useState<PublicAuthConfig | null>(null);
@@ -244,18 +242,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode
     void loadAuthConfig();
   }, [loadAuthConfig]);
 
-  useEffect(() => {
-    try {
-      const savedIdentifier = localStorage.getItem('spark_login_identifier');
-      const savedMethod = localStorage.getItem('spark_login_method') as CredentialMethod | null;
-      if (savedIdentifier) setIdentifier(savedIdentifier);
-      if (savedMethod === 'username' || savedMethod === 'email' || savedMethod === 'phone') {
-        setCredentialMethod(savedMethod);
-      }
-    } catch {
-      // Hardened/private contexts may deny storage access; login still works.
-    }
-  }, []);
+
 
   useEffect(() => {
     if (phoneOtpResendSeconds <= 0) return;
@@ -333,17 +320,6 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode
       }
 
       await recordBrowserLoginConnection();
-      try {
-        if (rememberIdentifier) {
-          localStorage.setItem('spark_login_identifier', identifier.trim());
-          localStorage.setItem('spark_login_method', credentialMethod);
-        } else {
-          localStorage.removeItem('spark_login_identifier');
-          localStorage.removeItem('spark_login_method');
-        }
-      } catch {
-        // Remembering the identifier is optional and must never block authentication.
-      }
       onSuccess();
     } catch {
       toast.error('در حال حاضر امکان ورود وجود ندارد.');
@@ -829,11 +805,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode
 
                         <div className="spark-reference-options">
                           <button type="button" className="spark-reference-link" onClick={openRecovery}>رمز عبور خود را فراموش کرده‌ام؟</button>
-                          <label className="spark-reference-check">
-                            <input type="checkbox" checked={rememberIdentifier} onChange={event => setRememberIdentifier(event.target.checked)} />
-                            <span className="spark-reference-checkbox"><Check /></span>
-                            <span>مرا به خاطر بسپار</span>
-                          </label>
+
                         </div>
 
                         <button type="submit" className="spark-reference-submit" disabled={loading}>

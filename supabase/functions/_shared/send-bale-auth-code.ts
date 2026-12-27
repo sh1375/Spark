@@ -234,7 +234,7 @@ export async function sendBaleAuthCode(options: SendBaleAuthCodeOptions): Promis
 
     try {
       const baleResp = await fetch(`https://tapi.bale.ai/bot${botToken}/sendMessage`, {
-        method: "POST",
+        method: "POST", redirect: "error",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           chat_id: mapping.bale_chat_id,

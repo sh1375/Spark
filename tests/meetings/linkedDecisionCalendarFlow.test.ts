@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { transform } from 'esbuild';
-import { agendaItemsForSave, linkedDecisionAgendaTitle, type PickerDecision } from '../../src/lib/linkedAgendaDecisions';
+import { agendaItemsForSave, linkedDecisionAgendaTitle, linkedDecisionAgendaDescription, type PickerDecision } from '../../src/lib/linkedAgendaDecisions';
 
 const decision: PickerDecision = {
   id: '10000000-0000-4000-8000-000000000001', minute_id: '20000000-0000-4000-8000-000000000001',
@@ -28,7 +28,7 @@ for (const mode of ['calendar', 'request'] as const) {
   function form(manualOpen = false) {
     let enabled = false, index = 0, items: any[] = [];
     const states: any[] = mode === 'request' ? [manualOpen] : [];
-    const sandbox: any = { h, Fragment: 'Fragment', crypto, linkedDecisionAgendaTitle,
+    const sandbox: any = { h, Fragment: 'Fragment', crypto, linkedDecisionAgendaTitle, linkedDecisionAgendaDescription,
       useState(initial: any) { const key = index++; if (!(key in states)) states[key] = initial;
         return [states[key], (value: any) => states[key] = typeof value === 'function' ? value(states[key]) : value]; },
       ...Object.fromEntries(['AgendaDecisionPicker', 'LinkedDecisionDialog', 'ReorderableAgendaList',

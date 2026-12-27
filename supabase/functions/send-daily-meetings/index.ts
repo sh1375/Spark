@@ -760,17 +760,17 @@ Deno.serve(withCors(async (req: Request) => {
 
             try {
               const res = await fetch(`https://tapi.bale.ai/bot${botToken}/sendMessage`, {
-                method: "POST",
+                method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000),
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ chat_id: chatId, text: baleMessage }),
               });
               if (res.ok) baleSent++;
               else {
-                const errBody = await res.text().catch(() => "");
-                console.warn("[daily-meetings] Bale send failed for %s: HTTP %s %s", report.user_id, res.status, errBody.slice(0, 100));
+                await res.body?.cancel().catch(() => undefined);
+                console.warn("[daily-meetings] Bale send failed: HTTP %s", res.status);
               }
             } catch (e: any) {
-              console.warn("[daily-meetings] Bale network error for %s: %s", report.user_id, e?.message);
+              console.warn("[daily-meetings] Bale network error");
             }
           }
         }

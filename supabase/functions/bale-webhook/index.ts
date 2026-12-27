@@ -120,7 +120,7 @@ Deno.serve(async (req: Request) => {
 async function sendMessage(token: string, chatId: number | string, text: string): Promise<void> {
   try {
     const res = await fetch(`https://tapi.bale.ai/bot${token}/sendMessage`, {
-      method: "POST",
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: chatId, text }),
     });

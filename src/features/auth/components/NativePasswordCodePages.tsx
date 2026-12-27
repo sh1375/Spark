@@ -16,8 +16,7 @@ export function NativeLoginAmbient(){
 export function NativePasswordOriginPage(){
   const [request]=useState(getNativeAuthRequest);
   const c=nativeCodeConfig();
-  const [identifier,setIdentifier]=useState(()=>{try{return request?localStorage.getItem('spark_login_identifier')??'':'';}catch{return '';}});
-  const [remember,setRemember]=useState(true);
+  const [identifier,setIdentifier]=useState('');
   const [password,setPassword]=useState('');
   const [show,setShow]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -32,7 +31,6 @@ export function NativePasswordOriginPage(){
       const {method,identifier:canonical}=inferNativeLoginIdentifier(identifier);
       const status=await authorizeNativePassword(request,method,canonical,password);
       setPassword('');
-      if(status===200){try{if(remember){localStorage.setItem('spark_login_method',method);localStorage.setItem('spark_login_identifier',identifier.trim());}else{localStorage.removeItem('spark_login_method');localStorage.removeItem('spark_login_identifier');}}catch{/* optional */}}
       if(status!==200)setError(status===429?'تعداد تلاش‌ها بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.':status===403?'این روش ورود غیرفعال است.':status===503?'در حال حاضر امکان ورود وجود ندارد.':'شناسه ورود یا رمز عبور صحیح نیست.');
     }catch{setPassword('');setError('در حال حاضر امکان ورود وجود ندارد.');}
     finally{setBusy(false);}
@@ -56,7 +54,6 @@ export function NativePasswordOriginPage(){
           <label className="spark-reference-field"><span>نام کاربری، ایمیل یا شماره موبایل</span><div className="spark-reference-input-wrap"><UserRound className="spark-reference-input-icon"/><input type="text" name="username" value={identifier} onChange={e=>setIdentifier(e.target.value)} placeholder="شناسه ورود خود را وارد کنید" autoComplete="username" autoCapitalize="none" spellCheck={false} aria-describedby="spark-native-identifier-hint" dir="ltr" disabled={busy} maxLength={256} required /></div></label>
           <p id="spark-native-identifier-hint" className="spark-native-identifier-hint">{identifier.trim()? `نوع شناسه: ${labels[detected.method]}`:'نوع شناسه به‌صورت خودکار تشخیص داده می‌شود.'}</p>
           <label className="spark-reference-field"><span>رمز عبور</span><div className="spark-reference-input-wrap"><KeyRound className="spark-reference-input-icon"/><input type={show?'text':'password'} name="password" autoComplete="current-password" value={password} dir="ltr" onChange={e=>setPassword(e.target.value)} disabled={busy} required/><button type="button" className="spark-reference-eye" onClick={()=>setShow(v=>!v)} aria-label={show?'مخفی کردن رمز عبور':'نمایش رمز عبور'}>{show?<EyeOff/>:<Eye/>}</button></div></label>
-          <label className="spark-reference-check"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/><span className="spark-reference-checkbox" aria-hidden="true"/><span>مرا به خاطر بسپار</span></label>
           {error&&<p role="alert">{error}</p>}
           <button type="submit" className="spark-reference-submit" disabled={busy} aria-busy={busy}>{busy?<><LoaderCircle className="spark-spin"/><span>در حال ورود...</span></>:<span>ورود</span>}</button>
         </form>:<p role="alert">درخواست ورود معتبر نیست. از سامانه دوباره شروع کنید.</p>}

@@ -4,6 +4,7 @@ import { createHash, createHmac, pbkdf2Sync } from "node:crypto";
 import { test } from "node:test";
 import { hashStoredOtp, cappedOtpExpiry, OTP_PBKDF2_ITERATIONS, randomUnusableOtpDigest } from "../../supabase/functions/_shared/otpPasswordHash.ts";
 import { allowedOutboundOrigin } from "../../supabase/functions/_shared/outboundOriginPolicy.ts";
+import { allowedSmsOrigin } from "../../supabase/functions/_shared/smsTransport.ts";
 import { isContextPassword } from "../../supabase/functions/_shared/contextPasswords.ts";
 
 const challenge = "d5777361-8c03-4c64-98b7-dcac5cee1427";
@@ -54,4 +55,11 @@ test("issuance and verification use the coordinated KDF and retain rate boundari
   assert.match(read("supabase/functions/unified-recovery/index.ts"), /Math\.min\(configuredOtpTtl, 600\)/);
   assert.match(read("supabase/functions/custom-mfa/index.ts"), /expires_at: expiresAt/);
   assert.match(read("deploy/spark-cli/lib/install-platform-b.sh"), /base-uri 'none'/);
+});
+
+test("SMS sender cannot transmit credentials or messages to unapproved origins", () => {
+  assert.ok(allowedSmsOrigin("https://api.sms.ir/v1/send/likeToLike"));
+  assert.ok(allowedSmsOrigin("https://rahyabbulk.ir:8443/path"));
+  assert.ok(allowedSmsOrigin("https://bank-sms.example/path", "https://bank-sms.example"));
+  for (const bad of ["http://api.sms.ir/x", "https://api.sms.ir.evil.test/x", "https://api.sms.ir:444/x", "https://u:p@api.sms.ir/x", "https://api.sms.ir/x#frag", "https://bank-sms.example/path"]) assert.equal(allowedSmsOrigin(bad), false, bad);
 });

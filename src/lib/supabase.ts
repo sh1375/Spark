@@ -7,6 +7,9 @@ import { browserSessionIdentity, purgeBrowserSession, clearBrowserNotifications,
 // internal IP or public DNS name. In the browser, Supabase APIs are always
 // reached through the same origin that served the frontend. The reverse-proxy
 // chain then routes /auth, /rest, /storage, /realtime and /functions internally.
+// Purge the old app-managed remembered identifier on both application and Auth origins.
+// Browser/password-manager autofill remains available through standard autocomplete.
+try { localStorage.removeItem('spark_login_identifier'); localStorage.removeItem('spark_login_method'); } catch { /* storage unavailable */ }
 const supabaseUrl = window.location.origin;
 const isolatedAuthOrigin = nativeCodeConfig()?.authOrigin === window.location.origin;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;

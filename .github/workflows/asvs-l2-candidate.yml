@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: '24'
       - run: |
-          node --test tests/auth/asvsL2OtpPolicy.test.ts tests/audit/asvsPasswordAndUrl.test.mjs tests/spark/aiPolicy.test.ts tests/phase5/phase5EdgeGateCoverage.test.ts tests/phase5/phase5SessionIssuers.test.ts tests/audit/attachmentCleanupAuthorization.test.mjs tests/audit/edgeAuthorizationBoundaries.test.mjs
+          node --test tests/auth/asvsL2OtpPolicy.test.ts tests/auth/sessionBoundary.test.ts tests/audit/asvsPasswordAndUrl.test.mjs tests/spark/aiPolicy.test.ts tests/phase5/phase5EdgeGateCoverage.test.ts tests/phase5/phase5SessionIssuers.test.ts tests/audit/attachmentCleanupAuthorization.test.mjs tests/audit/edgeAuthorizationBoundaries.test.mjs
           python3 -m py_compile deploy/document-scanner/inspect_file.py deploy/auth-policy/prepare_upstream.py
           bash -n deploy/spark-cli/lib/install-platform-b.sh
       - run: npm ci --ignore-scripts

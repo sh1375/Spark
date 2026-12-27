@@ -5,6 +5,7 @@ export const NOTIFICATION_SESSION_CACHE = 'spark-notification-session-v1';
 export const NOTIFICATION_EVENTS_CACHE = 'spark-notification-events-v1';
 const privateKeys = new Set([
   'selectedMinuteId', 'spark_call_intent', 'user_status', 'spark_navigation_scope',
+  'spark_login_identifier', 'spark_login_method',
 ]);
 const privatePrefixes = [
   'urgent_dismissed_', 'dismissed_mentions_conv_', 'dismissed_mentions_ch_',
