@@ -324,11 +324,18 @@ export function PortalConfigPage({ currentUserId }: Props) {
 
       case 'authenticator_users':
         return (
-          <SectionCard title="مدیریت Authenticator کاربران" icon={Shield} color="blue">
-            <Suspense fallback={<p>در حال بارگذاری مدیریت Authenticator…</p>}>
-              <SecurityAdminTotp />
+          <div className="space-y-5" dir="rtl">
+            <div className={configTheme.card+" p-4 sm:p-5"}>
+              <h3 className={configTheme.title+" flex items-center gap-2"}><Shield className="w-5 h-5 text-violet-600" />احراز هویت دومرحله‌ای (MFA)</h3>
+              <p className={configTheme.muted+" mt-1"}>سیاست سازمانی، روش‌های TOTP و پیامک، کدهای بازیابی و مدیریت عامل‌های احراز هویت کاربران.</p>
+            </div>
+            <Suspense fallback={<div className="py-8 text-center text-xs text-slate-400">در حال بارگذاری تنظیمات MFA...</div>}>
+              {canAccessConfigSection('security', isAdmin, userPermissions, isSecurityAdmin) && <SecuritySettingsConsole key="mfa" section="mfa" />}
+              <SectionCard title="مدیریت Authenticator کاربران" icon={Shield} color="blue">
+                <SecurityAdminTotp />
+              </SectionCard>
             </Suspense>
-          </SectionCard>
+          </div>
         );
 
       case 'security':
@@ -354,12 +361,12 @@ export function PortalConfigPage({ currentUserId }: Props) {
           <div className="space-y-5" dir="rtl">
             <div className={configTheme.card+" p-4 sm:p-5"}>
               <h3 className={configTheme.title+" flex items-center gap-2"}><Shield className="w-5 h-5 text-blue-600" />روش‌های ورود و احراز هویت</h3>
-              <p className={configTheme.muted+" mt-1"}>مدیریت ورود با شناسه، پیامک، SSO سازمانی، ثبت‌نام، بازیابی، احراز هویت دومرحله‌ای و سیاست نشست.</p>
+              <p className={configTheme.muted+" mt-1"}>مدیریت ورود با شناسه، پیامک، SSO سازمانی، ثبت‌نام، بازیابی و سیاست نشست. تنظیمات MFA در صفحه اختصاصی احراز هویت دومرحله‌ای قرار دارند.</p>
             </div>
             <Suspense fallback={<div className="py-8 text-center text-xs text-slate-400">در حال بارگذاری روش‌های ورود...</div>}>
               {isSecurityAdmin && <BankSsoPanel />}
               <PhoneAuthCard />
-              <SecuritySettingsConsole />
+              <SecuritySettingsConsole key="login" section="login" />
               <IdentityRepairCard />
             </Suspense>
           </div>

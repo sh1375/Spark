@@ -17,7 +17,7 @@ export const NAV_ITEMS = [
   { key: 'access', label: 'حقوق دسترسی', icon: Lock, sub: [
     { key: 'security', label: 'امنیت و دسترسی' },
     { key: 'login_methods', label: 'روش‌های ورود' },
-    { key: 'authenticator_users', label: 'مدیریت Authenticator کاربران' },
+    { key: 'authenticator_users', label: 'احراز هویت دومرحله‌ای (MFA)' },
     { key: 'server', label: 'دسترسی سرور' },
     { key: 'backup', label: 'پشتیبان‌گیری و بازگردانی' },
   ]},

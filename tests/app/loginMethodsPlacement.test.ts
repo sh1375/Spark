@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { buildSecuritySettingsPatch } from '../../src/features/security-settings/utils/buildSecuritySettingsPatch.ts';
+import type { SecuritySettings } from '../../src/features/security-settings/types/securitySettings.ts';
 import { canAccessConfigSection, CONFIG_SECTION_PERMISSION_KEYS } from '../../src/features/permissions/configPermissions.ts';
 
 test('Login methods uses existing sensitive permission without granting additional access',()=>{
@@ -28,4 +30,21 @@ test('Login controls and SSO are in one access subsection, HR has no SSO panel',
  assert.ok(sso.includes('configTheme'));
  assert.ok(sso.includes('ذخیره بدون فعال‌سازی'));
  assert.ok(sso.includes('تست اتصال OIDC'));
+});
+
+test('MFA section has all MFA controls, with independent safe patches and existing role gate',()=>{
+ const portal=readFileSync('src/components/PortalConfigPage.tsx','utf8');
+ const start=portal.indexOf("case 'authenticator_users':");
+ const mfa=portal.slice(start,portal.indexOf("case 'security':",start));
+ assert.ok(mfa.includes('section="mfa"'));
+ assert.ok(mfa.includes('<SecurityAdminTotp'));
+ const startLogin=portal.indexOf("case 'login_methods':");
+ const login=portal.slice(startLogin,portal.indexOf("case 'server':",startLogin));
+ assert.ok(login.includes('section="login"'));assert.ok(!login.includes('<SecurityAdminTotp'));
+ assert.equal(canAccessConfigSection('authenticator_users',false,{config_view:true},false),false);
+ assert.equal(canAccessConfigSection('authenticator_users',false,{config_view:true},true),true);
+ const current={username_login:true,mfa_policy:'optional',allow_totp_mfa:true,custom_mfa_enabled:false,custom_mfa_allowed_factors:[]} as SecuritySettings;
+ const draft={...current,username_login:false,mfa_policy:'required' as const,custom_mfa_enabled:true,custom_mfa_allowed_factors:['sms']};
+ assert.deepEqual(buildSecuritySettingsPatch(current,draft,'login'),{username_login:false});
+ assert.deepEqual(buildSecuritySettingsPatch(current,draft,'mfa'),{mfa_policy:'required',custom_mfa_enabled:true,custom_mfa_allowed_factors:['sms']});
 });

@@ -4,7 +4,7 @@ import { configTheme } from '../../../components/PortalConfig/configTheme';
 import { Shield, Loader as Loader2, Save, Lock, LogIn, Settings as SettingsIcon, Clock, KeyRound } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { loadSecurityConsoleState, saveSecuritySettingsPatch } from '../services/securitySettingsService';
-import { buildSecuritySettingsPatch, isPatchEmpty } from '../utils/buildSecuritySettingsPatch';
+import { buildSecuritySettingsPatch, isPatchEmpty, type SecuritySettingsSection } from '../utils/buildSecuritySettingsPatch';
 import { validateSecuritySettings } from '../utils/validateSecuritySettings';
 import { SECURITY_ERROR_MESSAGES, type SecurityConsoleState, type SecuritySettings, type SecuritySettingsPatch, type MfaPolicy } from '../types/securitySettings';
 import { MfaPolicyImpactCard } from './MfaPolicyImpactCard';
@@ -20,7 +20,9 @@ interface ConflictSnapshot {
   draft: SecuritySettings;
 }
 
-export function SecuritySettingsConsole() {
+export function SecuritySettingsConsole({ section = 'all' }: { section?: SecuritySettingsSection }) {
+  const showLogin = section !== 'mfa';
+  const showMfa = section !== 'login';
   const liveRefreshRef = useLiveData(LIVE_DATA.config, async () => { if (saving || (draft && state?.settings && JSON.stringify(draft) !== JSON.stringify(state.settings))) return; await loadState(); });
   const [state, setState] = useState<SecurityConsoleState | null>(null);
   const [draft, setDraft] = useState<SecuritySettings | null>(null);
@@ -62,7 +64,7 @@ export function SecuritySettingsConsole() {
   const handleSave = useCallback(async () => {
     if (!draft || !state?.settings) return;
 
-    const patch = buildSecuritySettingsPatch(state.settings, draft);
+    const patch = buildSecuritySettingsPatch(state.settings, draft, section);
     patchRef.current = patch;
 
     if (isPatchEmpty(patch)) {
@@ -93,7 +95,7 @@ export function SecuritySettingsConsole() {
     }
 
     setStepUpOpen(true);
-  }, [draft, state, confirmRequired, hasVerifiedTotp, isRequiredTransition]);
+  }, [draft, state, confirmRequired, hasVerifiedTotp, isRequiredTransition, section]);
 
   const handleStepUpSuccess = useCallback(async () => {
     setStepUpOpen(false);
@@ -177,7 +179,7 @@ export function SecuritySettingsConsole() {
 
   if (!draft) return null;
 
-  const showImpact = isRequiredTransition();
+  const showImpact = showMfa && isRequiredTransition();
 
   return (
     <div className="space-y-5" dir="rtl">
@@ -206,12 +208,15 @@ export function SecuritySettingsConsole() {
         </div>
       )}
 
+      {showLogin && <>
       <SectionCard title="روش‌های ورود" icon={LogIn}>
         <ToggleRow label="ورود با نام کاربری" value={draft.username_login} onChange={(v) => setDraft({ ...draft, username_login: v })} />
         <ToggleRow label="ورود با ایمیل" value={draft.email_login} onChange={(v) => setDraft({ ...draft, email_login: v })} />
         <ToggleRow label="ورود با موبایل و رمز عبور" value={draft.phone_login} onChange={(v) => setDraft({ ...draft, phone_login: v })} />
       </SectionCard>
+      </>}
 
+      {showMfa && <>
       <SectionCard title="سیاست احراز هویت دومرحله‌ای" icon={Shield}>
         <div className="space-y-3">
           <div>
@@ -288,6 +293,10 @@ export function SecuritySettingsConsole() {
         </p>
       </SectionCard>
 
+      <SectionCard title="کدهای بازیابی MFA" icon={KeyRound}>
+        <ReadonlyToggle label="کدهای بازیابی" value={draft.allow_recovery_codes} />
+      </SectionCard>
+
       <MfaPolicyImpactCard impact={state.impact} visible={showImpact} />
 
       {showImpact && (
@@ -303,7 +312,9 @@ export function SecuritySettingsConsole() {
           </span>
         </label>
       )}
+      </>}
 
+      {showLogin && <>
       <SectionCard title="ثبت‌نام" icon={SettingsIcon}>
         <ToggleRow label="ثبت‌نام کاربر جدید" value={draft.registration_enabled} onChange={(v) => setDraft({ ...draft, registration_enabled: v })} />
         <ToggleRow label="تأیید مدیر برای ثبت‌نام" value={draft.registration_requires_admin_approval} onChange={(v) => setDraft({ ...draft, registration_requires_admin_approval: v })} />
@@ -374,13 +385,13 @@ export function SecuritySettingsConsole() {
           <NumberRow label="حداکثر تلاش بازیابی" value={draft.recovery_max_attempts} min={1} max={20} onChange={(v) => setDraft({ ...draft, recovery_max_attempts: v })} />
           <NumberRow label="عمر توکن تغییر رمز (ثانیه)" value={draft.recovery_reset_token_ttl_seconds} min={60} max={1800} onChange={(v) => setDraft({ ...draft, recovery_reset_token_ttl_seconds: v })} />
         </div>
-        <ReadonlyToggle label="کدهای بازیابی" value={draft.allow_recovery_codes} />
         <p className="text-xs text-gray-500 dark:text-gray-400">
           آمادگی Provider، Template و Originهای مجاز همچنان از کارت پیکربندی ورود/بازیابی تلفنی کنترل می‌شود.
         </p>
       </SectionCard>
 
       <MalformedPhoneCleanupPanel />
+      </>}
 
       <div className="flex justify-end">
         <button
@@ -394,7 +405,7 @@ export function SecuritySettingsConsole() {
         </button>
       </div>
 
-      <SecuritySettingsHistory history={state.recent_history} />
+      <SecuritySettingsHistory history={state.recent_history} section={section} />
     </div>
   );
 }

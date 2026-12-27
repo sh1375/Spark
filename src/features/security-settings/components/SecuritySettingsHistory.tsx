@@ -1,18 +1,21 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, History, Clock } from 'lucide-react';
 import type { SecurityHistoryEntry } from '../types/securitySettings';
+import type { SecuritySettingsSection } from '../utils/buildSecuritySettingsPatch';
+import { configTheme } from '../../../components/PortalConfig/configTheme';
 
 interface Props {
   history: SecurityHistoryEntry[];
+  section?: SecuritySettingsSection;
 }
 
-export function SecuritySettingsHistory({ history }: Props) {
+export function SecuritySettingsHistory({ history, section = 'all' }: Props) {
   const [open, setOpen] = useState(false);
 
   if (history.length === 0) return null;
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 overflow-hidden">
+    <div className={configTheme.card}>
       <button
         type="button"
         onClick={() => setOpen(!open)}
@@ -21,7 +24,7 @@ export function SecuritySettingsHistory({ history }: Props) {
         <div className="flex items-center gap-2">
           <History className="w-4 h-4 text-gray-500" />
           <h4 className="text-sm font-semibold text-gray-800 dark:text-white">
-            تاریخچه تغییرات امنیتی
+            تاریخچه نسخه‌های سیاست امنیتی
           </h4>
           <span className="text-xs text-gray-400">({history.length} رکورد)</span>
         </div>
@@ -45,11 +48,11 @@ export function SecuritySettingsHistory({ history }: Props) {
                 {entry.change_reason || 'بدون دلیل ذکر شده'}
               </p>
               <div className="flex flex-wrap gap-1.5">
-                <PolicyBadge label="MFA" value={entry.mfa_policy} />
-                <LoginBadge label="نام کاربری" enabled={entry.username_login} />
-                <LoginBadge label="ایمیل" enabled={entry.email_login} />
-                <LoginBadge label="تلفن" enabled={entry.phone_login} />
-                <LoginBadge label="TOTP" enabled={entry.allow_totp_mfa} />
+                {section !== "login" && <PolicyBadge label="MFA" value={entry.mfa_policy} />}
+                {section !== "mfa" && <LoginBadge label="نام کاربری" enabled={entry.username_login} />}
+                {section !== "mfa" && <LoginBadge label="ایمیل" enabled={entry.email_login} />}
+                {section !== "mfa" && <LoginBadge label="تلفن" enabled={entry.phone_login} />}
+                {section !== "login" && <LoginBadge label="TOTP" enabled={entry.allow_totp_mfa} />}
               </div>
             </div>
           ))}
