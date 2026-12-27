@@ -80,7 +80,7 @@ function upgrade(req:Request,url:URL,origin:string|null):Response{
       const destination=direction==="in"?up:down;
       if(!destination||destination.readyState!==WebSocket.OPEN||destination.bufferedAmount+size>MAX_QUEUED_BYTES){close(1013);return}
       // Only after the independent trusted RPC succeeds do we relay anything.
-      destination.send(frame);
+      destination.send(typeof frame==='string'?frame:new Uint8Array(frame).buffer);
     }).catch(()=>close(1011)).finally(()=>{count--;queuedBytes-=size});
   }
   down.binaryType="arraybuffer";
@@ -128,7 +128,7 @@ async function broadcast(req:Request,origin:string|null):Promise<Response>{
     const body=await boundedBody(req);if(!body)return response(413,origin,"Request too large");
     // Authorization is rechecked after buffering the body, directly before forwarding it.
     if(!await verify(token))return response(401,origin,"Session terminated");
-    const upstream=await fetch(upstreamBroadcast,{method:"POST",headers:{"Authorization":header,"apikey":apikey,"Content-Type":contentType},body,redirect:"error",signal:AbortSignal.timeout(8000)});
+    const upstream=await fetch(upstreamBroadcast,{method:"POST",headers:{"Authorization":header,"apikey":apikey,"Content-Type":contentType},body:new Uint8Array(body).buffer,redirect:"error",signal:AbortSignal.timeout(8000)});
     const result=await boundedBody(upstream);
     if(!result||!await verify(token))return response(401,origin,"Session terminated");
     const type=upstream.headers.get("content-type")?.startsWith("application/json")?"application/json":"text/plain;charset=utf-8";
