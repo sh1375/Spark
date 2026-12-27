@@ -1,8 +1,7 @@
 // Keep provider credentials and methods inside a fixed HTTPS origin. A token
 // is a single path component; reject separators, escapes and control characters.
-const BALE_METHODS = new Set([
-  "getMe", "getWebhookInfo", "setWebhook", "deleteWebhook", "getUpdates", "sendMessage",
-]);
+import { BALE_ADMIN_METHODS } from "./baleBotAdminPolicy.ts";
+const BALE_METHODS = BALE_ADMIN_METHODS;
 
 export function baleBotApiUrl(rawToken: unknown, method: unknown): string | null {
   if (typeof rawToken !== "string" || rawToken.length > 256 ||

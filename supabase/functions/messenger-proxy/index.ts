@@ -1,3 +1,4 @@
+import { BALE_EXTRA_METHODS, normalizeBaleAdminParams, projectBaleAdminResult, readBoundedJson } from "../_shared/baleBotAdminPolicy.ts";
 import { baleBotApiUrl } from "../_shared/baleUrls.ts";
 import { allowedOutboundOrigin } from "../_shared/outboundOriginPolicy.ts";
 import { telegramBotApiUrl } from "../_shared/telegramUrls.ts";
@@ -150,7 +151,7 @@ Deno.serve(withCors(async (req) => {
     let payload: any;
 
     try {
-      payload = await req.json();
+      payload = await readBoundedJson(req, 32768);
     } catch {
       return json({
         ok: false,
@@ -168,7 +169,7 @@ Deno.serve(withCors(async (req) => {
       }, 400);
     }
 
-    if (typeof method !== 'string' || !ALLOWED_METHODS.has(method)) {
+    if (typeof method !== 'string' || (!ALLOWED_METHODS.has(method) && !(channel === 'bale' && BALE_EXTRA_METHODS.has(method)))) {
       return json({
         ok: false,
         description: 'method مجاز نیست',
@@ -193,6 +194,12 @@ Deno.serve(withCors(async (req) => {
           description: 'حجم params زیاد است',
         }, 400);
       }
+    }
+
+    if (channel === "bale" && method !== "testSupabaseConnection") {
+      const safe = normalizeBaleAdminParams(method, params);
+      if (!safe) return json({ok:false, description:"پارامترهای درخواست بله معتبر نیستند."},400);
+      params = safe;
     }
 
     const authResult = await requireFullAuthAccess(req);
@@ -233,7 +240,7 @@ Deno.serve(withCors(async (req) => {
 
     const { data: cfg, error: cfgErr } = await admin
       .from('social_channel_configs')
-      .select('bot_token, ext_supabase_url, ext_supabase_service_key, webhook_secret')
+      .select('bot_token, ext_supabase_url, ext_supabase_service_key, webhook_secret, webhook_url')
       .eq('channel', channel)
       .maybeSingle();
 
@@ -265,8 +272,9 @@ Deno.serve(withCors(async (req) => {
       // Bale documents only the URL parameter, not Telegram's secret-token header.
       if (channel === "bale") {
         if (Deno.env.get("BALE_VERIFIED_GATEWAY") !== "true") {
-          return json({ ok: false, description: "BALE_GATEWAY_REQUIRED" }, 503);
+          return json({ ok: false, description: "درگاه احرازشده دریافت پیام بله روی سرور آماده نیست.", code: "BALE_GATEWAY_REQUIRED" }, 503);
         }
+        if (typeof cfg?.webhook_url !== "string" || trimTrailingSlash(cfg.webhook_url.trim()) !== trimTrailingSlash(params.url.trim())) return json({ok:false,description:"ابتدا نشانی مجاز وب‌هوک را در تنظیمات ذخیره کنید."},400);
         const callback = new URL(params.url);
         callback.pathname = ALLOWED_WEBHOOK_PATHS.bale;
         params = { url: callback.toString() };
@@ -400,6 +408,35 @@ Deno.serve(withCors(async (req) => {
         ok: false,
         description: 'خطای شبکه در اتصال به API پیام‌رسان',
       }, 502);
+    }
+
+    if (channel === "bale") {
+      let response: unknown;
+      try { response = await readBoundedJson(upstream, 262144); }
+      catch { return json({ok:false, description:"پاسخ معتبر از API بله دریافت نشد.",upstream_status:upstream.status},502); }
+      const result = response as {ok?:boolean; result?:unknown; error_code?:number} | null;
+      if (!upstream.ok || result?.ok !== true) {
+        const status = Number.isSafeInteger(result?.error_code) ? result?.error_code : upstream.status;
+        const description = status===401 ? "توکن بازو نامعتبر است." : status===429 ? "محدودیت درخواست بله؛ بعداً تلاش کنید." : status===403 ? "بله اجازه انجام این عملیات را نمی‌دهد." : status===404 || status===501 ? "این متد در نسخه فعلی API بازو در دسترس نیست." : status===409 && method==="getUpdates" ? "وب‌هوک فعال است؛ دریافت مستقیم آپدیت در دسترس نیست." : "درخواست در API بله پذیرفته نشد. پارامترها و مجوز بازو را بررسی کنید.";
+        return json({ok:false,description,upstream_status:status},502);
+      }
+      if (method === "getWebhookInfo") {
+        const info = result.result as {url?:unknown; pending_update_count?:unknown} | null;
+        if (!info || typeof info.url !== "string") return json({ok:false,description:"پاسخ وضعیت وب‌هوک معتبر نیست."},502);
+        const registered = Boolean(info.url);
+        const validation = registered ? validateWebhookUrl("bale",{url:info.url}) : null;
+        // Never return arbitrary provider URLs (including credential-containing paths).
+        const matches = validation?.ok === true;
+        let expectedUrl = "";
+        try {
+          const base = new URL(Deno.env.get("PUBLIC_API_BASE_URL") ?? "https://api.shahrmeeting.ir");
+          if (base.protocol === "https:" && !base.username && !base.password) expectedUrl = base.origin + ALLOWED_WEBHOOK_PATHS.bale;
+        } catch { /* configuration invalid */ }
+        return json({ok:true,result:{url:matches ? new URL(info.url).origin+ALLOWED_WEBHOOK_PATHS.bale : "",registered,matches_config:matches,expected_url:expectedUrl,gateway_ready:Deno.env.get("BALE_VERIFIED_GATEWAY")==="true",pending_update_count:typeof info.pending_update_count==="number"&&Number.isSafeInteger(info.pending_update_count)?info.pending_update_count:null}});
+      }
+      const projected = projectBaleAdminResult(method,result.result);
+      if (projected === null) return json({ok:false,description:"ساختار پاسخ API بله پشتیبانی نمی‌شود."},502);
+      return json({ok:true,result:projected});
     }
 
     const text = await upstream.text();
