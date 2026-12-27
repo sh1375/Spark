@@ -51,7 +51,7 @@ PY
   # Real transaction tests including atomic redemption and role privileges.
   { printf 'begin;\n'; cat "$mig"; cat <<'SQL'
 INSERT INTO private.spark_account_flows(grant_hash,kind,grant_expires_at) VALUES (repeat('a',43),'register',clock_timestamp()+interval '90 seconds');
-DO $
+DO $$
 DECLARE n int;
 BEGIN
  UPDATE private.spark_account_flows SET flow_hash=repeat('b',43),stage='ready' WHERE grant_hash=repeat('a',43) AND kind='reset' AND stage='start';
@@ -61,7 +61,7 @@ BEGIN
  UPDATE private.spark_account_flows SET flow_hash=repeat('c',43) WHERE grant_hash=repeat('a',43) AND stage='start';
  GET DIAGNOSTICS n=ROW_COUNT; IF n<>0 THEN RAISE EXCEPTION 'replay'; END IF;
  IF has_table_privilege('anon','private.spark_account_flows','SELECT') OR has_table_privilege('authenticated','private.spark_account_flows','SELECT') OR has_table_privilege('service_role','private.spark_account_flows','SELECT') THEN RAISE EXCEPTION 'exposed credentials'; END IF;
-END $;
+END $$;
 rollback;
 SQL
   } | db -f - >"$work/db-dry-run.log" 2>&1
