@@ -120,4 +120,4 @@ if os.environ.get("TEST_COMBINED_NATIVE_MFA") == "true":
 
     if os.environ.get("TEST_SPARK_BANK_SSO")=="true":
         # Synthetic TOTP secret only; transferred privately between disposable fixtures.
-        with open('/tmp/spark-bank-fixture.json','w') as f: json.dump({'id':claims(upgraded)['sub'],'factor_id':fid,'totp':secret},f)
+        with open('/tmp/spark-bank-fixture.json','w') as f: json.dump({'id':claims(upgraded)['sub'],'factor_id':fid,'totp':secret,'step':int(time.time())//30},f)

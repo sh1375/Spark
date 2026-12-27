@@ -56,6 +56,7 @@ def claims(token):
     value=token.split(".")[1];return json.loads(base64.urlsafe_b64decode(value+"="*(-len(value)%4)))
 old=session["access_token"];old_claims=claims(old);assert old_claims["aal"]=="aal1"
 fid=fixture["factor_id"];challenge=assert_status(req(AUTH+"/factors/"+fid+"/challenge",{},token=old),200)
+if int(time.time())//30==fixture['step']:time.sleep(31-time.time()%30)
 if time.time()%30>25:time.sleep(6)
 key=base64.b32decode(fixture["totp"].upper()+"="*((8-len(fixture["totp"])%8)%8));digest=hmac.new(key,struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest();off=digest[-1]&15
 pin=str((struct.unpack(">I",digest[off:off+4])[0]&0x7fffffff)%1000000).zfill(6)
