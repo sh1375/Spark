@@ -9,6 +9,7 @@ import toast from 'react-hot-toast';
 import { Toggle, FieldLabel, SecretInput, SectionHeader } from './Shared';
 import { SetupGuide } from './SetupGuide';
 import { BaleBotTools } from './BaleBotTools';
+import { BalePollingPanel } from './BalePollingPanel';
 import { configTheme } from '../PortalConfig/configTheme';
 import { callProxy } from './callProxy';
 import type { ChannelConfig, WebhookInfo } from './types';
@@ -582,6 +583,7 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
             {/* Webhook Manager */}
             <SectionHeader icon={<Webhook className="w-3.5 h-3.5 text-teal-500" />} title="مدیریت Webhook" />
             <BaleWebhookManager key={saving || Boolean(config.bot_token.trim()) ? 'pending' : 'stored'} webhookUrl={config.webhook_url} webhookSecretConfigured={Boolean(config.webhook_secret_configured)} ready={Boolean(config.bot_token_configured) && !loadFailed && !saving && loadedConfig.current === configSnapshot.current && clearFields.size===0} />
+            <BalePollingPanel key={saving || Boolean(config.bot_token.trim()) ? 'pending' : 'stored'} ready={Boolean(config.bot_token_configured) && !loadFailed && !saving && loadedConfig.current === configSnapshot.current && clearFields.size===0} />
 
             {/* Optional params */}
             <SectionHeader
