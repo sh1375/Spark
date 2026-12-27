@@ -47,6 +47,8 @@ echo "Synthetic account and genuine gateway schema seeded"
 # gateway code key or fixture database password exported to Vite.
 (
  cd "$src"
+ # Only generated public static assets; runtime secrets stay mode 0600.
+ umask 022
  VITE_SUPABASE_URL=https://spark-app.localhost:18443 VITE_SUPABASE_ANON_KEY="$anon" VITE_SPARK_NATIVE_PASSWORD_CODE_ENABLED=true VITE_SPARK_NATIVE_PASSWORD_CODE_CLIENT=spark-test-browser VITE_SPARK_NATIVE_PASSWORD_CODE_REDIRECT=https://spark-app.localhost:18443/auth/callback VITE_SPARK_NATIVE_PASSWORD_CODE_AUTH_ORIGIN=https://spark-auth.localhost:19443 node node_modules/vite/bin/vite.js build
 ) >fixture-ui-build.log 2>&1
 echo "Actual frontend build succeeded"
