@@ -17,7 +17,8 @@ docker image inspect denoland/deno:2.9.10 nginx:1.28-alpine postgrest/postgrest:
 # Pre-cache dependency graph on separate ordinary container without any
 # fixture credentials, database or production network membership.
 mkdir -p deno-cache
-docker run --rm --network bridge --user 0:0 -e DENO_DIR=/cache -v "$PWD/deno-cache:/cache" -v "$src:/src:ro" -w /src --entrypoint deno denoland/deno:2.9.10 cache --node-modules-dir=none supabase/functions/password-login/index.ts >deno-cache.log 2>&1
+if [[ -f "$src/deno.lock" && ! -f deno-cache/deno.lock ]]; then cp "$src/deno.lock" deno-cache/deno.lock; fi
+docker run --rm --network bridge --user 0:0 -e DENO_DIR=/cache -v "$PWD/deno-cache:/cache" -v "$src:/src:ro" -w /src --entrypoint deno denoland/deno:2.9.10 cache --lock=/cache/deno.lock --node-modules-dir=none supabase/functions/password-login/index.ts >deno-cache.log 2>&1
 echo "Deno dependencies cached"
 # Synthetic account; use only the generated fixture Auth service.
 email=asvs-fixture@example.invalid
@@ -72,7 +73,7 @@ edge_id="$(docker run -d --pull=never --name "$net-edge" --label spark.asvs.edge
  -e DENO_DIR=/cache -e "SUPABASE_DB_URL=postgres://postgres:$FIXTURE_PW@db:5432/postgres" -e SUPABASE_URL=http://proxy:8000 -e "SUPABASE_ANON_KEY=$anon" \
  -e SPARK_NATIVE_PASSWORD_CODE_ENABLED=true -e SPARK_NATIVE_PASSWORD_CODE_CLIENT=spark-test-browser -e SPARK_NATIVE_PASSWORD_CODE_REDIRECT=https://spark-app.localhost:18443/auth/callback -e SPARK_NATIVE_PASSWORD_CODE_AUTH_ORIGIN=https://spark-auth.localhost:19443 -e "SPARK_NATIVE_PASSWORD_CODE_KEY=$CODE_KEY" \
  -v "$PWD/deno-cache:/cache" -v "$src:/src:ro" -w /src --entrypoint deno denoland/deno:2.9.10 \
- run --node-modules-dir=none --cached-only --allow-env --allow-net=auth:9999,db:5432,proxy:8000,0.0.0.0:8000 supabase/functions/password-login/index.ts)"
+ run --lock=/cache/deno.lock --frozen --node-modules-dir=none --cached-only --allow-env --allow-net=auth:9999,db:5432,proxy:8000,0.0.0.0:8000 supabase/functions/password-login/index.ts)"
 proxy_id="$(docker run -d --pull=never --name "$net-proxy" --label spark.asvs.edge-fixture=1 --network "$NET_ID" --network-alias proxy --memory 128m \
  -v "$PWD/fixture-nginx.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/tls/tls.crt:/fixture/tls.crt:ro" -v "$PWD/tls/tls.key:/fixture/tls.key:ro" -v "$src/dist:/srv/spark:ro" nginx:1.28-alpine)"
 printf 'REST_ID=%s\nEDGE_ID=%s\nPROXY_ID=%s\nFIXTURE_EMAIL=%s\nFIXTURE_PASSWORD=%s\nANON_KEY=%s\n' "$rest_id" "$edge_id" "$proxy_id" "$email" "$password" "$anon" >fixture-edge.env
