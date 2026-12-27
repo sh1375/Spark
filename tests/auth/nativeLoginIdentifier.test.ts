@@ -44,8 +44,8 @@ test('all credential pages stay on Auth and SMS returns a bounded PKCE code', as
   const codes=read('supabase/functions/verify-phone-login-otp-v2/nativeSmsCodes.ts');
   const nginx=read('deploy/auth-policy/native-code-candidate/auth-origin.nginx.example.conf');
   assert.match(ui,/setMode\('sms'\)/);
-  assert.match(main,/native.authOrigin\+'\/register'/);
-  assert.match(main,/native.authOrigin\+'\/forgot-password'/);
+  assert.match(main,/beginNativeAccountFlow\('register'\)/);
+  assert.match(main,/beginNativeAccountFlow\('reset'\)/);
   assert.match(flow,/flow:'sms'/);
   assert.match(verify,/allowedOrigin!==native.authOrigin/);
   assert.match(verify,/allowedOrigin!==native.appOrigin/);

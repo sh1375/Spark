@@ -1,3 +1,4 @@
+import { nativeSmsEnabled } from "../_shared/nativeSmsConfig.ts";
 import { handleSendSms } from "../send-sms/handler.ts";
 import { dispatchLocalSms } from "../_shared/localSms.ts";
 import { withCors } from "../_shared/cors.ts";
@@ -255,6 +256,12 @@ async function deliverRecoveryOtp(
 Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
   if (req.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
+  // Public native recovery must enter through the flow-checked wrappers.
+  // The internal wrappers alone possess the server's service credential.
+  if(nativeSmsEnabled){
+    const key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
+    if(!key||req.headers.get("Authorization")!=="Bearer "+key)return json({ok:false,error:"INVALID_REQUEST"},403);
+  }
 
   try {
     const body = await req.json() as {

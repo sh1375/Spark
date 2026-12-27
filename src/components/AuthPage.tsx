@@ -1,3 +1,4 @@
+import { beginNativeAccountFlow } from '../features/auth/services/nativeAccountFlow';
 import { nativePasswordCodeEnabled,beginNativePasswordLogin,nativeCodeConfig } from '../features/auth/services/nativePasswordCode';
 import { validPassword } from "../../supabase/functions/_shared/passwordPolicy.ts";
 import { recordBrowserLoginConnection } from '../features/auth/services/browserLoginConnection';
@@ -51,6 +52,7 @@ interface AuthPageProps {
   onSuccess: () => void;
   initialAuthBootstrap?: PublicAuthBootstrapPromise | null;
   dedicatedMode?: 'register' | 'reset';
+  accountFlowToken?: string;
 }
 
 interface PublicAuthConfig {
@@ -121,7 +123,7 @@ function maskPhone(phone: string): string {
   return `${normalized.slice(0, 4)}${'*'.repeat(normalized.length - 7)}${normalized.slice(-3)}`;
 }
 
-export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode }: AuthPageProps) {
+export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode, accountFlowToken }: AuthPageProps) {
   const [mode, setMode] = useState<AuthMode>(dedicatedMode ?? 'login');
   const [loginTab, setLoginTab] = useState<LoginTab>('password');
   const [credentialMethod, setCredentialMethod] = useState<CredentialMethod>('username');
@@ -178,9 +180,16 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode
     body: Record<string, unknown>,
     timeoutMs?: number,
   ): Promise<T> => {
+    if(dedicatedMode){
+      if(!accountFlowToken)throw Error('ACCOUNT_FLOW_INVALID');
+      const response=await fetch('/functions/v1/'+functionName,{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(timeoutMs??25_000),headers:{'Content-Type':'application/json',apikey:import.meta.env.VITE_SUPABASE_ANON_KEY,'X-Spark-Account-Flow':accountFlowToken},body:JSON.stringify(body)});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok){if(data?.code==='ACCOUNT_FLOW_INVALID')toast.error('درخواست منقضی یا نامعتبر است؛ از سامانه دوباره شروع کنید.');throw Error('ACCOUNT_FLOW_REQUEST_FAILED');}
+      return data as T;
+    }
     const helper = await import('../lib/invokeEdgeFunction');
     return helper.invokeEdgeFunctionWithTimeout<T>(functionName, body, timeoutMs);
-  }, []);
+  }, [dedicatedMode,accountFlowToken]);
 
   const loadAuthConfig = useCallback(async () => {
     setAuthConfigLoading(true);
@@ -466,7 +475,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode
 
   const openRegistration = () => {
     const native=nativeCodeConfig();
-    if(native){window.location.assign(native.authOrigin+'/register');return;}
+    if(native){setLoading(true);void beginNativeAccountFlow('register').catch(()=>{setLoading(false);toast.error('شروع ثبت‌نام ممکن نیست. کمی بعد دوباره تلاش کنید.');});return;}
     setRegistrationConflicts(EMPTY_REGISTRATION_CONFLICTS);
     setMode('register');
   };
@@ -477,7 +486,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode
   };
   const openRecovery = () => {
     const native=nativeCodeConfig();
-    if(native){window.location.assign(native.authOrigin+'/forgot-password');return;}
+    if(native){setLoading(true);void beginNativeAccountFlow('reset').catch(()=>{setLoading(false);toast.error('شروع بازیابی ممکن نیست. کمی بعد دوباره تلاش کنید.');});return;}
     setMode('reset');
     setRecoveryStep('phone');
     void loadAuthConfig();
@@ -598,6 +607,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode
         headers: {
           'Content-Type': 'application/json',
           Apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+          ...(dedicatedMode&&accountFlowToken?{'X-Spark-Account-Flow':accountFlowToken}:{}),
         },
         body: JSON.stringify({
           first_name: registrationForm.firstName.trim(),
@@ -654,6 +664,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode
         headers: {
           'Content-Type': 'application/json',
           Apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+          ...(dedicatedMode&&accountFlowToken?{'X-Spark-Account-Flow':accountFlowToken}:{}),
         },
         body: JSON.stringify({
           challenge_id: registrationChallengeId,
@@ -743,9 +754,9 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode
                         setLoading(true);
                         void beginNativePasswordLogin(credentialMethod).catch(()=>{setLoading(false);toast.error('در حال حاضر امکان ورود وجود ندارد.');});
                       }}>{loading?<LoaderCircle className="spark-spin"/>:<><span>ورود</span><ArrowLeft/></>}</button>
-                      <button type="button" className="spark-reference-link" onClick={openRecovery}>رمز عبور خود را فراموش کرده‌ام؟</button>
+                      <button type="button" className="spark-reference-link" disabled={loading} onClick={openRecovery}>رمز عبور خود را فراموش کرده‌ام؟</button>
                       {authConfig?.registration_ready===true&&<div className="spark-reference-secondary-actions">
-                        {authConfig?.registration_ready===true&&<button type="button" onClick={openRegistration}><UserPlus/>ثبت‌نام</button>}
+                        {authConfig?.registration_ready===true&&<button type="button" disabled={loading} onClick={openRegistration}><UserPlus/>ثبت‌نام</button>}
                       </div>}
                     </div>
                   ) : (

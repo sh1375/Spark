@@ -1,3 +1,4 @@
+import { withNativeAccountFlow } from "../_shared/nativeAccountFlow.ts";
 import { nativeCredentialOriginAllowed,nativeSmsEnabled } from "../_shared/nativeSmsConfig.ts";
 import { validPassword } from "../_shared/passwordPolicy.ts";
 import { recordLoginConnection } from "../_shared/sessionConnection.ts";
@@ -200,7 +201,7 @@ async function signInRegisteredUser(
   return { ok: true, session: signInData.session, user: signInData.user };
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withNativeAccountFlow("register","verify",async (req: Request) => {
   if (req.method === "OPTIONS") return await preflightResponse(req);
 
   const origin = getRequestOrigin(req);
@@ -508,4 +509,4 @@ Deno.serve(async (req: Request) => {
     console.error("[REGISTRATION_VERIFY] unexpected error", error instanceof Error ? error.name : "unknown");
     return await json({ error: "خطا در پردازش درخواست" }, 500);
   }
-});
+}));

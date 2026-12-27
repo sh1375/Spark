@@ -1,3 +1,4 @@
+import { beginNativeAccountFlow } from '../services/nativeAccountFlow';
 import { useState,useEffect,type FormEvent } from 'react';
 import { authorizeNativePassword,getNativeAuthRequest,nativeCodeConfig,completeNativeCallback,nativeSmsRequest,nativeSmsVerify,type NativeRequest } from '../services/nativePasswordCode';
 import { Eye,EyeOff,KeyRound,UserRound,LoaderCircle,ShieldCheck,CalendarDays,MessageCircle,UsersRound,Smartphone } from 'lucide-react';
@@ -59,7 +60,7 @@ export function NativePasswordOriginPage(){
           {error&&<p role="alert">{error}</p>}
           <button type="submit" className="spark-reference-submit" disabled={busy} aria-busy={busy}>{busy?<><LoaderCircle className="spark-spin"/><span>در حال ورود...</span></>:<span>ورود</span>}</button>
         </form>:<p role="alert">درخواست ورود معتبر نیست. از سامانه دوباره شروع کنید.</p>}
-        {c&&<div className="spark-native-footer-links"><a href={c.authOrigin+'/forgot-password'} className="spark-reference-link spark-reference-center-link">رمز عبور خود را فراموش کرده‌ام؟</a><a href={c.appOrigin+'/'} className="spark-reference-back">بازگشت به سامانه</a></div>}
+        {c&&<div className="spark-native-footer-links">{request&&<button type="button" className="spark-reference-link spark-reference-center-link" disabled={busy} onClick={()=>{setBusy(true);void beginNativeAccountFlow('reset').catch(()=>{setBusy(false);setError('شروع بازیابی ممکن نیست. دوباره تلاش کنید.');});}}>رمز عبور خود را فراموش کرده‌ام؟</button>}<a href={c.appOrigin+'/'} className="spark-reference-back">بازگشت به سامانه</a></div>}
         </div></section>
     </main></div>;
 }

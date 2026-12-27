@@ -68,3 +68,6 @@ verify_jwt = false
 [auth]
 minimum_password_length = 8
 password_requirements = ""
+
+[functions.native-account-flow]
+verify_jwt = false

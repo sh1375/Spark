@@ -1,3 +1,4 @@
+import { withNativeAccountFlow } from "../_shared/nativeAccountFlow.ts";
 import { nativeCredentialOriginAllowed } from "../_shared/nativeSmsConfig.ts";
 import { handleSendSms } from "../send-sms/handler.ts";
 import { dispatchLocalSms } from "../_shared/localSms.ts";
@@ -107,7 +108,7 @@ function firstProviderMessageId(messageIds: Array<string | number>): string | nu
   return value.length > 0 ? value : null;
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withNativeAccountFlow("register","request",async (req: Request) => {
   if (req.method === "OPTIONS") return await preflightResponse(req);
 
   const origin = getRequestOrigin(req);
@@ -408,4 +409,4 @@ Deno.serve(async (req: Request) => {
     console.error("[REGISTRATION_REQUEST] unexpected error", error instanceof Error ? error.name : "unknown");
     return await json({ error: "خطا در پردازش درخواست" }, 500);
   }
-});
+}));
