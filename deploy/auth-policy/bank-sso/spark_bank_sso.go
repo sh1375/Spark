@@ -101,16 +101,19 @@ func bankOIDC(ctx context.Context,c bankSSOConfig,secret string)(context.Context
 type bankFlow struct{
  StateHash string `db:"state_hash"`;CookieHash string `db:"cookie_hash"`;Challenge string `db:"challenge"`;Verifier string `db:"verifier"`;Nonce string `db:"nonce"`;Generation uuid.UUID `db:"generation"`;UserID *uuid.UUID `db:"user_id"`;SubjectHash *string `db:"subject_hash"`;Expires time.Time `db:"expires_at"`;Consumed *time.Time `db:"consumed_at"`;SessionID *uuid.UUID `db:"session_id"`
 }
+type bankAdmission struct {Allowed bool `db:"allowed"`}
+func bankActiveProfile(tx *storage.Connection,userID uuid.UUID)bool{var p bankAdmission;e:=tx.RawQuery("SELECT auth.spark_bank_sso_active_profile(?) AS allowed",userID).First(&p);return e==nil&&p.Allowed}
+func bankProfileReady(tx *storage.Connection)bool{var p bankAdmission;e:=tx.RawQuery("SELECT to_regprocedure('auth.spark_bank_sso_active_profile(uuid)') IS NOT NULL AS allowed").First(&p);return e==nil&&p.Allowed}
 type bankLink struct {UserID uuid.UUID `db:"user_id"`}
 func bankMappedUser(tx *storage.Connection,c bankSSOConfig,hash string)(*models.User,error){
  var link bankLink
  if e:=tx.RawQuery("SELECT user_id FROM auth.spark_bank_sso_links WHERE issuer=? AND client_id=? AND subject_hash=? FOR SHARE",c.issuer,c.client,hash).First(&link);e!=nil{return nil,bankSSOError()}
- user,e:=models.FindUserByID(tx,link.UserID);if e!=nil||user.IsBanned()||user.DeletedAt!=nil{return nil,bankSSOError()}
+ user,e:=models.FindUserByID(tx,link.UserID);if e!=nil||user.IsBanned()||user.DeletedAt!=nil||!bankActiveProfile(tx,user.ID){return nil,bankSSOError()}
  return user,nil
 }
 func (a *API) sparkBankSSOStatus(w http.ResponseWriter,r *http.Request) error{
  bankHeaders(w);c,ok:=bankSSOConfiguration();enabled:=false
- if ok {row,e:=bankRead(a.db.WithContext(r.Context()),c,false);if e==nil&&row.Enabled{_,e=bankOpen(c,row.Secret);enabled=e==nil}}
+ if ok&&bankProfileReady(a.db.WithContext(r.Context())) {row,e:=bankRead(a.db.WithContext(r.Context()),c,false);if e==nil&&row.Enabled{_,e=bankOpen(c,row.Secret);enabled=e==nil}}
  return sendJSON(w,http.StatusOK,map[string]bool{"enabled":enabled})
 }
 func (a *API) sparkBankSSOStart(w http.ResponseWriter,r *http.Request) error{
@@ -118,7 +121,7 @@ func (a *API) sparkBankSSOStart(w http.ResponseWriter,r *http.Request) error{
  if e:=a.performRateLimiting(a.limiterOpts.Token,r);e!=nil{return e}
  r.Body=http.MaxBytesReader(w,r.Body,1024);var body struct {Challenge string `json:"challenge"`}
  d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();if d.Decode(&body)!=nil||!sparkCanonical32(body.Challenge){return bankSSOError()}
- db:=a.db.WithContext(r.Context());row,e:=bankRead(db,c,false);if e!=nil||!row.Enabled{return bankSSOError()}
+ db:=a.db.WithContext(r.Context());if !bankProfileReady(db){return bankSSOError()};row,e:=bankRead(db,c,false);if e!=nil||!row.Enabled{return bankSSOError()}
  secret,e:=bankOpen(c,row.Secret);if e!=nil{return bankSSOError()}
  _,_,oc,e:=bankOIDC(r.Context(),c,secret);if e!=nil{return bankSSOError()}
  state,e:=sparkOpaqueCode();if e!=nil{return bankSSOError()};cookie,e:=sparkOpaqueCode();if e!=nil{return bankSSOError()}
@@ -148,7 +151,8 @@ func (a *API) sparkBankSSOCallback(w http.ResponseWriter,r *http.Request) error{
  db:=a.db.WithContext(r.Context());var f bankFlow;var row bankRow
  e:=db.Transaction(func(tx *storage.Connection)error{
   var e error;row,e=bankRead(tx,c,true);if e!=nil||!row.Enabled{return bankSSOError()}
-  return tx.RawQuery("UPDATE auth.spark_bank_sso_flows SET callback_claimed=true WHERE state_hash=? AND cookie_hash=? AND generation=? AND NOT callback_claimed AND expires_at>clock_timestamp() RETURNING state_hash,cookie_hash,challenge,verifier,nonce,generation,expires_at",sparkCodeHash(state),sparkCodeHash(cookie),row.Generation).First(&f)
+  if e=tx.RawQuery("SELECT state_hash,cookie_hash,challenge,verifier,nonce,generation,expires_at FROM auth.spark_bank_sso_flows WHERE state_hash=? AND cookie_hash=? AND generation=? AND NOT callback_claimed AND expires_at>clock_timestamp() FOR UPDATE",sparkCodeHash(state),sparkCodeHash(cookie),row.Generation).First(&f);e!=nil{return e}
+  return tx.RawQuery("UPDATE auth.spark_bank_sso_flows SET callback_claimed=true WHERE state_hash=?",f.StateHash).Exec()
  });if e!=nil{return bankSSOError()}
  secret,e:=bankOpen(c,row.Secret);if e!=nil{return bankSSOError()};verifier,e:=bankOpen(c,f.Verifier);if e!=nil{return bankSSOError()}
  ctx,p,oc,e:=bankOIDC(r.Context(),c,secret);if e!=nil{return bankSSOError()}
@@ -193,6 +197,7 @@ func (a *API) sparkBankSSOAdmin(w http.ResponseWriter,r *http.Request)error{
  r.Body=http.MaxBytesReader(w,r.Body,8192);var body struct{Action string `json:"action"`;Secret string `json:"secret"`;Subject string `json:"subject"`;UserID string `json:"user_id"`;Actor string `json:"actor"`}
  d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();if d.Decode(&body)!=nil{return bankSSOError()}
  db:=a.db.WithContext(r.Context())
+ if !bankProfileReady(db){return sendJSON(w,http.StatusOK,map[string]any{"ready":false,"enabled":false})}
  if body.Action=="status"{row,e:=bankRead(db,c,false);return sendJSON(w,http.StatusOK,map[string]any{"ready":true,"enabled":e==nil&&row.Enabled,"configured":e==nil&&row.Secret!="","issuer":c.issuer,"client_id":c.client,"callback":c.origin+bankSSOPath+"/callback"})}
  actorID,e:=uuid.FromString(body.Actor);if e!=nil||actorID==uuid.Nil{return bankSSOError()}
  actor,e:=models.FindUserByID(db,actorID);if e!=nil||actor.IsBanned()||actor.DeletedAt!=nil{return bankSSOError()}
@@ -212,7 +217,7 @@ func (a *API) sparkBankSSOAdmin(w http.ResponseWriter,r *http.Request)error{
    if e=tx.RawQuery("UPDATE auth.spark_bank_sso_config SET enabled=false,generation=gen_random_uuid() WHERE singleton").Exec();e!=nil{return e}
   case "link":
    uid,e:=uuid.FromString(body.UserID);if e!=nil||uid==uuid.Nil||body.Subject==""||len(body.Subject)>255||strings.ContainsAny(body.Subject,"\x00\r\n"){return bankSSOError()}
-   user,e:=models.FindUserByID(tx,uid);if e!=nil||user.IsBanned()||user.DeletedAt!=nil{return bankSSOError()}
+   user,e:=models.FindUserByID(tx,uid);if e!=nil||user.IsBanned()||user.DeletedAt!=nil||!bankActiveProfile(tx,user.ID){return bankSSOError()}
    // No implicit overwrite (including conflicting existing subject or user).
    if e=tx.RawQuery("INSERT INTO auth.spark_bank_sso_links(issuer,client_id,subject_hash,user_id) VALUES(?,?,?,?)",c.issuer,c.client,bankSubjectHash(c,body.Subject),uid).Exec();e!=nil{return bankSSOError()}
   case "unlink":

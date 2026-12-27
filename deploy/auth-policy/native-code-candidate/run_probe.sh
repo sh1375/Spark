@@ -10,7 +10,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 docker image inspect "$auth" "$db" "$py" >/dev/null
 suffix="$(openssl rand -hex 8)"
 net="spark-native-code-$suffix"
-net_id=""; pg_id=""; api_id=""; probe_id=""
+net_id=""; pg_id=""; api_id=""; probe_id=""; idp_id=""; bank_probe_id=""
+bank_admin=""; bank_secret=""; bank_enc=""; bankargs=()
 pw=""; jwt=""; key=""; tlsdir=""; tlsargs=(); probetlsargs=(); scheme=http
 cleanup() {
   local rc=$?
@@ -24,11 +25,14 @@ cleanup() {
         [[ -z "$pw" ]] || line="${line//"$pw"/[REDACTED]}"
         [[ -z "$jwt" ]] || line="${line//"$jwt"/[REDACTED]}"
         [[ -z "$key" ]] || line="${line//"$key"/[REDACTED]}"
+        [[ -z "$bank_admin" ]] || line="${line//"$bank_admin"/[REDACTED]}"
+        [[ -z "$bank_secret" ]] || line="${line//"$bank_secret"/[REDACTED]}"
+        [[ -z "$bank_enc" ]] || line="${line//"$bank_enc"/[REDACTED]}"
         printf '%s\n' "$line" | sed -E 's#([a-zA-Z][a-zA-Z0-9+.-]*://)[^[:space:]",;]+#[REDACTED-URI]#g'
       fi
     done || true
   fi
-  for id in "$probe_id" "$api_id" "$pg_id"; do
+  for id in "$bank_probe_id" "$idp_id" "$probe_id" "$api_id" "$pg_id"; do
     [[ -z "$id" ]] || docker rm -f -v "$id" >/dev/null 2>&1 || true
   done
   [[ -z "$net_id" ]] || docker network rm "$net_id" >/dev/null 2>&1 || true
@@ -75,8 +79,28 @@ if [[ "${TEST_SPARK_AUTH_TLS:-false}" == true ]]; then
   tlsargs=(--user 0:0 -v "$tlsdir/runtime:/run/spark-auth-tls:ro" -e SPARK_AUTH_TLS_REQUIRED=true -e SPARK_AUTH_TLS_CERT_FILE=/run/spark-auth-tls/service.crt -e SPARK_AUTH_TLS_KEY_FILE=/run/spark-auth-tls/service.key)
   probetlsargs=(-v "$tlsdir/runtime/ca.crt:/fixture/ca.crt:ro" -e TEST_SPARK_AUTH_TLS=true)
 fi
+if [[ "${TEST_SPARK_BANK_SSO:-false}" == true ]]; then
+  [[ "$scheme" == https && -d "$tlsdir" ]] || { echo "Bank SSO fixture requires TLS"; exit 1; }
+  bank_admin="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')"
+  bank_enc="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')"
+  bank_secret="$(openssl rand -hex 32)"
+  bankhere="$here/../bank-sso"
+  mkdir -m 700 "$tlsdir/idp"
+  python3 "$pki" csr "$tlsdir/idp-csr" --name spark-bank-fixture --dns idp
+  python3 "$pki" issue "$tlsdir/ca" "$tlsdir/idp-csr/service.csr" "$tlsdir/idp-issued" --purpose server --days 1 --dns idp
+  install -m 644 "$tlsdir/idp-issued/service.crt" "$tlsdir/idp/idp.crt"
+  install -m 600 "$tlsdir/idp-csr/service.key" "$tlsdir/idp/idp.key"
+  openssl genrsa -traditional -out "$tlsdir/idp/sign.pem" 2048 >/dev/null 2>&1
+  openssl rsa -in "$tlsdir/idp/sign.pem" -traditional -outform DER -out "$tlsdir/idp/sign.der" >/dev/null 2>&1
+  chmod 600 "$tlsdir/idp/sign.der"
+  idp_id="$(docker create --pull=never --name "$net-bank-idp" --network "$net_id" --network-alias idp --memory 128m \
+    --user 0:0 -v "$tlsdir/idp:/fixture:ro" -v "$bankhere/fixture_idp.py:/mock.py:ro" \
+    -e "TEST_BANK_CLIENT_SECRET=$bank_secret" --entrypoint python3 "$py" -B /mock.py)"
+  docker start "$idp_id" >/dev/null
+  bankargs=(-e SPARK_BANK_SSO_ISSUER=https://idp:9443 -e SPARK_BANK_SSO_CLIENT_ID=spark-fixture -e "SPARK_BANK_SSO_ADMIN_KEY=$bank_admin" -e "SPARK_BANK_SSO_ENCRYPTION_KEY=$bank_enc" -e SSL_CERT_FILE=/run/spark-auth-tls/ca.crt)
+fi
 api_id="$(docker create --pull=never --name "$net-api" --network "$net_id" --network-alias api --memory 1g \
-  "${tlsargs[@]}" -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 -e "API_EXTERNAL_URL=$scheme://api:9999" \
+  "${tlsargs[@]}" "${bankargs[@]}" -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 -e "API_EXTERNAL_URL=$scheme://api:9999" \
   -e "GOTRUE_SITE_URL=$scheme://api:9999" -e GOTRUE_DB_DRIVER=postgres -e GOTRUE_DB_NAMESPACE=auth \
   -e "GOTRUE_DB_DATABASE_URL=postgres://postgres:$pw@db:5432/postgres?sslmode=disable" \
   -e GOTRUE_JWT_AUD=authenticated -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated \
@@ -116,5 +140,20 @@ fi
 if [[ "${TEST_SPARK_AUTH_TLS:-false}" == true ]]; then
   docker exec "$api_id" /usr/local/bin/spark-auth-health
   echo "AUTH_TLS_STRICT_HEALTH_PASS"
+fi
+if [[ "${TEST_SPARK_BANK_SSO:-false}" == true ]]; then
+  docker exec -i "$pg_id" psql -U postgres -d postgres -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
+DO $spark$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='supabase_auth_admin') THEN CREATE ROLE supabase_auth_admin NOLOGIN; END IF; END $spark$;
+CREATE TABLE public.profiles(user_id uuid PRIMARY KEY,is_active boolean NOT NULL);
+SQL
+  docker exec -i "$pg_id" psql -U postgres -d postgres -v ON_ERROR_STOP=1 >/dev/null <"$here/../../../supabase/migrations/20261227190000_bank_sso_profile_admission.sql"
+  actor="$(docker exec "$pg_id" psql -U postgres -Atc "select id from auth.users where deleted_at is null order by created_at limit 1")"
+  [[ "$actor" =~ ^[0-9a-f-]{36}$ ]] || { echo "Missing synthetic user"; exit 1; }
+  docker exec "$pg_id" psql -U postgres -v ON_ERROR_STOP=1 -c "insert into public.profiles values ('$actor',true)" >/dev/null
+  [[ "$(docker exec "$pg_id" psql -U postgres -Atc "select count(*)=3 and bool_and(relrowsecurity) from pg_class where oid in ('auth.spark_bank_sso_config'::regclass,'auth.spark_bank_sso_links'::regclass,'auth.spark_bank_sso_flows'::regclass)")" == t ]]
+  bank_probe_id="$(docker create --pull=never -i --name "$net-bank-probe" --network "$net_id" --memory 256m \
+    "${probetlsargs[@]}" -e "TEST_BANK_ADMIN_KEY=$bank_admin" -e "TEST_BANK_CLIENT_SECRET=$bank_secret" -e "TEST_BANK_ACTOR=$actor" --entrypoint python3 "$py" -B -)"
+  docker start -a -i "$bank_probe_id" <"$bankhere/runtime_probe.py"
+  [[ "$(docker inspect --format '{{.State.ExitCode}}' "$bank_probe_id")" == 0 ]] || { echo "FAIL: bank OIDC runtime"; exit 1; }
 fi
 echo "Disposable native code backend acceptance complete (not ASVS certification)."
