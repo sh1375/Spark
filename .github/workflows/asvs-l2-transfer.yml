@@ -1,0 +1,46 @@
+name: Offline Test image transport
+on:
+  push:
+    branches: ['transfer/asvs-l2-44cd69a4']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  split-verified-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch and verify the already-tested same-repository artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/transport"
+          cd "${RUNNER_TEMP}/transport"
+          gh run download 52100777940 --repo sh1375/Spark --name spark-native-auth-44cd69a43d31b05e8abec0e5aa313c8229ea6cc7 --dir .
+          sha256sum -c SHA256SUMS
+          test "$(cat revision.txt)" = 44cd69a43d31b05e8abec0e5aa313c8229ea6cc7
+          split -b 24m -d -a 2 auth.tar.gz auth.part.
+          test -f auth.part.00 && test -f auth.part.01 && test -f auth.part.02 && test ! -f auth.part.03
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: spark-auth-part-00
+          path: |
+            ${{ runner.temp }}/transport/auth.part.00
+            ${{ runner.temp }}/transport/SHA256SUMS
+            ${{ runner.temp }}/transport/image-id.txt
+            ${{ runner.temp }}/transport/revision.txt
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: spark-auth-part-01
+          path: ${{ runner.temp }}/transport/auth.part.01
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: spark-auth-part-02
+          path: ${{ runner.temp }}/transport/auth.part.02
+          compression-level: 0
+          retention-days: 7
