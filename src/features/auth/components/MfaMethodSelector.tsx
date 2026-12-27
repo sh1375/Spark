@@ -372,6 +372,10 @@ export function MfaMethodSelector({ refreshKey = 0, onRequestTotpEnrollment, onC
         />
       </div>
 
+      <p className="text-xs leading-5 text-amber-700 dark:text-amber-300" role="note">
+        برنامه احراز هویت (TOTP) روش قوی‌تر و پیشنهادی است. کد پیامکی ممکن است در اثر انتقال غیرمجاز شماره، تعویض سیم‌کارت یا رهگیری پیامک در اختیار مهاجم قرار گیرد. کد را با هیچ‌کس به اشتراک نگذارید.
+      </p>
+
       {dialog && (
         <div className="fixed inset-0 z-[320] flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white dark:bg-gray-800 shadow-2xl p-6 space-y-4">

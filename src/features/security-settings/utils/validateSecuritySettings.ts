@@ -61,6 +61,18 @@ export function validateSecuritySettings(
     };
   }
 
+  // Preserve existing SMS users while refusing a newly configured SMS-only
+  // policy. Existing legacy policy can be remediated without locking users out.
+  const affectsMfaMethods = patch.custom_mfa_enabled !== undefined
+    || patch.allow_totp_mfa !== undefined || patch.mfa_policy !== undefined;
+  if (affectsMfaMethods && customMfaEnabled && (!effectiveAllowTotp || effectiveMfaPolicy === 'disabled')) {
+    return {
+      ok: false,
+      error: 'SMS_MFA_REQUIRES_TOTP',
+      message: 'در کنار MFA پیامکی، امکان فعال‌سازی برنامه احراز هویت (TOTP) باید برای کاربران برقرار باشد.',
+    };
+  }
+
   const effectiveRecoveryEnabled = patch.recovery_enabled ?? draft.recovery_enabled;
   const effectiveUnifiedRecoveryEnabled = patch.unified_recovery_enabled ?? draft.unified_recovery_enabled;
   if (effectiveUnifiedRecoveryEnabled && !effectiveRecoveryEnabled) {
