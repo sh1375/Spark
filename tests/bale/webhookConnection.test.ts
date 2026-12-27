@@ -82,6 +82,7 @@ for (const [name, options] of Object.entries({
   disabled: { config: { is_active: false, bot_token: 'private-db-token' } },
   missing: { config: null }, empty: { config: { is_active: true, bot_token: '  ' } },
   unreadable: { configError: { message: 'private-db-token' } },
+  'malformed token': { config: { is_active: true, bot_token: 'private-db-token?x=1', webhook_secret: secret } },
   'service key missing': { serviceKey: '' },
 })) test(`${name} configuration cannot consume a nonce or send a message`, async () => {
   const result = await invoke(options); assert.equal(result.calls.length, 0); assert.equal(result.messages.length, 0);

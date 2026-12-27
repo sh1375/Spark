@@ -31,7 +31,23 @@ BEGIN
     FROM public.telegram_link_tokens t
     WHERE t.user_id = v_user AND t.used = false
       AND t.expires_at > pg_catalog.clock_timestamp()
-      AND t.token ~ '^[A-Za-z0-9_-]{1,64}$'
+      AND t.token ~ '^[0-9a-f]{32}
+    ORDER BY t.created_at DESC LIMIT 1;
+  IF v_token IS NULL THEN
+    -- UUIDv4 yields 122 random bits; preserve historical 32-hex token format.
+    v_token := pg_catalog.replace(pg_catalog.gen_random_uuid()::text,'-','');
+    v_expires := pg_catalog.clock_timestamp() + interval '10 minutes';
+    INSERT INTO public.telegram_link_tokens(token,user_id,expires_at)
+      VALUES (v_token,v_user,v_expires);
+  END IF;
+  RETURN jsonb_build_object('ok',true,'bot_username',v_bot,'token',v_token,'expires_at',v_expires);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.issue_my_telegram_link_v1() FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.issue_my_telegram_link_v1() TO authenticated;
+NOTIFY pgrst, 'reload schema';
+COMMIT;
+
     ORDER BY t.created_at DESC LIMIT 1;
   IF v_token IS NULL THEN
     -- UUIDv4 yields 122 random bits; preserve historical 32-hex token format.

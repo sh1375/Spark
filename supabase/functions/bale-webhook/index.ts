@@ -74,9 +74,9 @@ Deno.serve(async (req: Request) => {
       return new Response("Unauthorized", { status: 401 });
     }
     if (!botToken) botToken = (config.bot_token ?? "").trim();
-    if (!botToken) {
-      console.error("[bale-webhook] BALE_BOT_TOKEN not configured and no active channel token available");
-      return ok();
+    if (!baleBotApiUrl(botToken, "sendMessage")) {
+      console.error("[bale-webhook] BALE_BOT_TOKEN not configured or invalid");
+      return new Response("Unavailable", { status: 503 });
     }
 
     if (!linkToken) {
