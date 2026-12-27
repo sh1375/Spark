@@ -1,0 +1,16 @@
+# Extension only. Apply with the reviewed native Auth/TLS candidate.
+# Configure the exact bank issuer, client ID and a unique 32-byte base64url key.
+# No bank client secret in Compose, Git or browser builds.
+services:
+  auth:
+    # Auth TLS candidate is required; this loopback port must never be published externally.
+    ports:
+      - "127.0.0.1:9443:9999/tcp"
+    environment:
+      SPARK_BANK_SSO_ISSUER: ${SPARK_BANK_SSO_ISSUER:-}
+      SPARK_BANK_SSO_CLIENT_ID: ${SPARK_BANK_SSO_CLIENT_ID:-}
+      SPARK_BANK_SSO_ENCRYPTION_KEY: ${SPARK_BANK_SSO_ENCRYPTION_KEY:-}
+      SPARK_BANK_SSO_ADMIN_KEY: ${SPARK_BANK_SSO_ADMIN_KEY:-}
+  functions:
+    environment:
+      SPARK_BANK_SSO_ADMIN_KEY: ${SPARK_BANK_SSO_ADMIN_KEY:-}

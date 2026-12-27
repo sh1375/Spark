@@ -71,3 +71,6 @@ password_requirements = ""
 
 [functions.native-account-flow]
 verify_jwt = false
+
+[functions.bank-sso-admin]
+verify_jwt = true # Handler independently verifies FULL security admin and AAL2 for mutations.

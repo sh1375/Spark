@@ -1,3 +1,4 @@
+import { bankSsoEnabled,beginBankSso } from '../features/auth/services/bankSso';
 import { beginNativeAccountFlow } from '../features/auth/services/nativeAccountFlow';
 import { nativePasswordCodeEnabled,beginNativePasswordLogin,nativeCodeConfig } from '../features/auth/services/nativePasswordCode';
 import { validPassword } from "../../supabase/functions/_shared/passwordPolicy.ts";
@@ -123,6 +124,8 @@ function maskPhone(phone: string): string {
 }
 
 export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode, accountFlowToken }: AuthPageProps) {
+  const [bankSso,setBankSso]=useState(false);
+  useEffect(()=>{let mounted=true;if(!dedicatedMode)void bankSsoEnabled().then(v=>{if(mounted)setBankSso(v);});return()=>{mounted=false;};},[dedicatedMode]);
   const [mode, setMode] = useState<AuthMode>(dedicatedMode ?? 'login');
   const [loginTab, setLoginTab] = useState<LoginTab>('password');
   const [credentialMethod, setCredentialMethod] = useState<CredentialMethod>('username');
@@ -730,6 +733,7 @@ export function AuthPage({ onSuccess, initialAuthBootstrap = null, dedicatedMode
                         setLoading(true);
                         void beginNativePasswordLogin(credentialMethod).catch(()=>{setLoading(false);toast.error('در حال حاضر امکان ورود وجود ندارد.');});
                       }}>{loading?<LoaderCircle className="spark-spin"/>:<><span>ورود</span><ArrowLeft/></>}</button>
+                      {bankSso&&<button type="button" className="spark-reference-submit" disabled={loading} onClick={()=>{setLoading(true);void beginBankSso().catch(()=>{setLoading(false);toast.error('ورود سازمانی موقتاً در دسترس نیست.');});}}><span>ورود سازمانی بانک</span></button>}
                       <button type="button" className="spark-reference-link" disabled={loading} onClick={openRecovery}>رمز عبور خود را فراموش کرده‌ام؟</button>
                       {authConfig?.registration_ready===true&&<div className="spark-reference-secondary-actions">
                         {authConfig?.registration_ready===true&&<button type="button" disabled={loading} onClick={openRegistration}><UserPlus/>ثبت‌نام</button>}

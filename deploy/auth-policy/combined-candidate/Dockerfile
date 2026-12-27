@@ -10,7 +10,7 @@ COPY ./Makefile ./go.* ./
 COPY ./internal/forks/godotenv ./internal/forks/godotenv
 RUN make deps
 COPY . .
-RUN go test ./internal/api -run '^TestSpark(CommonPasswordList|AuthenticationGeneration|SmsExchangeProof|SmsExchangeProofJSON|NativePasswordCode.*)$' -count=1
+RUN go test ./internal/api -run '^TestSpark(CommonPasswordList|AuthenticationGeneration|SmsExchangeProof|SmsExchangeProofJSON|NativePasswordCode.*|BankSSO.*)$' -count=1
 RUN go test ./internal/crypto -run '^TestSparkArgon2PasswordPolicy$' -count=1
 RUN RELEASE_VERSION=2.200.0-spark-combined-candidate make build
 RUN go build -trimpath -o /tmp/spark-auth-health ./cmd/spark-auth-health

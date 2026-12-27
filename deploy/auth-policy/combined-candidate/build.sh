@@ -16,6 +16,7 @@ python3 -B "$auth/mfa-candidate/prepare_mfa_generation.py" "$work/upstream"
 python3 -B "$auth/mfa-candidate/prepare_sms_exchange.py" "$work/upstream"
 python3 -B "$auth/mfa-candidate/prepare_password_reauth.py" "$work/upstream"
 python3 -B "$auth/native-code-candidate/prepare_native_password_code.py" "$work/upstream"
+python3 -B "$auth/bank-sso/prepare.py" "$work/upstream"
 docker build -f "$auth/combined-candidate/Dockerfile" \
   --build-arg "BUILD_IMAGE=${BUILD_IMAGE:-golang:1.27.5-alpine3.24}" \
   --build-arg "GOPROXY=${GOPROXY:-https://proxy.golang.org,direct}" \

@@ -3,6 +3,7 @@ import { Settings, Database, Shield, Wifi, WifiOff, Key, Check, RefreshCw as Ref
 import toast from 'react-hot-toast';
 import type { HrSsoConfig } from './types';
 import { Spinner } from '../Spinner';
+import BankSsoPanel from './BankSsoPanel';
 
 function HrSsoConfigPanel({ configs, loaded, onSave }: {
   configs: HrSsoConfig[];
@@ -88,7 +89,8 @@ function HrSsoConfigPanel({ configs, loaded, onSave }: {
         </button>
       </div>
 
-      <div className="p-5 space-y-4">
+      {activeTab === "sso" && <BankSsoPanel/>}
+      <div className="p-5 space-y-4" hidden={activeTab === "sso"}>
         {/* Status badge */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
