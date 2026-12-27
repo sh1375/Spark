@@ -61,8 +61,22 @@ def main():
     pattern=re.compile(re.escape(BEGIN)+r'.*?'+re.escape(END),re.S)
     candidate=pattern.sub(lambda _:render(m),source,count=1)
     if candidate!=source:
-        if not args.write: raise SystemExit('Edge worker env scope stale; review and regenerate')
-        ROUTER.write_text(candidate,encoding='utf-8')
+        # Compare actual scopes, not whitespace. A difference in keys is still
+        # fatal; report just capability names, never their values.
+        old=pattern.search(source).group()
+        parsed={}
+        for line in old.splitlines()[2:-2]:
+            match=re.fullmatch(r'\s*("[^"]+"):(\[[^\n]*\]),\s*',line)
+            if not match: raise SystemExit('Malformed worker env scope')
+            name=json.loads(match.group(1))
+            if name in parsed: raise SystemExit('Duplicate worker env scope')
+            parsed[name]=json.loads(match.group(2))
+        if parsed!=m:
+            for name in sorted(set(parsed)|set(m)):
+                if parsed.get(name)!=m.get(name):
+                    print(f'SCOPE_DIFF {name} removed={sorted(set(parsed.get(name,[]))-set(m.get(name,[])))} added={sorted(set(m.get(name,[]))-set(parsed.get(name,[])))}')
+            if not args.write: raise SystemExit('Edge worker env scope stale; review and regenerate')
+        if args.write: ROUTER.write_text(candidate,encoding='utf-8')
     if 'Deno.env.toObject()' in candidate:raise SystemExit('Edge router exposes the whole process environment')
     print(f'EDGE_ENV_SCOPE_OK functions={len(m)} direct_db={sum("SUPABASE_DB_URL" in names for names in m.values())} native_key={sum("SPARK_NATIVE_PASSWORD_CODE_KEY" in names for names in m.values())}')
 if __name__=='__main__': main()
