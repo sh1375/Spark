@@ -12,11 +12,11 @@ CREATE TABLE public.profiles(user_id uuid PRIMARY KEY,normalized_username text,n
 CREATE TABLE public.auth_security_settings(id integer PRIMARY KEY,session_management_enabled boolean,session_idle_timeout_minutes integer,session_absolute_lifetime_minutes integer);
 CREATE FUNCTION public.get_public_login_methods() RETURNS TABLE(username_login boolean,email_login boolean,phone_login boolean) LANGUAGE sql AS 'SELECT true,true,false';
 CREATE FUNCTION public.get_phone_auth_config() RETURNS TABLE(allowed_origins text[],pepper text) LANGUAGE sql SECURITY DEFINER AS $$ SELECT ARRAY['https://fixture.invalid'], 'synthetic-only'::text $$;
-CREATE FUNCTION public.record_auth_failure(uuid,text,text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $ BEGIN RETURN; END $;
+CREATE FUNCTION public.record_auth_failure(uuid,text,text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS 'BEGIN RETURN; END;';
 CREATE FUNCTION public.resolve_phone_password_login_v1(text) RETURNS TABLE(user_id uuid) LANGUAGE sql SECURITY DEFINER AS 'SELECT null::uuid WHERE false';
 CREATE FUNCTION public.authorize_password_gateway_session_v1(uuid,uuid,text,text,text) RETURNS boolean LANGUAGE sql SECURITY DEFINER AS 'SELECT false';
 CREATE FUNCTION public.register_session_security_state_v2(uuid,uuid,integer,integer,text,text) RETURNS boolean LANGUAGE sql SECURITY DEFINER AS 'SELECT false';
-CREATE FUNCTION public.record_session_connection_service_v1(uuid,uuid,jsonb) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $ BEGIN RETURN; END $;
+CREATE FUNCTION public.record_session_connection_service_v1(uuid,uuid,jsonb) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS 'BEGIN RETURN; END;';
 CREATE FUNCTION public.consume_password_login_rate_limit_v1(text,text,text,integer,integer,integer) RETURNS boolean LANGUAGE sql SECURITY DEFINER AS 'SELECT false';
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 INSERT INTO auth.users VALUES ('11111111-1111-1111-1111-111111111111','fixture@example.invalid',null,now(),null,null,'{"private":"not-needed"}','synthetic-hash');
