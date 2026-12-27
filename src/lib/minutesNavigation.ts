@@ -60,9 +60,9 @@ export function getMinuteIdFromUrl(): string | null {
   const params = new URLSearchParams(window.location.search);
   const id = params.get(MINUTE_PARAM);
   if (id && id.trim()) return id.trim();
-  // migration fallback for older links/state
-  const ss = sessionStorage.getItem(STORAGE_KEY);
-  return ss && ss.trim() ? ss : null;
+  // Detail navigation is backed by the URL and history. Never restore an
+  // old record identifier from browser storage.
+  return null;
 }
 
 export function setMinuteIdInUrl(id: string): void {
@@ -70,7 +70,7 @@ export function setMinuteIdInUrl(id: string): void {
   if (url.searchParams.get(MINUTE_PARAM) !== id) url.searchParams.delete('mtab');
   url.searchParams.set(MINUTE_PARAM, id);
   window.history.replaceState(window.history.state, '', url.toString());
-  sessionStorage.setItem(STORAGE_KEY, id);
+  try { sessionStorage.removeItem(STORAGE_KEY); } catch { /* legacy cleanup */ }
 }
 
 export function clearMinuteIdFromUrl(): void {

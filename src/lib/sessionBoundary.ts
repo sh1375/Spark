@@ -1,11 +1,12 @@
+import { clearPrivateUiState } from "./privateUiState.ts";
 /** Session boundary cleanup. Contains no Supabase dependency; test with synthetic storage. */
 export const SESSION_ENDING_EVENT = 'spark:session-ending';
 export const AUTH_STORAGE_KEY = 'meeting-manager-auth';
-export const NOTIFICATION_SESSION_CACHE = 'spark-notification-session-v1';
-export const NOTIFICATION_EVENTS_CACHE = 'spark-notification-events-v1';
+export const NOTIFICATION_SESSION_CACHE = 'spark-notification-session-v2';
+export const NOTIFICATION_EVENTS_CACHE = 'spark-notification-events-v2';
 const privateKeys = new Set([
   'selectedMinuteId', 'spark_call_intent', 'user_status', 'spark_navigation_scope',
-  'spark_login_identifier', 'spark_login_method',
+  'spark_login_identifier', 'spark_login_method', 'spark-native-password-pkce-v1',
 ]);
 const privatePrefixes = [
   'urgent_dismissed_', 'dismissed_mentions_conv_', 'dismissed_mentions_ch_',
@@ -67,6 +68,7 @@ export function browserSessionIdentity(session: {user?: {id?: string}; access_to
 }
 export function purgeBrowserSession(includeAuth: boolean, terminateNavigation: boolean): void {
   scope = null;
+  clearPrivateUiState();
   purgeStorage(browserStorage('localStorage'), includeAuth);
   purgeStorage(browserStorage('sessionStorage'), includeAuth);
   try {
@@ -81,6 +83,7 @@ export async function clearBrowserNotifications(isCurrent: () => boolean = () =>
     try {
       if ('caches' in window) await Promise.all([
         caches.delete(NOTIFICATION_SESSION_CACHE), caches.delete(NOTIFICATION_EVENTS_CACHE),
+        caches.delete('spark-notification-session-v1'), caches.delete('spark-notification-events-v1'),
       ]);
     } catch {}
   };

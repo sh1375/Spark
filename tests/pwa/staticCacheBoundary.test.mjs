@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf
 const origin = 'https://spark.test';
 function worker() {
   const handlers = new Map();
-  const cacheNames = ['spark-static-v13', 'spark-runtime-v13', 'spark-notification-events-v1', 'unrelated'];
+  const cacheNames = ['spark-static-v13', 'spark-runtime-v13', 'spark-notification-events-v1', 'spark-notification-session-v1', 'spark-notification-events-v2', 'spark-notification-session-v2', 'unrelated'];
   const deleted = [];
   vm.runInNewContext(source, {
     URL, Request, Response, console,
@@ -53,6 +53,6 @@ test('activation retires previous cache versions while keeping unrelated and not
   let completion;
   handlers.get('activate')({ waitUntil: p => { completion = p; } });
   await completion;
-  assert.deepEqual(deleted.sort(), ['spark-runtime-v13', 'spark-static-v13']);
+  assert.deepEqual(deleted.sort(), ['spark-notification-events-v1','spark-notification-session-v1','spark-runtime-v13', 'spark-static-v13']);
 });
 

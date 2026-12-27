@@ -21,7 +21,7 @@ jobs:
           python3 -m py_compile deploy/document-scanner/inspect_file.py deploy/auth-policy/prepare_upstream.py
           bash -n deploy/spark-cli/lib/install-platform-b.sh
       - run: npm ci --ignore-scripts
-      - run: node --import tsx --test tests/meetings/linkedDecisionCalendarFlow.test.ts
+      - run: node --import tsx --test tests/meetings/linkedDecisionCalendarFlow.test.ts tests/auth/privateUiState.test.ts tests/auth/sessionNotificationBoundary.test.ts tests/notifications/browserNotificationWorker.test.ts tests/notifications/browserNotificationBridge.test.ts tests/app/navigationUrlCleanup.test.ts tests/app/mobileNavigationHistory.test.ts tests/pwa/staticCacheBoundary.test.mjs
       - run: npm run build
       - name: Produce version-bound source dependency catalog and CycloneDX SBOMs
         run: |

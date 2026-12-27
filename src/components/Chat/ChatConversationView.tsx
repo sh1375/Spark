@@ -1,3 +1,4 @@
+import { getPrivateDismissals, putPrivateDismissals } from "../../lib/privateUiState";
 import { useVisibleMessageReads } from '../../features/messaging/useVisibleMessageReads';
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
@@ -103,10 +104,7 @@ export function ChatConversationView({
   // Mention bar: messages in this conversation that mention the current user
   const [mentionBarItems, setMentionBarItems] = useState<{ id: string; body: string | null; senderName: string }[]>([]);
   const [dismissedMentionIds, setDismissedMentionIds] = useState<Set<string>>(() => {
-    try {
-      const stored = localStorage.getItem(`dismissed_mentions_conv_${conversation.id}`);
-      return stored ? new Set(JSON.parse(stored)) : new Set();
-    } catch { return new Set(); }
+    return new Set(getPrivateDismissals(`dismissed_mentions_conv_${conversation.id}`));
   });
   const reminderCheckRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const firedReminderIds = useRef<Set<string>>(new Set());
@@ -668,12 +666,12 @@ export function ChatConversationView({
           onScrollTo={id => scrollToMessage(id)}
           onDismiss={id => setDismissedMentionIds(prev => {
             const next = new Set([...prev, id]);
-            try { localStorage.setItem(`dismissed_mentions_conv_${conversation.id}`, JSON.stringify([...next])); } catch {}
+            putPrivateDismissals(`dismissed_mentions_conv_${conversation.id}`, next);
             return next;
           })}
           onDismissAll={() => {
             const all = new Set(mentionBarItems.map(m => m.id));
-            try { localStorage.setItem(`dismissed_mentions_conv_${conversation.id}`, JSON.stringify([...all])); } catch {}
+            putPrivateDismissals(`dismissed_mentions_conv_${conversation.id}`, all);
             setDismissedMentionIds(all);
           }}
         />

@@ -1,3 +1,4 @@
+import { getPrivateDismissals, putPrivateDismissals } from "../../lib/privateUiState";
 import type { ChatTag } from '../Chat/types';
 import { useVisibleMessageReads } from '../../features/messaging/useVisibleMessageReads';
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
@@ -131,10 +132,7 @@ export function ChannelConversationView({ channel, currentUserId, allProfiles, o
   const [mentionBarItems, setMentionBarItems] = useState<{ id: string; body: string | null; senderName: string }[]>([]);
   const [readLogMap, setReadLogMap] = useState<Record<string, Array<{ user_id: string; seen_at: string }>>>({});
   const [dismissedMentionIds, setDismissedMentionIds] = useState<Set<string>>(() => {
-    try {
-      const stored = localStorage.getItem(`dismissed_mentions_ch_${channel.id}`);
-      return stored ? new Set(JSON.parse(stored)) : new Set();
-    } catch { return new Set(); }
+    return new Set(getPrivateDismissals(`dismissed_mentions_ch_${channel.id}`));
   });
   const bottomRef = useRef<HTMLDivElement>(null);
   const msgContainerRef = useRef<HTMLDivElement>(null);
@@ -579,12 +577,12 @@ export function ChannelConversationView({ channel, currentUserId, allProfiles, o
             onScrollTo={id => handleScrollToMessage(id)}
             onDismiss={id => setDismissedMentionIds(prev => {
               const next = new Set([...prev, id]);
-              try { localStorage.setItem(`dismissed_mentions_ch_${channel.id}`, JSON.stringify([...next])); } catch {}
+              putPrivateDismissals(`dismissed_mentions_ch_${channel.id}`, next);
               return next;
             })}
             onDismissAll={() => {
               const all = new Set(mentionBarItems.map(m => m.id));
-              try { localStorage.setItem(`dismissed_mentions_ch_${channel.id}`, JSON.stringify([...all])); } catch {}
+              putPrivateDismissals(`dismissed_mentions_ch_${channel.id}`, all);
               setDismissedMentionIds(all);
             }}
           />

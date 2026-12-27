@@ -184,13 +184,9 @@ export function parseLocal(text: string): ParsedCommand {
   }
 
   if (/تماس تصویری|ویدیو کال|ویدیوکال/.test(lower)) {
-    const targetUser = extractNameAfter(text, ['با', 'به', 'برای']);
-    localStorage.setItem('spark_call_intent', JSON.stringify({ userName: targetUser, callType: 'video' }));
     return { type: 'navigate', page: 'chat', confidence: 0.9, autoExecute: true, requiresConfirmation: false, response: 'رفتم به چت.' };
   }
   if (/تماس صوتی|تماس بگیر|زنگ بزن/.test(lower) && !/جلسه/.test(lower)) {
-    const targetUser = extractNameAfter(text, ['با', 'به', 'برای']);
-    localStorage.setItem('spark_call_intent', JSON.stringify({ userName: targetUser, callType: 'audio' }));
     return { type: 'navigate', page: 'chat', confidence: 0.9, autoExecute: true, requiresConfirmation: false, response: 'رفتم به چت.' };
   }
 

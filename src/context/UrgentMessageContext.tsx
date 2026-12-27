@@ -1,3 +1,4 @@
+import { getPrivateDismissals, putPrivateDismissals } from "../lib/privateUiState";
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import toast from 'react-hot-toast';
@@ -169,9 +170,9 @@ export function UrgentMessageProvider({ currentUserId, onNavigateToChat, onNavig
     if (urgentAlarm) {
       try {
         const key = `urgent_dismissed_${currentUserIdRef.current}`;
-        const existing: string[] = JSON.parse(localStorage.getItem(key) || '[]');
+        const existing = getPrivateDismissals(key);
         if (!existing.includes(urgentAlarm.id)) existing.push(urgentAlarm.id);
-        localStorage.setItem(key, JSON.stringify(existing.slice(-200)));
+        putPrivateDismissals(key,existing.slice(-200));
       } catch { /* ignore */ }
       if (urgentAlarm.conversation_id) {
         supabase.rpc('mark_conversation_messages_read', {
@@ -187,10 +188,10 @@ export function UrgentMessageProvider({ currentUserId, onNavigateToChat, onNavig
     // In-memory dedup: same session
     if (firedUrgentIds.current.has(data.id)) return;
 
-    // Persistent dedup: already dismissed in a previous session
+    // In-memory dedup for a previously dismissed message in this active session
     try {
       const key = `urgent_dismissed_${currentUserIdRef.current}`;
-      const dismissed: string[] = JSON.parse(localStorage.getItem(key) || '[]');
+      const dismissed = getPrivateDismissals(key);
       if (dismissed.includes(data.id)) {
         firedUrgentIds.current.add(data.id);
         return;

@@ -9,7 +9,14 @@ import { browserSessionIdentity, purgeBrowserSession, clearBrowserNotifications,
 // chain then routes /auth, /rest, /storage, /realtime and /functions internally.
 // Purge the old app-managed remembered identifier on both application and Auth origins.
 // Browser/password-manager autofill remains available through standard autocomplete.
-try { localStorage.removeItem('spark_login_identifier'); localStorage.removeItem('spark_login_method'); } catch { /* storage unavailable */ }
+try {
+  for (const key of Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).filter((v):v is string=>v!==null)){
+    if (['spark_login_identifier','spark_login_method','spark_call_intent'].includes(key) ||
+        ['urgent_dismissed_','dismissed_mentions_conv_','dismissed_mentions_ch_'].some(prefix=>key.startsWith(prefix)) ||
+        (key.startsWith('spark:task-view:')&&!key.startsWith('spark:task-view:v2:'))) localStorage.removeItem(key);
+  }
+  sessionStorage.removeItem('selectedMinuteId');
+} catch { /* storage unavailable */ }
 const supabaseUrl = window.location.origin;
 const isolatedAuthOrigin = nativeCodeConfig()?.authOrigin === window.location.origin;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;

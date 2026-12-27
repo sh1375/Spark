@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { webcrypto } from 'node:crypto';
 import {readFileSync} from 'node:fs';
 const workerSource=readFileSync('public/pwa-notifications-sw.js','utf8');
 test('notification worker drops unauthenticated/other-account pushes and clears active and dedup data on logout',async()=>{
@@ -18,16 +19,18 @@ test('notification worker drops unauthenticated/other-account pushes and clears 
  const self={location:{origin:'https://spark.example'},clients:{async matchAll(){return[]}},
    registration:{async showNotification(title:string,options:any){shown.push({title,options});notifications.push({close:()=>closed++})},async getNotifications(){return notifications}},
    addEventListener(name:string,handler:(event:any)=>void){listeners.set(name,handler)}};
- vm.runInNewContext(workerSource,{self,caches,URL,Response,Promise});
- const dispatch=async(name:string,event:any)=>{let task:Promise<unknown>|undefined;listeners.get(name)!({...event,waitUntil(p:Promise<unknown>){task=p}});await task};
+ vm.runInNewContext(workerSource,{self,caches,URL,Response,Promise,crypto:webcrypto,TextEncoder});
+ const dispatch=async(name:string,event:any)=>{let task:Promise<unknown>|undefined;listeners.get(name)!({source:{url:'https://spark.example/'},...event,waitUntil(p:Promise<unknown>){task=p}});await task};
  const push=(userId:string,id:string)=>dispatch('push',{data:{json:()=>({userId,notificationId:id,title:'fixture'})}});
  await push('old','first');assert.equal(shown.length,0);
+ await dispatch('message',{source:{url:'https://untrusted.invalid/'},data:{type:'SPARK_SESSION_STARTED',userId:'old'}});
+ await push('old','first');assert.equal(shown.length,0,'untrusted message started a session');
  await dispatch('message',{data:{type:'SPARK_SESSION_STARTED',userId:'old'}});
  await push('old','first');assert.equal(shown.length,1);
  await push('old','first');assert.equal(shown.length,1,'dedup changed');
  await push('other','second');assert.equal(shown.length,1);
  await dispatch('message',{data:{type:'SPARK_SESSION_ENDED'}});
- assert.ok(closed>=1);assert.equal(maps.has('spark-notification-session-v1'),false);assert.equal(maps.has('spark-notification-events-v1'),false);
+ assert.ok(closed>=1);assert.equal(maps.has('spark-notification-session-v2'),false);assert.equal(maps.has('spark-notification-events-v2'),false);
  await push('old','third');assert.equal(shown.length,1,'logged-out push displayed');
  await dispatch('message',{data:{type:'SPARK_SESSION_STARTED',userId:'new'}});
  await push('old','fourth');assert.equal(shown.length,1,'old account push displayed');

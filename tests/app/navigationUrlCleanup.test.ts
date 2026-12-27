@@ -271,3 +271,13 @@ test('opening a different minute clears the previous record tab but keeps the ne
   assert.equal(getMinuteIdFromUrl(), 'record-b');
   assert.equal(url.searchParams.get('mtab'), null);
 });
+
+
+test('minutes ID never persists in sessionStorage; stale old storage is ignored',()=>{
+  const {store}=setupMockUrl('https://app.example.com/');
+  store.selectedMinuteId='old-private';
+  assert.equal(getMinuteIdFromUrl(),null);
+  setMinuteIdInUrl('new-id');
+  assert.equal(getMinuteIdFromUrl(),'new-id');
+  assert.equal(store.selectedMinuteId,undefined);
+});

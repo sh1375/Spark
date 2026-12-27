@@ -29,11 +29,6 @@ const pages = new Set<PageId>([
   'minutes-dashboard', 'minutes-hub',
 ]);
 
-function syncMinute(entry: SparkEntry<PageId>) {
-  if (entry.context.minute) sessionStorage.setItem('selectedMinuteId', entry.context.minute);
-  else sessionStorage.removeItem('selectedMinuteId');
-}
-
 /** Keep transient UI and application routes in browser history without using
  * legacy mpage URLs or treating a return to a named page as a sign-out. */
 export function useNavigation(
@@ -49,7 +44,6 @@ export function useNavigation(
   const restoring = useRef(false);
 
   const show = useCallback((e: SparkEntry<PageId>) => {
-    syncMinute(e);
     // A detail-to-detail transition must reload the actual record.
     setRoute({ page: e.page, key: [e.page, e.context.minute, e.context.meeting].join(':') });
   }, []);
@@ -115,7 +109,6 @@ export function useNavigation(
     }
     if (!sameRoute(source, next) && !confirmDiscardRouteDraft()) {
       window.history.replaceState(stateWithEntry(window.history.state, source), '', previousUrl);
-      syncMinute(source);
       return;
     }
     if (source.kind === 'overlay') {
@@ -136,7 +129,6 @@ export function useNavigation(
       if (!next || !source || next.flow !== source.flow) {
         if (source && event.state?.sparkNavigationV1) {
           window.history.replaceState(stateWithEntry(null, source), '', routeUrl(window.location.href, source.context, source.page));
-          syncMinute(source);
         }
         return;
       }

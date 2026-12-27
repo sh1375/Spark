@@ -12,7 +12,7 @@ class FakeStorage implements Storage {
 }
 test('all session residues removed, unrelated and device preferences retained',()=>{
   const storage=new FakeStorage();
-  const sensitive=['selectedMinuteId','spark_call_intent','user_status','spark_navigation_scope','urgent_dismissed_a','dismissed_mentions_conv_7','dismissed_mentions_ch_8','spark:task-view:a','spark-browser-notifications:a','meeting-manager-auth','meeting-manager-auth-user','meeting-manager-auth-code-verifier','spark_login_identifier','spark_login_method'];
+  const sensitive=['selectedMinuteId','spark_call_intent','user_status','spark_navigation_scope','urgent_dismissed_a','dismissed_mentions_conv_7','dismissed_mentions_ch_8','spark:task-view:a','spark-browser-notifications:a','meeting-manager-auth','meeting-manager-auth-user','meeting-manager-auth-code-verifier','spark_login_identifier','spark_login_method','spark-native-password-pkce-v1'];
   const preferences=['theme','accent_color','sidebar_collapsed','spark_calendar_density','chat_theme_settings','unrelated'];
   for(const key of [...sensitive,...preferences]) storage.setItem(key,key==='spark-browser-notifications:a'?'off':'fixture');
   purgeStorage(storage,true);

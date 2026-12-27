@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'spark-static-v14';
-const RUNTIME_CACHE = 'spark-runtime-v14';
+const STATIC_CACHE = 'spark-static-v15';
+const RUNTIME_CACHE = 'spark-runtime-v15';
 
 const STATIC_ASSETS = [
   '/',
@@ -128,7 +128,7 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  const validCaches = [STATIC_CACHE, RUNTIME_CACHE, 'spark-notification-events-v1', 'spark-notification-session-v1'];
+  const validCaches = [STATIC_CACHE, RUNTIME_CACHE, 'spark-notification-events-v2', 'spark-notification-session-v2'];
 
   event.waitUntil(
     caches
@@ -145,7 +145,9 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
+  try {
+    if (typeof event.source?.url === 'string' && new URL(event.source.url).origin === self.location.origin && event.data?.type === 'SKIP_WAITING') self.skipWaiting();
+  } catch { /* malformed or untrusted source */ }
 });
 
 self.addEventListener('fetch', (event) => {

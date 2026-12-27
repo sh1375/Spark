@@ -157,7 +157,17 @@ export function startPwaNotificationBridge(userId: string, enabled: boolean): ()
   const retry = () => { if (version === generation) void ensurePushSubscription(userId); };
   const unlock = () => { if (eligible(userId)) unlockNotificationSound(); };
   const sound = (event: MessageEvent) => {
-    if (event.data?.type === 'SPARK_NOTIFICATION_SHOWN' && eligible(userId) && document.visibilityState === 'visible') playNotificationSound();
+    // Accept only this origin's registered notification worker, not arbitrary
+    // window or cross-origin messages with a matching event type.
+    try {
+      const sender=event.source as ServiceWorker|null;
+      if(!sender||typeof sender.scriptURL!=='string')return;
+      const script=new URL(sender.scriptURL);
+      if(script.origin!==window.location.origin||!['/pwa-sw.js','/sw.js'].includes(script.pathname))return;
+    } catch { return; }
+    if (event.data?.type === 'SPARK_NOTIFICATION_SHOWN' &&
+        (event.data.notificationId===null||typeof event.data.notificationId==='string') &&
+        eligible(userId) && document.visibilityState === 'visible') playNotificationSound();
   };
   const storage = (event: StorageEvent) => {
     if (event.key === DEVICE_PUSH_OPT_OUT || event.key === `spark-browser-notifications:${userId}`) { pushReady = false; retry(); }
