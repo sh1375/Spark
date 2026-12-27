@@ -1,3 +1,4 @@
+import { baleBotApiUrl } from "./baleUrls.ts";
 // Shared by the authenticated browser endpoint and the server meeting worker.
 // The caller owns authorization; provider credentials never leave this module.
 export async function deliverBaleNotification(client: any, userId: string, text: string, transport: typeof fetch = fetch) {
@@ -7,12 +8,14 @@ export async function deliverBaleNotification(client: any, userId: string, text:
   if (!cfg?.is_active) return { status: 'skipped', reason: 'BALE_DISABLED' };
   const token = String(cfg.bot_token ?? '').trim();
   if (!token) return { status: 'skipped', reason: 'BALE_TOKEN_MISSING' };
+  const upstreamUrl = baleBotApiUrl(token, "sendMessage");
+  if (!upstreamUrl) return { status: 'failed', reason: 'BALE_TOKEN_INVALID' };
   const { data: chatId, error: mappingError } = await client.rpc('get_bale_chat_id_service', { p_user_id: userId });
   if (mappingError) return { status: 'failed', reason: 'BALE_MAPPING_UNAVAILABLE' };
   if (!chatId) return { status: 'skipped', reason: 'BALE_NOT_LINKED' };
   try {
-    const response = await transport(`https://tapi.bale.ai/bot${token}/sendMessage`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const response = await transport(upstreamUrl, {
+      method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chat_id: chatId, text }), signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) return { status: response.status >= 500 ? 'uncertain' : 'failed', reason: `BALE_HTTP_${response.status}` };

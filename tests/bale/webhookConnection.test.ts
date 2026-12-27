@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { transform } from 'esbuild';
 import { webcrypto, createHash } from 'node:crypto';
+import { baleBotApiUrl } from '../../supabase/functions/_shared/baleUrls.ts';
 const secret = 'fixture-webhook-secret';
 const proof = createHash('sha256').update('spark:bale:gateway:v2:' + secret).digest('hex');
 
@@ -33,13 +34,13 @@ async function invoke(options: {
     SUPABASE_SERVICE_ROLE_KEY: options.serviceKey ?? 'private-service-key',
     BALE_BOT_TOKEN: options.envToken ?? '' };
   vm.runInNewContext(compiled, {
-    Request, Response, URL, TextEncoder, crypto: webcrypto,
+    Request, Response, URL, TextEncoder, crypto: webcrypto, AbortSignal, baleBotApiUrl,
     Deno: { serve(fn: any) { handler = fn; }, env: { get(key: string) { return env[key]; } } },
     createClient(url: string, key: string) {
       assert.equal(url, env.SUPABASE_URL); assert.equal(key, 'private-service-key'); return client;
     },
     console: Object.fromEntries(['error', 'warn', 'log'].map(key => [key, (...args: any[]) => logs.push(args.join(' '))])),
-    fetch: async (url: string, init: any) => { messages.push({ url, body: JSON.parse(init.body) });
+    fetch: async (url: string, init: any) => { assert.equal(init.redirect, 'error'); messages.push({ url, body: JSON.parse(init.body) });
       return new Response('{"ok":true}', { status: 200 }); },
   });
   const method = options.method ?? 'POST';

@@ -1,3 +1,4 @@
+import { baleBotApiUrl } from "./baleUrls.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.112.3";
 
 export type BaleAuthCodePurpose = "phone_login" | "phone_password_recovery" | "mfa_login" | "mfa_enrollment";
@@ -229,11 +230,13 @@ export async function sendBaleAuthCode(options: SendBaleAuthCodeOptions): Promis
     const messageBody = template.body.replace(/\{\{\s*otp\s*\}\}/g, otp);
 
     // 7. Send to Bale API
+    const upstreamUrl = baleBotApiUrl(botToken, "sendMessage");
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), BALE_API_TIMEOUT_MS);
 
     try {
-      const baleResp = await fetch(`https://tapi.bale.ai/bot${botToken}/sendMessage`, {
+      if (!upstreamUrl) throw new Error("BALE_TOKEN_INVALID");
+      const baleResp = await fetch(upstreamUrl, {
         method: "POST", redirect: "error",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

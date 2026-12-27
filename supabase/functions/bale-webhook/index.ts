@@ -1,3 +1,4 @@
+import { baleBotApiUrl } from "../_shared/baleUrls.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2.111.0";
 
@@ -118,8 +119,10 @@ Deno.serve(async (req: Request) => {
 });
 
 async function sendMessage(token: string, chatId: number | string, text: string): Promise<void> {
+  const upstreamUrl = baleBotApiUrl(token, "sendMessage");
+  if (!upstreamUrl) return;
   try {
-    const res = await fetch(`https://tapi.bale.ai/bot${token}/sendMessage`, {
+    const res = await fetch(upstreamUrl, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: chatId, text }),
