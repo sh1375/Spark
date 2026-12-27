@@ -27,7 +27,7 @@ docker run --rm --pull=never --network "container:$PROXY_ID" --memory 256m \
   -e SPARK_TEST_NATIVE_CLIENT=spark-test-browser -e "SPARK_TEST_EMAIL=$FIXTURE_EMAIL" -e "SPARK_TEST_PASSWORD=$FIXTURE_PASSWORD" \
   -e "SPARK_TEST_ANON_KEY=$ANON_KEY" -e SPARK_TEST_CA=/fixture/ca.crt \
   -v "$PWD/tls/ca.crt:/fixture/ca.crt:ro" -v "$PWD/edge-api-probe.py:/fixture/probe.py:ro" \
-  --entrypoint python3 python:3.13-slim -B /fixture/probe.py
+  --entrypoint sh python:3.13-slim -c 'printf "127.0.0.1 spark-app.localhost spark-auth.localhost\n" >> /etc/hosts; exec python3 -B /fixture/probe.py'
 # Schema check is a boolean, no IDs or credential material reported.
 docker exec "$PG_ID" psql -X -U postgres -d postgres -At -v ON_ERROR_STOP=1 -c \
 "select count(*)>0 and bool_and(length(code_hash)=64 and length(state_hash)=64) from private.spark_password_code_gateway_context;"
