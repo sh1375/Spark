@@ -1,3 +1,4 @@
+import { allowedOutboundOrigin } from "../_shared/outboundOriginPolicy.ts";
 import { telegramBotApiUrl } from "../_shared/telegramUrls.ts";
 import { withCors } from "../_shared/cors.ts";
 // supabase/functions/messenger-proxy/index.ts
@@ -305,11 +306,16 @@ Deno.serve(withCors(async (req) => {
         parsedUrl.hostname === 'api-gw' &&
         parsedUrl.port === '8000';
 
-      if (parsedUrl.protocol !== 'https:' && !isInternalApiGateway) {
-        return json({
-          ok: false,
-          description: 'Supabase URL باید HTTPS باشد؛ فقط api-gw داخلی روی پورت 8000 با HTTP مجاز است.',
-        }, 400);
+      try {
+        // Preserve the explicitly named internal legacy gateway only until the
+        // separately coordinated internal TLS migration; no other HTTP target.
+        if (isInternalApiGateway) {
+          if (parsedUrl.username || parsedUrl.password || parsedUrl.search || parsedUrl.hash || parsedUrl.pathname !== "/") throw new Error("INVALID_INTERNAL_ENDPOINT");
+        } else {
+          parsedUrl = allowedOutboundOrigin(extUrl, Deno.env.get("SPARK_EXTERNAL_SUPABASE_ORIGINS") || "");
+        }
+      } catch {
+        return json({ ok: false, description: 'مقصد Supabase در فهرست مجاز امنیتی نیست.' }, 400);
       }
 
       const healthUrl = new URL('/rest/v1/', parsedUrl.origin).toString();
@@ -320,6 +326,8 @@ Deno.serve(withCors(async (req) => {
       try {
         upstreamResponse = await fetch(healthUrl, {
           method: 'GET',
+          redirect: "error",
+          signal: AbortSignal.timeout(10_000),
           headers: {
             apikey: extKey,
             Authorization: `Bearer ${extKey}`,
@@ -329,19 +337,19 @@ Deno.serve(withCors(async (req) => {
         return json({
           ok: false,
           description: 'اتصال به Supabase برقرار نشد.',
-          error: safeErrorMessage(error),
         }, 400);
       }
 
-      const responseText = await upstreamResponse.text();
+      // Status alone is sufficient for a connectivity check; never forward a
+      // remote response body to an administrator/browser.
+      await upstreamResponse.body?.cancel().catch(() => undefined);
 
       if (!upstreamResponse.ok) {
         return json({
           ok: false,
           description: 'Supabase پاسخ موفق برنگرداند.',
           status: upstreamResponse.status,
-          statusText: upstreamResponse.statusText,
-          body: responseText.slice(0, 1000),
+ 
         }, 400);
       }
 

@@ -1,3 +1,4 @@
+import { allowedOutboundOrigin } from "../_shared/outboundOriginPolicy.ts";
 export const ranges = {
   temperature: [0, 2],
   top_p: [0.01, 1],
@@ -14,14 +15,14 @@ export const ranges = {
   concurrency: [1, 512],
 } as const;
 
-export function endpoint(provider: string, value: string) {
+export function endpoint(provider: string, value: string, offlineOrigins = '') {
   if (provider === 'openai') return 'https://api.openai.com/v1/chat/completions';
   if (provider === 'groq') return 'https://api.groq.com/openai/v1/chat/completions';
   if (provider !== 'offline') throw Error('provider');
   const url = new URL(value);
   // Literal RFC1918 addresses only. No DNS resolution, arbitrary paths or redirects.
   if (
-    !/^https?:$/.test(url.protocol) ||
+    url.protocol !== 'https:' ||
     url.username ||
     url.password ||
     url.search ||
@@ -31,10 +32,11 @@ export function endpoint(provider: string, value: string) {
     !/^\/(v1(\/chat\/completions)?\/?)?$/.test(url.pathname)
   )
     throw Error('endpoint');
+  allowedOutboundOrigin(url.origin, offlineOrigins);
   return url.origin + '/v1/chat/completions';
 }
 
-export function validate(data: Record<string, unknown>, override = false) {
+export function validate(data: Record<string, unknown>, override = false, offlineOrigins = '') {
   const clean: Record<string, unknown> = {};
   for (const [k, [min, max]] of Object.entries(ranges)) {
     if (override && !['daily', 'monthly', 'requests', 'rpm'].includes(k)) continue;
@@ -68,7 +70,7 @@ export function validate(data: Record<string, unknown>, override = false) {
   )
     throw Error('settings');
   if (typeof provider !== 'string') throw Error('provider');
-  const url = endpoint(provider, String(data.endpoint));
+  const url = endpoint(provider, String(data.endpoint), offlineOrigins);
   return {
     ...clean,
     provider,

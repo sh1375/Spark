@@ -1,3 +1,4 @@
+import { isOtpChallengeId } from "../_shared/otpPasswordHash.ts";
 import { withNativeAccountFlow } from "../_shared/nativeAccountFlow.ts";
 import { nativeCredentialOriginAllowed,nativeSmsEnabled } from "../_shared/nativeSmsConfig.ts";
 import { validPassword } from "../_shared/passwordPolicy.ts";
@@ -221,8 +222,8 @@ Deno.serve(withNativeAccountFlow("register","verify",async (req: Request) => {
 
     const { challenge_id, otp, first_name, last_name, username, email, phone, password } = JSON.parse(body);
 
-    if (!challenge_id) return await json({ error: "کد نامعتبر است، منقضی شده یا امکان تکمیل ثبت‌نام وجود ندارد." }, 400);
-    if (!otp || !/^\d{6}$/.test(otp)) return await json({ error: "کد نامعتبر است، منقضی شده یا امکان تکمیل ثبت‌نام وجود ندارد." }, 400);
+    if (!isOtpChallengeId(challenge_id)) return await json({ error: "کد نامعتبر است، منقضی شده یا امکان تکمیل ثبت‌نام وجود ندارد." }, 400);
+    if (typeof otp !== "string" || !/^\d{6}$/.test(otp)) return await json({ error: "کد نامعتبر است، منقضی شده یا امکان تکمیل ثبت‌نام وجود ندارد." }, 400);
 
     if (!validPassword(password)) return await json({ error: "رمز باید حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج باشد" }, 400);
 
@@ -250,7 +251,6 @@ Deno.serve(withNativeAccountFlow("register","verify",async (req: Request) => {
     const identityHash = await hashIdentity(secret, trimmedFirst, trimmedLast, trimmedUsername, trimmedEmail, phoneDigits);
     const phoneHash = await hashPhone(secret, phoneDigits);
     const ipHash = await hashIp(secret, req.headers.get("x-forwarded-for") || "unknown");
-    const otpHash = await hashOtp(secret, challenge_id, identityHash, phoneHash, otp);
 
     const { data: rateRaw, error: rateError } = await supabase.rpc("consume_public_registration_rate_limit_v2", {
       p_identity_hash: identityHash,
@@ -294,6 +294,7 @@ Deno.serve(withNativeAccountFlow("register","verify",async (req: Request) => {
       return await json({ ok: true, registration_complete: true, requires_login: true });
     }
 
+    const otpHash = await hashOtp(secret, challenge_id, identityHash, phoneHash, otp);
     const claimId = crypto.randomUUID();
     const { data: claimResult, error: claimError } = await supabase.rpc("claim_public_registration_challenge_v2", {
       p_challenge_id: challenge_id,

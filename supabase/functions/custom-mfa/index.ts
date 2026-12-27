@@ -1,3 +1,4 @@
+import { hashStoredOtp, isOtpChallengeId, randomUnusableOtpDigest, cappedOtpExpiry } from "../_shared/otpPasswordHash.ts";
 import { handleSendSms } from "../send-sms/handler.ts";
 import { dispatchLocalSms } from "../_shared/localSms.ts";
 import { withCors } from "../_shared/cors.ts";
@@ -70,7 +71,7 @@ async function domainBoundOtpHash(
   targetHash: string,
   otpCode: string,
 ): Promise<string> {
-  return hmac([challengeId, userId, sessionId, "sms", targetHash, otpCode].join("|"), "mfa_otp");
+  return hashStoredOtp(Deno.env.get("MFA_PEPPER") || "", challengeId, ["mfa_otp", userId, sessionId, "sms", targetHash].join("|"), otpCode);
 }
 
 function sessionIdFrom(token: string): string | null {
@@ -192,6 +193,12 @@ Deno.serve(withCors(async (req: Request) => {
       if (isPhoneOtpPrimary(caller.token)) return json({ ok: false, error: "FACTOR_INDEPENDENCE_REQUIRED" }, 409);
       if (!caller.user.phone || !caller.user.phone_confirmed_at) return json({ ok: false, error: "PHONE_NOT_CONFIRMED" }, 400);
 
+      const { data: enrollRate, error: enrollRateError } = await admin.rpc("consume_mfa_challenge_rate_limit", {
+        p_user_id: caller.user.id,
+        p_session_id: caller.sessionId,
+        p_ip_hash: await hmac(clientIp(req), "mfa_ip"),
+      });
+      if (enrollRateError || !enrollRate?.allowed) return json({ ok: false, error: "RATE_LIMITED", retry_after_seconds: enrollRate?.retry_after_seconds ?? 900 }, enrollRateError ? 503 : 429);
       const phoneHash = await hmac(caller.user.phone, "mfa_factor_phone");
       const { data, error } = await admin.rpc("enroll_sms_factor_from_auth_phone", {
         p_user_id: caller.user.id,
@@ -200,7 +207,7 @@ Deno.serve(withCors(async (req: Request) => {
       if (error || !data?.ok) return json({ ok: false, error: data?.error ?? "ENROLLMENT_FAILED" }, 500);
 
       const otp = randomOtp();
-      const temporaryOtpHash = await domainBoundOtpHash("pending", caller.user.id, caller.sessionId, phoneHash, otp);
+      const temporaryOtpHash = randomUnusableOtpDigest();
       const { data: challenge, error: challengeError } = await admin.rpc("create_sms_mfa_challenge_v3", {
         p_user_id: caller.user.id,
         p_session_id: caller.sessionId,
@@ -210,9 +217,10 @@ Deno.serve(withCors(async (req: Request) => {
       });
       if (challengeError || !challenge?.ok) return json({ ok: false, error: "CHALLENGE_CREATE_FAILED" }, 503);
 
+      const expiresAt = cappedOtpExpiry(challenge.expires_at);
       const actualOtpHash = await domainBoundOtpHash(challenge.challenge_id, caller.user.id, caller.sessionId, phoneHash, otp);
       const { error: hashError } = await admin.from("custom_mfa_challenges")
-        .update({ otp_hash: actualOtpHash })
+        .update({ otp_hash: actualOtpHash, expires_at: expiresAt })
         .eq("id", challenge.challenge_id)
         .eq("user_id", caller.user.id)
         .eq("session_id", caller.sessionId);
@@ -223,7 +231,7 @@ Deno.serve(withCors(async (req: Request) => {
       }
 
       EdgeRuntime.waitUntil(mirrorToBale(admin, caller.user.id, otp, "mfa_enrollment", challenge.challenge_id));
-      return json({ ok: true, factor_id: data.factor_id, challenge_id: challenge.challenge_id, expires_at: challenge.expires_at });
+      return json({ ok: true, factor_id: data.factor_id, challenge_id: challenge.challenge_id, expires_at: expiresAt });
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -246,7 +254,7 @@ Deno.serve(withCors(async (req: Request) => {
 
       const targetHash = await hmac(caller.user.phone, "mfa_factor_phone");
       const otp = randomOtp();
-      const temporaryOtpHash = await domainBoundOtpHash("pending", caller.user.id, caller.sessionId, targetHash, otp);
+      const temporaryOtpHash = randomUnusableOtpDigest();
       const { data: challenge, error } = await admin.rpc("create_sms_mfa_challenge_v3", {
         p_user_id: caller.user.id,
         p_session_id: caller.sessionId,
@@ -257,9 +265,10 @@ Deno.serve(withCors(async (req: Request) => {
       if (error || !challenge?.ok) return json({ ok: false, error: "CHALLENGE_CREATE_FAILED" }, 503);
 
       const challengeId = challenge.challenge_id as string;
+      const expiresAt = cappedOtpExpiry(challenge.expires_at);
       const actualOtpHash = await domainBoundOtpHash(challengeId, caller.user.id, caller.sessionId, targetHash, otp);
       const { error: hashError } = await admin.from("custom_mfa_challenges")
-        .update({ otp_hash: actualOtpHash, ip_hash: ipHash })
+        .update({ otp_hash: actualOtpHash, ip_hash: ipHash, expires_at: expiresAt })
         .eq("id", challengeId)
         .eq("user_id", caller.user.id)
         .eq("session_id", caller.sessionId);
@@ -269,14 +278,14 @@ Deno.serve(withCors(async (req: Request) => {
       }
 
       EdgeRuntime.waitUntil(mirrorToBale(admin, caller.user.id, otp, "mfa_login", challengeId));
-      return json({ ok: true, challenge_id: challengeId, expires_at: challenge.expires_at, factor_type: "sms" });
+      return json({ ok: true, challenge_id: challengeId, expires_at: expiresAt, factor_type: "sms" });
     }
 
     // ══════════════════════════════════════════════════════════════════════════
     // MODE: resend — SMS only
     // ══════════════════════════════════════════════════════════════════════════
     if (mode === "resend") {
-      if (!body.challenge_id) return json({ ok: false, error: "CHALLENGE_ID_REQUIRED" }, 400);
+      if (!isOtpChallengeId(body.challenge_id)) return json({ ok: false, error: "CHALLENGE_ID_REQUIRED" }, 400);
 
       const ipHash = await hmac(clientIp(req), "mfa_ip");
       const { data: rlResult } = await admin.rpc("consume_mfa_challenge_rate_limit", {
@@ -324,7 +333,7 @@ Deno.serve(withCors(async (req: Request) => {
     // MODE: verify — domain-bound SMS OTP verification
     // ══════════════════════════════════════════════════════════════════════════
     if (mode === "verify") {
-      if (!body.challenge_id || !body.code || !/^\d{6}$/.test(body.code)) {
+      if (!isOtpChallengeId(body.challenge_id) || typeof body.code !== "string" || !/^\d{6}$/.test(body.code)) {
         return json({ ok: false, error: "INVALID_CODE" }, 400);
       }
 
@@ -337,6 +346,12 @@ Deno.serve(withCors(async (req: Request) => {
       if (challengeRow.session_id !== caller.sessionId) return json({ ok: false, error: "SESSION_MISMATCH" }, 403);
       if (challengeRow.factor_type !== "sms") return json({ ok: false, error: "FACTOR_UNSUPPORTED" }, 409);
 
+      const { data: verifyRate, error: verifyRateError } = await admin.rpc("consume_mfa_challenge_rate_limit", {
+        p_user_id: caller.user.id,
+        p_session_id: caller.sessionId,
+        p_ip_hash: await hmac(clientIp(req), "mfa_ip"),
+      });
+      if (verifyRateError || !verifyRate?.allowed) return json({ ok: false, error: "RATE_LIMITED", retry_after_seconds: verifyRate?.retry_after_seconds ?? 900 }, verifyRateError ? 503 : 429);
       const otpHash = await domainBoundOtpHash(
         body.challenge_id,
         caller.user.id,

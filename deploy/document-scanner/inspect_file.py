@@ -63,6 +63,34 @@ class Budget:
         seen.add(path.casefold())
 
 
+def preflight_archive_metadata(data, fmt, password, budget):
+    # A separate header pass before application-level extraction. Reject unknown
+    # file sizes and excessive declared total/count; never allocate using metadata.
+    # Solid archive readers may internally decompress headers while enumerating;
+    # the worker's CPU/RAM limits still apply. Streaming byte limits remain mandatory.
+    remaining_entries = budget.entries
+    declared_bytes = 0
+    seen = set()
+    with libarchive.memory_reader(
+        data, format_name=fmt, filter_name="none", passphrase=password
+    ) as archive:
+        for entry in archive:
+            flag = encrypted(entry._entry_p)
+            require(flag == 0 or (flag == 1 and password))
+            remaining_entries -= 1
+            require(remaining_entries >= 0)
+            require(entry.pathname and entry.pathname.casefold() not in seen)
+            seen.add(entry.pathname.casefold())
+            require(not entry.linkpath and (entry.isfile or entry.isdir))
+            if entry.isdir:
+                continue
+            require(isinstance(entry.size, int) and entry.size >= 0)
+            declared_bytes += entry.size
+            require(declared_bytes <= budget.left)
+            require(declared_bytes <= max(1, len(data)) * 100)
+    require(seen)
+
+
 def check_xml(data):
     root = fromstring(data, forbid_dtd=True)
     for node in root.iter():
@@ -426,6 +454,8 @@ def validate(data, ext, budget=None, depth=0):
                         and x.filename == x.orig_filename
                     )
                     require(not x.flag_bits & 1 or password)
+        else:
+            preflight_archive_metadata(data, fmt, password, budget)
         with libarchive.memory_reader(
             data, format_name=fmt, filter_name="none", passphrase=password
         ) as archive:

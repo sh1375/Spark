@@ -155,10 +155,11 @@ Deno.serve(withNativeAccountFlow("register","request",async (req: Request) => {
     if (secretProxy?.value !== "true") return await json({ error: "ثبت‌نام در حال حاضر فعال نیست" }, 503);
 
     const { data: ttlRow } = await supabase.from("system_config").select("value").eq("section", "security").eq("key", "registration_phone_otp_ttl_seconds").maybeSingle();
-    const ttlSeconds = parseInt(ttlRow?.value || "300", 10);
-    if (!Number.isInteger(ttlSeconds) || ttlSeconds < 60 || ttlSeconds > 86400) {
+    const configuredTtl = Number(ttlRow?.value || "300");
+    if (!Number.isSafeInteger(configuredTtl) || configuredTtl < 60) {
       return await json({ error: "ثبت‌نام در حال حاضر فعال نیست" }, 503);
     }
+    const ttlSeconds = Math.min(configuredTtl, 600);
     const resendSeconds = 60;
 
     const { data: providerRow } = await supabase.from("system_config").select("value").eq("section", "sms").eq("key", "phone_login_sms_provider_id").maybeSingle();

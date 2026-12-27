@@ -1,3 +1,4 @@
+import { hashStoredOtp } from "../_shared/otpPasswordHash.ts";
 import { nativeSmsEnabled,nativeSmsConfig } from "../_shared/nativeSmsConfig.ts";
 import { issueNativeSmsCode,exchangeNativeSmsCode,validNativeSmsAuthorize,validNativeSmsExchange } from "./nativeSmsCodes.ts";
 import { recordLoginConnection } from "../_shared/sessionConnection.ts";
@@ -548,7 +549,6 @@ Deno.serve(async (req: Request) => {
 
   const phoneHash = await hmacSha256Hex(config.pepper, `phone-otp-login-v2|phone|${canonicalPhone}`);
   const ipHash = await hmacSha256Hex(config.pepper, `phone-otp-login-v2|ip|${clientIp}`);
-  const otpHash = await hmacSha256Hex(config.pepper, `phone-otp-login-v2|otp|${challengeIdRaw}|${phoneHash}|${otpRaw}`);
 
   const verifyRateLongPhoneHash = await hmacSha256Hex(config.pepper, `phone-otp-login-v2|verify-rate-long|phone|${canonicalPhone}`);
   const verifyRateLongIpHash = await hmacSha256Hex(config.pepper, `phone-otp-login-v2|verify-rate-long|ip|${clientIp}`);
@@ -577,6 +577,7 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: "RATE_LIMITED", retry_after_seconds: shortRateLimit.retryAfterSeconds }, 429, allowedOrigin);
   }
 
+  const otpHash = await hashStoredOtp(config.pepper, challengeIdRaw, `phone-otp-login-v2|otp|${phoneHash}`, otpRaw);
   const claimId = crypto.randomUUID();
 
   let claim: ClaimResult;

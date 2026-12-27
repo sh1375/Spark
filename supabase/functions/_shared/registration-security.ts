@@ -1,3 +1,4 @@
+import { hashStoredOtp } from "./otpPasswordHash.ts";
 // Shared security utilities for public registration edge functions (v4 hardened)
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { normalizeIranPhone } from "./phone.ts";
@@ -135,7 +136,7 @@ export async function hashIp(secret: string, ip: string): Promise<string> {
 }
 
 export async function hashOtp(secret: string, challengeId: string, identityHash: string, phoneHash: string, otp: string): Promise<string> {
-  return hmacSha256Hex(secret, `otp|${challengeId}|${identityHash}|${phoneHash}|${otp}`);
+  return hashStoredOtp(secret, challengeId, `registration|${identityHash}|${phoneHash}`, otp);
 }
 
 export function generateOtp(): string {

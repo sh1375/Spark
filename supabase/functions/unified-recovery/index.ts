@@ -1,3 +1,4 @@
+import { hashStoredOtp, isOtpChallengeId } from "../_shared/otpPasswordHash.ts";
 import { nativeSmsEnabled } from "../_shared/nativeSmsConfig.ts";
 import { handleSendSms } from "../send-sms/handler.ts";
 import { dispatchLocalSms } from "../_shared/localSms.ts";
@@ -291,9 +292,10 @@ Deno.serve(withCors(async (req: Request) => {
         return json({ ok: false, error: "RECOVERY_DISABLED" }, 409);
       }
 
-      const otpTtlSeconds = Number(settings.recovery_otp_ttl_seconds ?? 600);
+      const configuredOtpTtl = Number(settings.recovery_otp_ttl_seconds ?? 600);
+      const otpTtlSeconds = Math.min(configuredOtpTtl, 600);
       const maxAttempts = Number(settings.recovery_max_attempts ?? 5);
-      if (!Number.isInteger(otpTtlSeconds) || otpTtlSeconds < 60 || otpTtlSeconds > 3600 ||
+      if (!Number.isSafeInteger(configuredOtpTtl) || configuredOtpTtl < 60 ||
           !Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 20) {
         return json({ ok: false, error: "RECOVERY_CONFIG_INVALID" }, 503);
       }
@@ -330,8 +332,8 @@ Deno.serve(withCors(async (req: Request) => {
       }
 
       const otp = randomOtp();
-      const otpHash = await recoveryHmac(`${target.userId}:${otp}`, "recovery_otp");
       const challengeId = crypto.randomUUID();
+      const otpHash = await hashStoredOtp(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", challengeId, `recovery_otp|${target.userId}`, otp);
       const expiresAt = new Date(Date.now() + otpTtlSeconds * 1000).toISOString();
 
       const { data: challenge, error: challengeError } = await admin.rpc(
@@ -383,7 +385,7 @@ Deno.serve(withCors(async (req: Request) => {
     }
 
     if (mode === "verify") {
-      if (!body.challenge_id || !body.code || !/^\d{6}$/.test(body.code)) {
+      if (!isOtpChallengeId(body.challenge_id) || typeof body.code !== "string" || !/^\d{6}$/.test(body.code)) {
         return json({ ok: false, error: "INVALID_CODE" }, 400);
       }
 
@@ -413,7 +415,7 @@ Deno.serve(withCors(async (req: Request) => {
         return json({ ok: false, error: "INVALID_OR_EXPIRED_CODE" }, 400);
       }
 
-      const otpHash = await recoveryHmac(`${challengeRow.user_id}:${body.code}`, "recovery_otp");
+      const otpHash = await hashStoredOtp(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", body.challenge_id, `recovery_otp|${challengeRow.user_id}`, body.code);
       const resetToken = randomToken();
       const resetTokenHash = await recoveryHmac(resetToken, "recovery_reset_token");
       const { data: settings } = await admin

@@ -1,3 +1,4 @@
+import { hashStoredOtp } from "../_shared/otpPasswordHash.ts";
 import { nativeSmsEnabled,nativeSmsConfig } from "../_shared/nativeSmsConfig.ts";
 import { handleSendSms } from "../send-sms/handler.ts";
 import { dispatchLocalSms } from "../_shared/localSms.ts";
@@ -976,7 +977,7 @@ Deno.serve(async (req: Request) => {
   const expiresAt = new Date(now + sysConfig.ttlSeconds * 1000).toISOString();
   const resendAvailableAt = new Date(now + sysConfig.resendSeconds * 1000).toISOString();
 
-  const otpHash = await hmacSha256Hex(config.pepper, `phone-otp-login-v2|otp|${challengeId}|${phoneHash}|${otp}`);
+  const otpHash = await hashStoredOtp(config.pepper, challengeId, `phone-otp-login-v2|otp|${phoneHash}`, otp);
 
   let challengeResult: ChallengeCreationResult;
   try {

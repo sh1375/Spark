@@ -12,6 +12,11 @@ if not m: raise SystemExit("Cannot read pinned common-password data")
 words=json.loads(m[1])
 if len(words)!=4000 or len(set(words))!=4000 or any(not 8<=len(p) or len(p.encode())>72 or "\n" in p or "\r" in p for p in words):
     raise SystemExit("Invalid blocklist")
+context_text=(spark/"supabase/functions/_shared/contextPasswords.ts").read_text()
+context_match=re.search(r"export const contextPasswords = (\[.*\]) as const;",context_text)
+if not context_match: raise SystemExit("Cannot read organization password words")
+context_words=json.loads(context_match[1])
+if not context_words or len(context_words)!=len(set(context_words)) or any(not isinstance(p,str) or not p or "\n" in p or "\r" in p for p in context_words): raise SystemExit("Invalid context password list")
 api=src/"internal/api"
 target=api/"password.go"
 original=target.read_text()
@@ -25,15 +30,19 @@ target.write_text(original.replace(anchor,anchor+'''
 	}
 '''))
 (api/"spark_common_passwords.txt").write_text("\n".join(words)+"\n",encoding="utf-8")
+(api/"spark_context_passwords.txt").write_text("\n".join(context_words)+"\n",encoding="utf-8")
 (api/"spark_password_policy.go").write_text('''package api
 
 import (
 	_ "embed"
 	"strings"
+	"unicode"
 )
 
 //go:embed spark_common_passwords.txt
 var sparkCommonPasswords string
+//go:embed spark_context_passwords.txt
+var sparkContextPasswords string
 
 var sparkBlocked = func() map[string]struct{} {
 	values := make(map[string]struct{}, 4000)
@@ -48,13 +57,22 @@ var sparkBlocked = func() map[string]struct{} {
 
 func sparkCommonPassword(password string) bool {
 	_, blocked := sparkBlocked[password]
-	return blocked
+	if blocked { return true }
+	folded := strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || strings.ContainsRune("._@!#-",r) { return -1 }
+		return unicode.ToLower(r)
+	}, password)
+	folded = strings.TrimFunc(folded, func(r rune) bool { return (r >= '0' && r <= '9') || (r >= '۰' && r <= '۹') || (r >= '٠' && r <= '٩') })
+	for _, word := range strings.Split(strings.TrimSuffix(sparkContextPasswords, "\\n"), "\\n") {
+		if folded == word { return true }
+	}
+	return false
 }
 ''')
 (api/"spark_password_policy_test.go").write_text('''package api
 import "testing"
 func TestSparkCommonPasswordList(t *testing.T) {
-	if len(sparkBlocked) != 4000 || !sparkCommonPassword("12345678") || sparkCommonPassword("spark-synthetic-not-a-real-credential-20261225") {
+	if len(sparkBlocked) != 4000 || !sparkCommonPassword("12345678") || !sparkCommonPassword("ShahrMeeting2026!") || !sparkCommonPassword("بانک شهر۱۴۰۵") || sparkCommonPassword("spark-synthetic-not-a-real-credential-20261225") {
 		t.Fatal("invalid blocklist policy")
 	}
 }

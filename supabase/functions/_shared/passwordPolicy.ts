@@ -1,3 +1,4 @@
+import { isContextPassword } from "./contextPasswords.ts";
 import { commonPasswords } from "./commonPasswords.ts";
 
 const blocked = new Set<string>(commonPasswords);
@@ -5,7 +6,7 @@ const blocked = new Set<string>(commonPasswords);
 // Do not change the credential itself and do not send it to an external service.
 export function validPassword(value: unknown): value is string {
   return typeof value === "string" && Array.from(value).length >= 8 &&
-    new TextEncoder().encode(value).length <= 72 && !blocked.has(value);
+    new TextEncoder().encode(value).length <= 72 && !blocked.has(value) && !isContextPassword(value);
 }
 
 // Deliberately unusable for sign-in. Activation uses the expiring recovery

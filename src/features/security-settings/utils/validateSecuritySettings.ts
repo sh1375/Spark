@@ -118,8 +118,8 @@ export function validateSecuritySettings(
     };
   }
 
-  if (patch.recovery_otp_ttl_seconds !== undefined && !inIntegerRange(patch.recovery_otp_ttl_seconds, 60, 3600)) {
-    return { ok: false, error: 'OUT_OF_RANGE', message: 'عمر OTP بازیابی باید بین ۶۰ تا ۳۶۰۰ ثانیه باشد.' };
+  if (patch.recovery_otp_ttl_seconds !== undefined && !inIntegerRange(patch.recovery_otp_ttl_seconds, 60, 600)) {
+    return { ok: false, error: 'OUT_OF_RANGE', message: 'عمر OTP بازیابی باید بین ۶۰ تا ۶۰۰ ثانیه باشد.' };
   }
   if (patch.recovery_max_attempts !== undefined && !inIntegerRange(patch.recovery_max_attempts, 1, 20)) {
     return { ok: false, error: 'OUT_OF_RANGE', message: 'حداکثر تلاش بازیابی باید بین ۱ تا ۲۰ باشد.' };
@@ -128,8 +128,8 @@ export function validateSecuritySettings(
     return { ok: false, error: 'OUT_OF_RANGE', message: 'عمر توکن تغییر رمز باید بین ۶۰ تا ۱۸۰۰ ثانیه باشد.' };
   }
 
-  if (patch.custom_mfa_challenge_ttl_seconds !== undefined && !inIntegerRange(patch.custom_mfa_challenge_ttl_seconds, 30, 3600)) {
-    return { ok: false, error: 'OUT_OF_RANGE', message: 'مهلت کد باید بین ۳۰ تا ۳۶۰۰ ثانیه باشد.' };
+  if (patch.custom_mfa_challenge_ttl_seconds !== undefined && !inIntegerRange(patch.custom_mfa_challenge_ttl_seconds, 30, 600)) {
+    return { ok: false, error: 'OUT_OF_RANGE', message: 'مهلت کد باید بین ۳۰ تا ۶۰۰ ثانیه باشد.' };
   }
   if (patch.custom_mfa_max_resends !== undefined && !inIntegerRange(patch.custom_mfa_max_resends, 0, 10)) {
     return { ok: false, error: 'OUT_OF_RANGE', message: 'حداکثر ارسال مجدد باید بین ۰ تا ۱۰ باشد.' };

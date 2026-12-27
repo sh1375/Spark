@@ -223,7 +223,7 @@ Deno.serve(withCors(async (req: Request) => {
             (typeof body.key !== "string" || body.key.length > 4096 || /[\r\n]/.test(body.key))
           )
             throw Error();
-          payload = { config: validate(body.config), key: body.key, revision: body.revision };
+          payload = { config: validate(body.config, false, Deno.env.get('SPARK_OFFLINE_AI_ALLOWED_ORIGINS') || ''), key: body.key, revision: body.revision };
         } else {
           payload = {
             user_id: body.user_id,
@@ -240,7 +240,7 @@ Deno.serve(withCors(async (req: Request) => {
     const cfg = await control("runtime");
     if ((!cfg.enabled && !test) || !cfg.model || (cfg.provider !== "offline" && !cfg.key))
       return reply({ error: "AI_NOT_CONFIGURED" });
-    const url = endpoint(cfg.provider, cfg.endpoint);
+    const url = endpoint(cfg.provider, cfg.endpoint, Deno.env.get('SPARK_OFFLINE_AI_ALLOWED_ORIGINS') || '');
     const { command, todayDate, conversationHistory = [], memory = [] } = body;
     if (
       !test &&

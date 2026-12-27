@@ -275,7 +275,7 @@ export function SecuritySettingsConsole() {
           این زیرساخت روش دومرحله‌ای پیامکی را برای حساب‌هایی که روش MFA آن‌ها «پیامک» است فراهم می‌کند. اجبار MFA در سطح کل سامانه از بخش «سیاست MFA» بالا مدیریت می‌شود و اجبار مستقل برای این زیرساخت وجود ندارد.
         </p>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <NumberRow label="مهلت اعتبار کد (ثانیه)" value={draft.custom_mfa_challenge_ttl_seconds} min={30} max={3600} onChange={(v) => setDraft({ ...draft, custom_mfa_challenge_ttl_seconds: v })} />
+          <NumberRow label="مهلت اعتبار کد (ثانیه)" value={draft.custom_mfa_challenge_ttl_seconds} min={30} max={600} onChange={(v) => setDraft({ ...draft, custom_mfa_challenge_ttl_seconds: v })} />
           <NumberRow label="حداکثر تلاش برای کد" value={draft.custom_mfa_max_attempts} min={1} max={20} onChange={(v) => setDraft({ ...draft, custom_mfa_max_attempts: v })} />
           <NumberRow label="حداکثر ارسال مجدد" value={draft.custom_mfa_max_resends} min={0} max={10} onChange={(v) => setDraft({ ...draft, custom_mfa_max_resends: v })} />
         </div>
@@ -369,7 +369,7 @@ export function SecuritySettingsConsole() {
           بازیابی یکپارچه فقط زمانی قابل فعال‌سازی است که قابلیت بازیابی اصلی روشن باشد.
         </p>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <NumberRow label="عمر OTP بازیابی (ثانیه)" value={draft.recovery_otp_ttl_seconds} min={60} max={3600} onChange={(v) => setDraft({ ...draft, recovery_otp_ttl_seconds: v })} />
+          <NumberRow label="عمر OTP بازیابی (ثانیه)" value={draft.recovery_otp_ttl_seconds} min={60} max={600} onChange={(v) => setDraft({ ...draft, recovery_otp_ttl_seconds: v })} />
           <NumberRow label="حداکثر تلاش بازیابی" value={draft.recovery_max_attempts} min={1} max={20} onChange={(v) => setDraft({ ...draft, recovery_max_attempts: v })} />
           <NumberRow label="عمر توکن تغییر رمز (ثانیه)" value={draft.recovery_reset_token_ttl_seconds} min={60} max={1800} onChange={(v) => setDraft({ ...draft, recovery_reset_token_ttl_seconds: v })} />
         </div>
