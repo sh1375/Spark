@@ -53,6 +53,22 @@ jobs:
           docker pull python:3.13-slim
           rev=$(git rev-parse --short=12 HEAD)
           TEST_SPARK_L2_ARGON2=true TEST_COMBINED_NATIVE_MFA=true bash deploy/auth-policy/native-code-candidate/run_probe.sh "spark-gotrue:2.200.0-combined-$rev" postgres:17 python:3.13-slim
+      - name: Save tested native image for offline Test transfer
+        run: |
+          set -o pipefail
+          mkdir -p "${RUNNER_TEMP}/spark-native-image"
+          rev=$(git rev-parse --short=12 HEAD)
+          image="spark-gotrue:2.200.0-combined-$rev"
+          docker image inspect --format '{{.Id}}' "$image" > "${RUNNER_TEMP}/spark-native-image/image-id.txt"
+          git rev-parse HEAD > "${RUNNER_TEMP}/spark-native-image/revision.txt"
+          docker save "$image" | gzip -1 > "${RUNNER_TEMP}/spark-native-image/auth.tar.gz"
+          (cd "${RUNNER_TEMP}/spark-native-image" && sha256sum auth.tar.gz image-id.txt revision.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: spark-native-auth-${{ github.sha }}
+          path: ${{ runner.temp }}/spark-native-image
+          retention-days: 7
+          compression-level: 0
   database-policy:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
