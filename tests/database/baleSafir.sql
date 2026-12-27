@@ -15,6 +15,7 @@ DECLARE v uuid:=gen_random_uuid();
 BEGIN INSERT INTO vault.secrets VALUES(v,$1,$2);RETURN v;END $$;
 CREATE FUNCTION vault.update_secret(uuid,text) RETURNS void LANGUAGE sql AS $$UPDATE vault.secrets SET secret=$2 WHERE id=$1$$;
 \ir ../../supabase/migrations/20261228011500_bale_safir.sql
+\ir ../../supabase/migrations/20261228032200_bale_safir_file_policy.sql
 DO $test$
 BEGIN
   ASSERT NOT has_schema_privilege('authenticated','spark_safir','USAGE');
@@ -60,10 +61,12 @@ BEGIN
     PERFORM public.spark_safir_claim_service(a,'send',revision,jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'fingerprint',fp)),'unknown-file');
     RAISE EXCEPTION 'unverified external file identifier accepted';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
-  req:=jsonb_build_array(jsonb_build_object('id',uid,'fingerprint',fp));
+  req:=jsonb_build_array(jsonb_build_object('id',uid,'fingerprint',fp,'file_kind','documents','file_bytes',123));
   claim:=public.spark_safir_claim_service(a,'upload',revision,req);
   ASSERT claim#>>'{0,claimed}'='true';
   ASSERT public.spark_safir_complete_service(a,uid,'uploaded','fixture-file');
+  ASSERT public.spark_safir_file_metadata_service(a,revision,'fixture-file')=jsonb_build_object('kind','documents','bytes',123);
+  ASSERT public.spark_safir_file_metadata_service(b,revision,'fixture-file') IS NULL;
   BEGIN
     PERFORM public.spark_safir_claim_service(b,'send',revision,jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'fingerprint',fp)),'fixture-file');
     RAISE EXCEPTION 'cross-user media accepted';

@@ -10,7 +10,7 @@ type Result={request_id:string;state:string;provider_id?:string|null;provider_co
 const errors:Record<string,string>={ACCESS:'فقط مدیر امنیت مجاز است.',MFA_REQUIRED:'برای این عملیات باید با احراز هویت دومرحله‌ای وارد شوید.',INVALID:'اطلاعات واردشده معتبر نیست یا شناسه فایل متعلق به این نشست تنظیمات نیست.',UNAVAILABLE:'سرویس تنظیمات سفیر آماده نیست؛ نصب تابع سرور را بررسی کنید.',DISABLED:'ابتدا سفیر را فعال کنید.',STALE:'تنظیمات تغییر کرده است. وضعیت را دوباره بارگذاری کنید.',QUOTA:'سهمیه ارسال تکمیل شده است. کمی صبر کنید.',ATTACHMENTS_DISABLED:'طبق سیاست امنیتی سامانه، ارسال این پیوست مجاز نیست.',SCANNER:attachmentMessages.SCANNER,FORMAT:attachmentMessages.FORMAT,MALWARE:attachmentMessages.MALWARE,CONTENT:attachmentMessages.CONTENT,SCAN_LIMIT:attachmentMessages.SCAN_LIMIT,ARCHIVE_CONTENT:attachmentMessages.ARCHIVE_CONTENT,ENCRYPTED_CONTENT:attachmentMessages.ENCRYPTED_CONTENT,SIZE_OR_TYPE:'حداکثر حجم یا نوع فایل مجاز نیست.'};
 const providerErrors:Record<number,string>={2:'اختلال داخلی بله؛ نتیجه تحویل نامشخص است',3:'محدودیت تعداد ارسال در بله',4:'ورودی نامعتبر',8:'شماره نامعتبر',17:'مخاطب حساب بله ندارد',20:'اعتبار پنل کسب‌وکار کافی نیست',21:'سقف تعداد مخاطبین بازو تکمیل شده است'};
 async function invoke(body:Record<string,unknown>,route='bale-safir-admin',file?:Blob){
-  const r=await supabase.functions.invoke(route,{body:file??body});
+  const r=await supabase.functions.invoke(route,{body:file??body,...(file?{headers:{'Content-Type':file.type}}:{})});
   if(r.error){
     const context=(r.error as {context?:Response}).context;
     const failure=context instanceof Response?await context.clone().json().catch(()=>null):null;

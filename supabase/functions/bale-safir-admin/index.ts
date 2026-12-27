@@ -103,7 +103,7 @@ Deno.serve(withCors(async req=>{
       }finally{clearTimeout(timer);reader.releaseLock();}
       if(offset!==size||!contentMatches(bytes,type))return err("FORMAT",415);
       const fingerprint=await safirFingerprint(key,{actor,revision,kind:"upload",ext,type,digest:await attachmentDigest(bytes)});
-      const claim=await svc.rpc("spark_safir_claim_service",{p_actor:actor,p_kind:"upload",p_revision:revision,p_ids:[{id,fingerprint}],p_file_id:null});
+      const claim=await svc.rpc("spark_safir_claim_service",{p_actor:actor,p_kind:"upload",p_revision:revision,p_ids:[{id,fingerprint,file_kind:kind,file_bytes:size}],p_file_id:null});
       if(claim.error||!Array.isArray(claim.data)||claim.data.length!==1)return claim.error?rpcError(claim.error):err("UNAVAILABLE",503);
       const row=claim.data[0] as Claim;if(!row.claimed)return reply(existingResult(row));
       const verdict=await scanDocument(bytes,ext,false,performance.now()+90000);
@@ -118,7 +118,14 @@ Deno.serve(withCors(async req=>{
       return reply(await complete(id,await providerCall("upload",key,form)));
     }
     const file=draft!.message_data.message?.file_id??null;
-    if(file&&!await attachmentAllowed())return err("ATTACHMENTS_DISABLED",403);
+    async function fileAllowed(){
+      if(!file)return true;
+      const meta=await svc.rpc("spark_safir_file_metadata_service",{p_actor:actor,p_revision:revision,p_file_id:file});
+      const v=meta.data;
+      if(meta.error||!v||!["images","documents","archives"].includes(v.kind)||!Number.isSafeInteger(v.bytes)||v.bytes<=0)return false;
+      return await attachmentAllowed(v.kind,v.bytes);
+    }
+    if(!await fileAllowed())return err("ATTACHMENTS_DISABLED",403);
     const jobs=await Promise.all(draft!.recipients.map(async recipient=>{
       const payload=safirPayload(bot,recipient,draft!.message_data);
       return {id:recipient.request_id,payload,fingerprint:await safirFingerprint(key,{actor,revision,payload})};
@@ -130,7 +137,7 @@ Deno.serve(withCors(async req=>{
     // Small groups bound outbound concurrency; reservation and provider request_id
     // prevent duplicate sends when the browser retries or loses its response.
     for(let i=0;i<rows.length;i+=4){
-      const enabledNow=await stillEnabled()&&(!file||await attachmentAllowed());
+      const enabledNow=await stillEnabled()&&await fileAllowed();
       const chunk=await Promise.all(rows.slice(i,i+4).map(async row=>{
         if(!row.claimed)return existingResult(row);
         if(!enabledNow)return await complete(row.id,{state:"rejected"});
