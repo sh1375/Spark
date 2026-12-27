@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 import fs from "node:fs";
+import { scopedClientOptions } from "./serviceIdentity.js";
 
 const WORKER_ID = process.env.AVATAR_WORKER_ID || `worker-${crypto.randomUUID().slice(0, 8)}`;
 
@@ -8,6 +9,12 @@ let supabase = null;
 
 function getClient() {
   if (supabase) return supabase;
+  const scoped = scopedClientOptions(process.env);
+  if (scoped) {
+    supabase = createClient(scoped.origin, scoped.apiKey, scoped.options);
+    return supabase;
+  }
+  // Legacy path is kept only until the explicitly coordinated role cutover.
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) {
@@ -152,8 +159,8 @@ async function uploadOutput(userId, jobId, buf) {
 }
 
 function getPublicUrl(path) {
-  const { data } = getClient().storage.from(AVATARS_BUCKET).getPublicUrl(path);
-  return data.publicUrl;
+  // Same relative URL as the Edge avatar pipeline. Never publish an internal TLS endpoint.
+  return `/storage/v1/object/public/${AVATARS_BUCKET}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
 async function deleteStorageFile(bucket, path) {
@@ -243,7 +250,7 @@ async function failJob(jobId, error, permanent) {
     const { error: rpcErr } = await getClient().rpc("fail_avatar_job", {
       p_job_id: jobId,
       p_worker_id: WORKER_ID,
-      p_error: String(error?.message || error || "unknown error").slice(0, 500),
+      p_error: cls.category,
       p_permanent: isPermanent,
     });
     if (rpcErr) throw rpcErr;
@@ -256,7 +263,7 @@ async function failJob(jobId, error, permanent) {
     log("error", "fail_rpc_error", {
       job_id: jobId,
       error_category: "fail_rpc",
-      detail: String(failErr?.message || failErr).slice(0, 200),
+      detail: "avatar_rpc_failed",
     });
   }
 }
@@ -396,7 +403,7 @@ async function failCleanupJob(jobId, error, permanent) {
     const { error: rpcErr } = await getClient().rpc("fail_avatar_cleanup_job", {
       p_job_id: jobId,
       p_cleanup_worker_id: WORKER_ID,
-      p_error: String(error).slice(0, 500),
+      p_error: classifyError(error).category,
       p_permanent: permanent,
     });
     if (rpcErr) throw rpcErr;
@@ -466,7 +473,7 @@ function startWorker() {
   try {
     getClient();
   } catch (e) {
-    console.error(JSON.stringify({ level: "error", event: "missing_env", error_category: "config", detail: String(e.message).slice(0, 200) }));
+    console.error(JSON.stringify({ level: "error", event: "missing_env", error_category: "config", detail: "invalid_worker_configuration" }));
     process.exit(1);
   }
 
@@ -502,7 +509,7 @@ process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));
 
 process.on("uncaughtException", (err) => {
-  log("error", "uncaught_exception", { error_category: classifyError(err).category, detail: String(err?.message || err).slice(0, 200) });
+  log("error", "uncaught_exception", { error_category: classifyError(err).category, detail: "worker_runtime_error" });
   process.exit(1);
 });
 

@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh the scoped Spark avatar worker token before expiry
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Unit=avatar-token-issuer.service
+[Install]
+WantedBy=timers.target

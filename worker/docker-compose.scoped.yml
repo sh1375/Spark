@@ -1,0 +1,34 @@
+# Standalone cutover configuration. Do not merge this with a legacy env_file
+# containing SUPABASE_SERVICE_ROLE_KEY. The token source directory is root:65532
+# mode 0750; issued token is root:65532 mode 0640.
+services:
+  avatar-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: avatar-worker
+    restart: unless-stopped
+    user: "65532:65532"
+    environment:
+      SUPABASE_URL: "${SPARK_AVATAR_HTTPS_ORIGIN:?exact HTTPS API origin required}"
+      SUPABASE_ANON_KEY: "${SUPABASE_ANON_KEY:?public API key required}"
+      SPARK_AVATAR_SCOPED_TOKEN_FILE: /run/spark-avatar/token.jwt
+      NODE_EXTRA_CA_CERTS: /run/spark-trust/ca.crt
+    volumes:
+      - "${SPARK_AVATAR_TOKEN_DIR:?root-owned token directory required}:/run/spark-avatar:ro"
+      - "${SPARK_AVATAR_CA_FILE:?trusted API CA required}:/run/spark-trust/ca.crt:ro"
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 64
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777,nosuid,nodev,noexec
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    networks:
+      - spark-api-client
+networks:
+  spark-api-client:
+    external: true
+    name: "${SPARK_AVATAR_API_NETWORK:?approved API network required}"

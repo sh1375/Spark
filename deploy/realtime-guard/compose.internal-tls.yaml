@@ -1,0 +1,26 @@
+# Candidate TLS-only client leg. Replace the legacy guard only after
+# successful isolated acceptance; never run two listeners on port 8098.
+services:
+  realtime-guard:
+    image: "${SPARK_RT_DENO_IMAGE:?approved local Deno image required}"
+    entrypoint: ["deno","run","--no-remote","--cached-only","--cert=/guard-trust/ca.crt","--allow-env=SPARK_RT_ANON_KEY,SPARK_RT_ORIGINS,SPARK_RT_AUTH_URL,SPARK_RT_WEBSOCKET_UPSTREAM,SPARK_RT_BROADCAST_UPSTREAM,SPARK_RT_BIND_HOST,SPARK_RT_PORT","--allow-net=127.0.0.1:8098,127.0.0.1:8443","/guard/server.ts"]
+    env_file: ["/etc/spark/realtime-guard.env"]
+    network_mode: host
+    user: "65532:65532"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - "${SPARK_RT_GUARD_RELEASE:?approved source release required}:/guard:ro"
+      - "${SPARK_RT_GATEWAY_CA:?trusted gateway CA required}:/guard-trust/ca.crt:ro"
+    tmpfs: ["/tmp:size=16m,mode=1777,nosuid,nodev,noexec"]
+    environment:
+      SPARK_RT_BIND_HOST: "127.0.0.1"
+      SPARK_RT_PORT: "8098"
+      SPARK_RT_AUTH_URL: "https://127.0.0.1:8443/rest/v1/rpc/spark_realtime_authorize_v1"
+      SPARK_RT_WEBSOCKET_UPSTREAM: "https://127.0.0.1:8443/realtime/v1/websocket"
+      SPARK_RT_BROADCAST_UPSTREAM: "https://127.0.0.1:8443/realtime/v1/api/broadcast"
+      DENO_DIR: "/tmp/deno"
+    restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 64

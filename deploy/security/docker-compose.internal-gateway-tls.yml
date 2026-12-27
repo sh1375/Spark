@@ -1,0 +1,12 @@
+# Stage-only override for the existing Supabase 0.8.7 Envoy service.
+# Apply to the same Compose project after rendering the *current* Spark LDS.
+# The HTTPS leg is reachable via the private Docker network and host loopback.
+# Do not publish 8443 on a routable host address or replace the existing routing.
+services:
+  api-gw:
+    ports:
+      - "127.0.0.1:8443:8443/tcp"
+    volumes:
+      - "${SPARK_TLS_LDS:?staged Spark LDS required}:/etc/envoy/lds.template.yaml:ro"
+      - "${SPARK_GATEWAY_TLS_CERT:?issued gateway certificate required}:/etc/envoy/spark-internal-tls/service.crt:ro"
+      - "${SPARK_GATEWAY_TLS_KEY:?private gateway key required}:/etc/envoy/spark-internal-tls/service.key:ro"

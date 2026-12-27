@@ -32,6 +32,9 @@ jobs:
           (cd worker && npm sbom --package-lock-only --sbom-format cyclonedx) > "${RUNNER_TEMP}/spark-sbom/worker.cdx.json"
           python3 -m unittest discover -s tests/audit -p test_component_review.py
           python3 -m unittest discover -s tests/audit -p test_internal_pki.py
+          python3 -m unittest discover -s tests/audit -p test_envoy_internal_tls.py
+          sudo python3 -m unittest discover -s tests/audit -p test_avatar_service_token.py
+          sudo "$(command -v node)" --test worker/serviceIdentity.test.mjs
           python3 deploy/spark-cli/tests/run_cli_suite.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -92,3 +95,15 @@ jobs:
         run: |
           PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2OtpBounds.sql
           PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2MeetingAtomic.sql
+
+          PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2AvatarServiceIdentity.sql
+
+  internal-tls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: bash tests/audit/envoy_internal_tls_runtime.sh
+      - run: docker run --rm --network none -v "$PWD/deploy/realtime-guard:/guard:ro" --entrypoint deno denoland/deno:2.9.10 check --no-remote /guard/server.ts /guard/gate_test.ts
