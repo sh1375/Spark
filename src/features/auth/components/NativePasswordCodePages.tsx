@@ -33,8 +33,8 @@ export function NativePasswordOriginPage(){
           <div className="spark-reference-wordmark" dir="ltr">Spark</div><h1>ورود به سیستم</h1><p>برای ادامه، وارد حساب کاربری خود شوید.</p>
         </div>
         {request?<form className="spark-reference-form" onSubmit={submit}>
-          <div className="spark-reference-tabs" role="tablist" aria-label="روش ورود">
-            {(['username','email','phone'] as const).map(m=><button type="button" key={m} role="tab" aria-selected={m===method} className={m===method?'is-active':''} disabled={busy} onClick={()=>setMethod(m)}>{labels[m]}</button>)}
+          <div className="spark-login-unified-tabs" style={{gridTemplateColumns:"repeat(3,minmax(0,1fr))"}} role="tablist" aria-label="روش ورود">
+            {(['username','email','phone'] as const).map(m=><button type="button" key={m} role="tab" aria-selected={m===method} className={`spark-login-unified-tab${m===method?' is-active':''}`} disabled={busy} onClick={()=>setMethod(m)}>{labels[m]}</button>)}
           </div>
           <label className="spark-reference-field"><span>{labels[method]}</span><div className="spark-reference-input-wrap"><UserRound className="spark-reference-input-icon"/><input type={method==='email'?'email':method==='phone'?'tel':'text'} name="username" value={identifier} onChange={e=>setIdentifier(e.target.value)} autoComplete="username" dir="ltr" disabled={busy} required /></div></label>
           <label className="spark-reference-field"><span>رمز عبور</span><div className="spark-reference-input-wrap"><KeyRound className="spark-reference-input-icon"/><input type={show?'text':'password'} name="password" autoComplete="current-password" value={password} dir="ltr" onChange={e=>setPassword(e.target.value)} disabled={busy} required/><button type="button" className="spark-reference-eye" onClick={()=>setShow(v=>!v)} aria-label={show?'مخفی کردن رمز عبور':'نمایش رمز عبور'}>{show?<EyeOff/>:<Eye/>}</button></div></label>
