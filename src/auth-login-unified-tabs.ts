@@ -91,11 +91,15 @@ function createUnifiedTabs(): HTMLDivElement {
 
 function syncUnifiedTabs(): void {
   const panel = document.querySelector<HTMLElement>('.spark-reference-form-panel');
-  if (!panel || panel.closest('.spark-native-password-page')) return;
+  if (!panel) return;
+  if (panel.closest('.spark-native-password-page, [data-native-auth="true"], [data-auth-mode="register"], [data-auth-mode="reset"]')) {
+    panel.querySelector('.spark-login-unified-password')?.parentElement?.remove();
+    return;
+  }
 
   const passwordInput = panel.querySelector<HTMLInputElement>('input[autocomplete="username"]');
   const otpBack = Array.from(panel.querySelectorAll<HTMLButtonElement>('.spark-reference-back')).find(
-    button => button.textContent?.includes('بازگشت به ورود با رمز عبور'),
+    button => button.textContent?.includes('بازگشت به ورود'),
   ) ?? null;
 
   const isPasswordLogin = Boolean(passwordInput);
@@ -153,7 +157,7 @@ function handlePasswordSubmit(event: Event): void {
 
   const panel = form.closest<HTMLElement>('.spark-reference-form-panel');
   const input = form.querySelector<HTMLInputElement>('input[autocomplete="username"]');
-  if (!panel || !input || panel.closest('.spark-native-password-page')) return;
+  if (!panel || !input || panel.closest('.spark-native-password-page, [data-native-auth="true"], [data-auth-mode="register"], [data-auth-mode="reset"]')) return;
 
   const target = targetCredentialButton(panel, input.value);
   if (!target || target.getAttribute('aria-selected') === 'true') return;

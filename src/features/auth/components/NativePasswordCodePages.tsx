@@ -1,7 +1,16 @@
 import { useState,useEffect,type FormEvent } from 'react';
 import { authorizeNativePassword,getNativeAuthRequest,nativeCodeConfig,completeNativeCallback } from '../services/nativePasswordCode';
-import { Eye,EyeOff,KeyRound,UserRound,LoaderCircle,ShieldCheck,CalendarDays,MessageCircle,UsersRound } from 'lucide-react';
+import { Eye,EyeOff,KeyRound,UserRound,LoaderCircle,ShieldCheck,CalendarDays,MessageCircle,UsersRound,Smartphone } from 'lucide-react';
 import { inferNativeLoginIdentifier } from '../services/nativeLoginIdentifier';
+
+export function NativeLoginAmbient(){
+  return <div className="spark-native-ambient" aria-hidden="true">
+      <div className="spark-native-orbit spark-native-orbit-left"><span/><span/><ShieldCheck className="spark-native-float"/></div>
+      <div className="spark-native-orbit spark-native-orbit-right"><span/><span/><CalendarDays className="spark-native-float"/></div>
+      <MessageCircle className="spark-native-float spark-native-message"/>
+      <UsersRound className="spark-native-float spark-native-users"/>
+    </div>;
+}
 
 export function NativePasswordOriginPage(){
   const [request]=useState(getNativeAuthRequest);
@@ -30,23 +39,22 @@ export function NativePasswordOriginPage(){
     <div className="spark-reference-matrix" aria-hidden="true"/>
     <div className="spark-reference-aurora spark-reference-aurora-a" aria-hidden="true"/>
     <div className="spark-reference-aurora spark-reference-aurora-b" aria-hidden="true"/>
-    <div className="spark-native-ambient" aria-hidden="true">
-      <div className="spark-native-orbit spark-native-orbit-left"><span/><span/><ShieldCheck className="spark-native-float"/></div>
-      <div className="spark-native-orbit spark-native-orbit-right"><span/><span/><CalendarDays className="spark-native-float"/></div>
-      <MessageCircle className="spark-native-float spark-native-message"/>
-      <UsersRound className="spark-native-float spark-native-users"/>
-    </div>
+    <NativeLoginAmbient/>
     <main className="spark-reference-shell">
       <section className="spark-reference-form-panel" aria-label="ورود به سامانه اسپارک">
         <div className="spark-reference-form-inner"><div className="spark-reference-brand">
           <div className="spark-reference-brand-mark"><img src="/logo-ui.webp" alt="Spark" width={58} height={58}/></div>
           <div className="spark-reference-wordmark" dir="ltr">Spark</div><h1>ورود به سیستم</h1><p>برای ادامه، وارد حساب کاربری خود شوید.</p>
         </div>
+        {request&&c&&<nav className="spark-login-unified-tabs spark-native-methods" aria-label="روش ورود">
+          <span className="spark-login-unified-tab is-active" aria-current="page"><KeyRound/>ورود</span>
+          <a className="spark-login-unified-tab" href={c.appOrigin+'/?login=sms'}><Smartphone/>ورود با کد پیامکی</a>
+        </nav>}
         {request?<form className="spark-reference-form" onSubmit={submit}>
           <label className="spark-reference-field"><span>نام کاربری، ایمیل یا شماره موبایل</span><div className="spark-reference-input-wrap"><UserRound className="spark-reference-input-icon"/><input type="text" name="username" value={identifier} onChange={e=>setIdentifier(e.target.value)} placeholder="شناسه ورود خود را وارد کنید" autoComplete="username" autoCapitalize="none" spellCheck={false} aria-describedby="spark-native-identifier-hint" dir="ltr" disabled={busy} maxLength={256} required /></div></label>
           <p id="spark-native-identifier-hint" className="spark-native-identifier-hint">{identifier.trim()? `نوع شناسه: ${labels[detected.method]}`:'نوع شناسه به‌صورت خودکار تشخیص داده می‌شود.'}</p>
           <label className="spark-reference-field"><span>رمز عبور</span><div className="spark-reference-input-wrap"><KeyRound className="spark-reference-input-icon"/><input type={show?'text':'password'} name="password" autoComplete="current-password" value={password} dir="ltr" onChange={e=>setPassword(e.target.value)} disabled={busy} required/><button type="button" className="spark-reference-eye" onClick={()=>setShow(v=>!v)} aria-label={show?'مخفی کردن رمز عبور':'نمایش رمز عبور'}>{show?<EyeOff/>:<Eye/>}</button></div></label>
-          <label className="spark-reference-check"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/><span>مرا به خاطر بسپار</span></label>
+          <label className="spark-reference-check"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/><span className="spark-reference-checkbox" aria-hidden="true"/><span>مرا به خاطر بسپار</span></label>
           {error&&<p role="alert">{error}</p>}
           <button type="submit" className="spark-reference-submit" disabled={busy} aria-busy={busy}>{busy?<><LoaderCircle className="spark-spin"/><span>در حال ورود...</span></>:<span>ورود</span>}</button>
         </form>:<p role="alert">درخواست ورود معتبر نیست. از سامانه دوباره شروع کنید.</p>}

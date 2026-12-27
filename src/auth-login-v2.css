@@ -1376,3 +1376,12 @@
 @media (prefers-reduced-motion: reduce) {
   .spark-native-ambient *, .spark-native-ambient *::after { animation: none !important; }
 }
+
+.spark-native-password-page .spark-native-methods { margin-bottom: 12px; }
+.spark-native-password-page .spark-native-methods a { text-decoration: none; }
+.spark-native-otp-page .spark-reference-hero { display: none; }
+.spark-native-password-page .spark-reference-check input:checked + .spark-reference-checkbox::after {
+  content: '✓';
+  color: rgb(var(--spark-neon-soft));
+  font-size: 13px;
+}
