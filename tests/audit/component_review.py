@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Offline source inventory and evidence-packet validation. No advisory/network calls."""
-import argparse, datetime as dt, hashlib, json, pathlib, re, sys
+import argparse, datetime as dt, hashlib, json, pathlib, re, sys, urllib.parse
 
 SCOPES=("npm-app","npm-worker","images","deno","host-os","scanner-engine-parser")
 SEVERITIES={"critical":3,"known-exploited":3,"high":7,"medium":30,"low":90}
@@ -27,17 +27,24 @@ def inventory(root):
             if not key: continue
             if not isinstance(entry,dict) or not entry.get("version"):
                 raise ValueError(f"{path}: unresolved entry {key}")
+            source=urllib.parse.urlsplit(entry.get("resolved") or "")
+            if source.username or source.password or source.query or source.fragment: raise ValueError(f"{path}: registry URL includes potentially sensitive components")
+            # Only origin metadata, never credentials/query strings in registry URLs.
+            origin=(source.scheme+"://"+source.hostname+(":"+str(source.port) if source.port else "")) if source.scheme in ("https","http") and source.hostname else None
             resolved.append({"path":key,"name":entry.get("name") or key.rsplit("node_modules/",1)[-1],
-                "version":entry["version"],"integrity":entry.get("integrity"),"dev":bool(entry.get("dev"))})
+                "version":entry["version"],"integrity":entry.get("integrity"),"dev":bool(entry.get("dev")),
+                "registry_origin":origin,"trusted_registry_candidate":origin=="https://registry.npmjs.org" and bool(entry.get("integrity"))})
         result["lockfiles"][path]={"sha256":sha(f),"packages":resolved}
     # Explicit import specifiers are an input inventory, NOT proof of Deno's transitive resolution.
     for f in sorted((root/"supabase/functions").rglob("*.ts")):
         text=f.read_text(encoding="utf-8")
         specs=sorted(set(re.findall(r"""["']((?:npm:|jsr:)[^"'\s]+)["']""",text)))
         if specs: result["edge_imports"].append({"path":f.relative_to(root).as_posix(),"specifiers":specs})
-    for path in ("worker/Dockerfile","deploy/auth-policy/Dockerfile","deploy/document-scanner/Dockerfile"):
+    for path in ("worker/Dockerfile","deploy/auth-policy/Dockerfile","deploy/auth-policy/combined-candidate/Dockerfile","deploy/postgres-security/Dockerfile","deploy/document-scanner/Dockerfile"):
         f=root/path
         result["docker_sources"][path]={"sha256":sha(f),"image_declarations":[line.strip() for line in f.read_text(encoding="utf-8").splitlines() if re.match(r"^(FROM\s|ARG\s+(?:BASE|BUILD_IMAGE|RUNTIME_IMAGE)(?:=|\s|$))",line)]}
+    scanner=root/"deploy/document-scanner/requirements.txt"
+    result["scanner_requirements"]={"sha256":sha(scanner),"declarations":[line.strip() for line in scanner.read_text(encoding="utf-8").splitlines() if line.strip() and not line.lstrip().startswith("#")]}
     result["runtime_inventory_required"]=list(SCOPES[2:])
     return result
 

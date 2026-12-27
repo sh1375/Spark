@@ -23,6 +23,22 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: node --import tsx --test tests/meetings/linkedDecisionCalendarFlow.test.ts
       - run: npm run build
+      - name: Produce version-bound source dependency catalog and CycloneDX SBOMs
+        run: |
+          mkdir -p "${RUNNER_TEMP}/spark-sbom"
+          git rev-parse HEAD > "${RUNNER_TEMP}/spark-sbom/revision.txt"
+          python3 tests/audit/component_review.py inventory "${RUNNER_TEMP}/spark-sbom/source-inventory.json"
+          npm sbom --package-lock-only --sbom-format cyclonedx > "${RUNNER_TEMP}/spark-sbom/app.cdx.json"
+          (cd worker && npm sbom --package-lock-only --sbom-format cyclonedx) > "${RUNNER_TEMP}/spark-sbom/worker.cdx.json"
+          python3 -m unittest discover -s tests/audit -p test_component_review.py
+          python3 -m unittest discover -s tests/audit -p test_internal_pki.py
+          python3 deploy/spark-cli/tests/run_cli_suite.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: spark-source-sbom-${{ github.sha }}
+          path: ${{ runner.temp }}/spark-sbom
+          retention-days: 30
+
   native-auth:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
