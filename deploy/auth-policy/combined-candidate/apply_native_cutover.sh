@@ -133,6 +133,7 @@ systemctl stop nginx
 compose stop functions auth
 install -m 0600 "$c/compose.next.yml" "$root/docker-compose.yml"
 install -m 0600 "$c/env.next" "$root/.env"
+printf "SPARK_NATIVE_PASSWORD_CODE_ENABLED=true\nSPARK_NATIVE_PASSWORD_CODE_CLIENT=spark-browser\nSPARK_NATIVE_PASSWORD_CODE_REDIRECT=https://%s/auth/callback\nSPARK_NATIVE_PASSWORD_CODE_AUTH_ORIGIN=https://%s\n" "$app" "$ah" >>"$root/.env"
 mv "$fn" "$prev/functions"; cp -a "$c/functions.next" "$fn"
 mv "$web" "$prev/frontend"; cp -a "$c/frontend.next" "$web"; chown -R www-data:www-data "$web"; chmod 0755 "$web"
 compose up -d --no-deps --pull never auth
@@ -157,7 +158,10 @@ systemctl start nginx
 if ss -H -ltn | awk '$4 ~ /:(80|443|8443)$/ && $4 !~ /^127\.0\.0\.1:/ && $4 !~ /^\[::1\]:/ { bad=1 } END { exit bad?0:1 }'; then echo "Unexpected public listener"; false; fi
 status() {
     local h="$1" route="$2"; shift 2
-    curl -sS --noproxy '*' --max-time 25 --resolve "$h:443:127.0.0.1" -o /dev/null -w '%{http_code}' "$@" "https://$h$route"
+    local code
+    code="$(curl -sS --noproxy '*' --max-time 25 --resolve "$h:443:127.0.0.1" -o /dev/null -w '%{http_code}' "$@" "https://$h$route")" || return 1
+    printf "%s %s => %s\n" "$h" "$route" "$code" >&2
+    printf "%s" "$code"
 }
 [[ "$(status "$app" /)" == 200 ]]
 [[ "$(status "$app" /auth/callback)" == 200 ]]
@@ -168,8 +172,11 @@ for h in "$app" "$ah" "api.$app"; do
     [[ "$(status "$h" /auth/v1/oauth/authorize)" =~ ^(403|404)$ ]]
 done
 [[ "$(status "$ah" /functions/v1/password-login -X OPTIONS -H "Origin: https://$ah" -H 'Access-Control-Request-Method: POST')" == 200 ]]
-[[ "$(status "$app" /functions/v1/password-login -X POST -H "Origin: https://$app" -H 'Content-Type: application/json' --data '{}')" =~ ^(400|403)$ ]]
+anon="$(docker exec supabase-edge-functions printenv SUPABASE_ANON_KEY)"
+[[ -n "$anon" ]]
+[[ "$(status "$app" /functions/v1/password-login -X POST -H "Origin: https://$app" -H "apikey: $anon" -H 'Content-Type: application/json' --data '{}')" =~ ^(400|403)$ ]]
 [[ "$(db -Atc 'select count(*) from auth.sessions where spark_auth_generation<>0')" == 0 ]]
+python3 "$src/deploy/realtime-guard/route.py" --check
 echo "LOCAL_ONLY_INGRESS_SMOKE_PASS"
 systemctl stop nginx
 install_sites next
