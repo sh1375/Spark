@@ -679,5 +679,40 @@ spark_auth_build_gate() {
      [[ "$(env_get "${SUPABASE_ROOT}/.env" GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD)" == true ]]; then
     ready=true
   fi
-  env_set "$1" VITE_AUTH_CURRENT_PASSWORD_ENFORCED "$ready"
+  env_set "$1" VITE_AUTH_CURRENT_PASSWORD_ENFORCED "$ready" || return 1
+  local cfg="$SUPABASE_ROOT/.env" enabled client redirect auth_origin app_origin image
+  enabled="$(env_get "$cfg" SPARK_NATIVE_PASSWORD_CODE_ENABLED)"
+  if [[ "$enabled" == true ]]; then
+    client="$(env_get "$cfg" SPARK_NATIVE_PASSWORD_CODE_CLIENT)"
+    redirect="$(env_get "$cfg" SPARK_NATIVE_PASSWORD_CODE_REDIRECT)"
+    auth_origin="$(env_get "$cfg" SPARK_NATIVE_PASSWORD_CODE_AUTH_ORIGIN)"
+    app_origin="$(env_get "$1" VITE_SUPABASE_URL)"
+    image="$(docker inspect -f '{{.Config.Image}}' supabase-auth 2>/dev/null)" || return 1
+    # Until a coordinated build/release is available, refuse an incompatible issuer
+    # rather than silently returning to the legacy password flow.
+    [[ "$image" == spark-gotrue:*-combined-* && "$ready" == true ]] || {
+      fail "Native Auth is enabled but generation-aware issuer is not ready."; return 1;
+    }
+    python3 - "$client" "$redirect" "$auth_origin" "$app_origin" <<'PY' || return 1
+import re,sys
+from urllib.parse import urlsplit
+client,redirect,auth,app=sys.argv[1:]
+def origin(v):
+    u=urlsplit(v)
+    return u.scheme=="https" and bool(u.hostname) and not u.username and not u.password and not u.path and not u.query and not u.fragment
+if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}",client) or not origin(auth) or not origin(app) or auth==app or redirect!=app+"/auth/callback":
+    raise SystemExit("Native Auth origin/client configuration is inconsistent.")
+PY
+    local configured
+    configured="$(spark_edge_origins)" || return 1
+    [[ ",$configured," == *",$auth_origin,"* && ",$configured," == *",$app_origin,"* ]] || {
+      fail "Native Auth origins missing from exact Edge allowlist."; return 1;
+    }
+    env_set "$1" VITE_SPARK_NATIVE_PASSWORD_CODE_CLIENT "$client" || return 1
+    env_set "$1" VITE_SPARK_NATIVE_PASSWORD_CODE_REDIRECT "$redirect" || return 1
+    env_set "$1" VITE_SPARK_NATIVE_PASSWORD_CODE_AUTH_ORIGIN "$auth_origin" || return 1
+    env_set "$1" VITE_SPARK_NATIVE_PASSWORD_CODE_ENABLED true || return 1
+  else
+    env_set "$1" VITE_SPARK_NATIVE_PASSWORD_CODE_ENABLED false || return 1
+  fi
 }
