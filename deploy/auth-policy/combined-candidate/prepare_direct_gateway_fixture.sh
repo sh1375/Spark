@@ -8,7 +8,7 @@ umask 077
 bundle="$(realpath -e -- "$1")"
 [[ "$bundle" == /root/spark-gateway-fixture-20261227/bundle ]] || exit 65
 auth="$2"
-[[ "$auth" == sha256:c841ee354a41cd9400822669d1537d8a56276149733f4d4ec448f884df2fb7eb ]] || exit 65
+[[ "$auth" =~ ^sha256:[0-9a-f]{64}$ && "$auth" == "$(docker image inspect -f '{{.Id}}' spark-gotrue:2.200.0-combined-9cd26e6469cd)" ]] || exit 65
 here="$(cd "$(dirname "$0")" && pwd)"
 docker image inspect "$auth" postgres:17 >/dev/null
 test ! -e "$bundle/../fixture-runtime.env"
