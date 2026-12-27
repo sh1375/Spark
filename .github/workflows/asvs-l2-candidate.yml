@@ -21,6 +21,7 @@ jobs:
           python3 -m py_compile deploy/document-scanner/inspect_file.py deploy/auth-policy/prepare_upstream.py
           bash -n deploy/spark-cli/lib/install-platform-b.sh
       - run: npm ci --ignore-scripts
+      - run: node --import tsx --test tests/meetings/linkedDecisionCalendarFlow.test.ts
       - run: npm run build
   native-auth:
     runs-on: ubuntu-24.04
@@ -52,3 +53,4 @@ jobs:
       - name: Validate SQL lifetime policy in isolated PostgreSQL
         run: |
           PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2OtpBounds.sql
+          PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2MeetingAtomic.sql

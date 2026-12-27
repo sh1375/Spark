@@ -1,11 +1,10 @@
 import { useHistoryOverlay, useNavigationDraft } from '../app/navigation/navigationGuards';
 import { useLiveData, LIVE_DATA } from '../shared/realtime/useLiveData';
-import { createMeetingSeries } from '../features/meetings/services/createMeetingSeries';
-import { agendaItemsForSave, type LinkedAgendaItem } from '../lib/linkedAgendaDecisions';
+import { createMeetingSeries, createSingleMeetingAtomic } from '../features/meetings/services/createMeetingSeries';
+import { type LinkedAgendaItem } from '../lib/linkedAgendaDecisions';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import type { FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
-import { MeetingCreationRecoveryError, saveNewMeetingDetails } from '../features/meetings/services/saveNewMeetingDetails';
 import { insertNotification } from '../lib/notifications';
 import type { SmsDispatchResult } from '../lib/notifications';
 import { getMeetingTemplateKey } from '../config/templateCatalog';
@@ -35,7 +34,6 @@ export type { CommitSnapshot } from './CalendarMeetingForm/types';
 export function CalendarMeetingForm({ onSuccess, onCancel, prefillData, calendars = [] }: CalendarMeetingFormProps) {
   const [loading, setLoading] = useState(false);
   const seriesOperationRef = useRef(crypto.randomUUID());
-  const creationRecoveryErrorRef = useRef<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
 
   const [subject, setSubject] = useState('');
@@ -313,10 +311,7 @@ export function CalendarMeetingForm({ onSuccess, onCancel, prefillData, calendar
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (creationRecoveryErrorRef.current) {
-      toast.error(creationRecoveryErrorRef.current, { duration: 10000 });
-      return;
-    }
+
     const loadedRecipients = loadedRecipientsRef.current;
     if (prefillMeetingId && !loadedRecipients) {
       toast.error('فهرست افراد جلسه هنوز بارگذاری نشده است');
@@ -627,39 +622,10 @@ export function CalendarMeetingForm({ onSuccess, onCancel, prefillData, calendar
           linked, pattern);
         toast.success(`${ids.length} نوبت ثبت شد؛ اطلاع‌رسانی سری طبق تنظیمات در صف قرار گرفت`);
       } else {
-        const { data: meeting, error: meetingError } = await supabase.from('meetings').insert([record]).select('id').single();
-        if (meetingError) throw meetingError;
-        if (!meeting) throw new Error('جلسه ثبت نشد؛ لطفاً دوباره تلاش کنید');
-        await saveNewMeetingDetails({
-          saveParticipants: async () => {
-            if (participantDisplayItems.length === 0) return;
-            const { error } = await supabase.from('participants').insert(
-              participantDisplayItems.map(p => ({ meeting_id: meeting.id, name: p.name })),
-            );
-            if (error) throw new Error('خطا در ثبت شرکت‌کنندگان: ' + error.message);
-          },
-          saveAgenda: async () => {
-            if (!agendaEnabled || agendaItems.length === 0) return;
-            const { error } = await (supabase as any).rpc('sync_linked_meeting_agenda_v1', {
-              p_meeting_id: meeting.id, p_items: agendaItemsForSave(agendaItems as LinkedAgendaItem[]),
-            });
-            if (error) throw new Error('خطا در ثبت دستور جلسه: ' + error.message);
-          },
-          rollback: async () => {
-            // Only the meeting just created by this submission is eligible for cleanup.
-            // Inbox has an ON DELETE SET NULL FK, so remove its invitations first.
-            const { error: inboxError } = await supabase.from('meeting_inbox')
-              .delete().eq('meeting_id', meeting.id);
-            if (inboxError) throw inboxError;
-            const { data: deleted, error } = await supabase.from('meetings')
-              .delete().eq('id', meeting.id).select('id');
-            if (error) throw error;
-            if (!deleted?.some(row => row.id === meeting.id)) {
-              throw new Error('حذف جلسه ناقص تأیید نشد');
-            }
-          },
-          meetingId: meeting.id,
-        });
+        const meeting = await createSingleMeetingAtomic(
+          seriesOperationRef.current, record, participantDisplayItems.map(p => p.name),
+          agendaEnabled ? agendaItems : [],
+        );
         // meetings_sync_inbox_from_participants creates invitations in the same
         // database transaction as the meeting. Do not insert them again here.
 
@@ -802,9 +768,6 @@ export function CalendarMeetingForm({ onSuccess, onCancel, prefillData, calendar
       }
       finish(subject, false);
     } catch (err: any) {
-      if (err instanceof MeetingCreationRecoveryError) {
-        creationRecoveryErrorRef.current = err.message;
-      }
       toast.error(err?.message || 'خطا در ثبت جلسه');
     } finally {
       setLoading(false);

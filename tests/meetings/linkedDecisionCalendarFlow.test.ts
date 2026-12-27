@@ -85,8 +85,8 @@ async function series(agenda: any[], failSync = false) {
   const calls: any[] = [], dispatched: string[] = [];
   const sandbox: any = { agendaItemsForSave,
     supabase: { rpc: async (name: string, params: any) => { calls.push({ name, params });
-      return name === 'create_meeting_series' ? { data: ['first-occurrence', 'second-occurrence'], error: null }
-        : { data: 2, error: failSync ? { message: 'denied' } : null }; } },
+      return name === 'spark_commit_meeting_v1' ? { data: failSync ? null : ['first-occurrence', 'second-occurrence'], error: failSync ? { message: 'denied' } : null }
+        : { data: null, error: { message: 'unexpected RPC' } }; } },
     dispatchRecurringMeetingDelivery: async (id: string) => dispatched.push(id),
   };
   vm.runInNewContext(serviceCode, sandbox);
@@ -97,10 +97,10 @@ test('both forms share first-occurrence-only persistence; manual agenda repeats 
   const agenda = [{ id: '30000000-0000-4000-8000-000000000001', title: 'پیگیری', source_decision_id: decision.id },
     { id: '30000000-0000-4000-8000-000000000002', title: 'دستی' }];
   const result = await series(agenda); await result.run();
-  assert.equal(result.calls[0].params.p_agenda.length, 1);
-  assert.equal(result.calls[0].params.p_agenda[0].title, 'دستی');
-  assert.equal(result.calls[1].params.p_meeting_id, 'first-occurrence');
-  assert.deepEqual(result.calls[1].params.p_items.map((item: any) => [item.id, item.source_decision_id]),
+  assert.equal(result.calls.length, 1);
+  assert.equal(result.calls[0].name, 'spark_commit_meeting_v1');
+  assert.equal(result.calls[0].params.p_series, true);
+  assert.deepEqual(result.calls[0].params.p_items.map((item: any) => [item.id, item.source_decision_id]),
     [[agenda[0].id, decision.id], [agenda[1].id, null]]);
   assert.deepEqual(result.dispatched, ['operation-id']);
   const calendar = readFileSync('src/components/CalendarMeetingForm.tsx', 'utf8');
@@ -110,5 +110,5 @@ test('both forms share first-occurrence-only persistence; manual agenda repeats 
 test('manual-only series needs no link sync; failed link sync prevents dispatch and false success', async () => {
   const manual = await series([{ title: 'دستی' }]); await manual.run(); assert.equal(manual.calls.length, 1);
   const failed = await series([{ title: 'پیگیری', source_decision_id: decision.id }], true);
-  await assert.rejects(failed.run, /ارتباط مصوبات نوبت اول ناموفق/); assert.equal(failed.dispatched.length, 0);
+  await assert.rejects(failed.run, /ثبت جلسه و جزئیات آن انجام نشد/); assert.equal(failed.dispatched.length, 0);
 });

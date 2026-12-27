@@ -1,6 +1,6 @@
 import { useHistoryOverlay, useNavigationDraft } from '../../../app/navigation/navigationGuards';
 import { useLiveData, LIVE_DATA } from '../../../shared/realtime/useLiveData';
-import { createMeetingSeries } from '../services/createMeetingSeries';
+import { createMeetingSeries, createSingleMeetingAtomic } from '../services/createMeetingSeries';
 import {
   useEffect,
   useRef,
@@ -25,19 +25,16 @@ import {
 } from '../repositories/meetingContactsRepository';
 import {
   fetchMeetingAgendaItems,
-  insertMeetingAgendaItems,
   replaceMeetingAgendaItems,
 } from '../repositories/meetingAgendaRepository';
 import { fetchMeetingPeoplePrefill } from '../repositories/meetingPrefillRepository';
 import {
-  createPrimaryMeeting,
   updatePrimaryMeeting,
 } from '../repositories/meetingPersistenceRepository';
 import { buildMeetingPersistenceRecord } from '../builders/buildMeetingPersistenceRecord';
 import {
   buildRecurringMeetingRecords,
 } from '../builders/buildRecurringMeetingRecords';
-import { insertMeetingParticipantSnapshots } from '../repositories/meetingParticipantsRepository';
 import { MeetingFormAuthFallback } from './CreateMeetingForm/MeetingFormAuthFallback';
 import { RepresentativeContactField } from './CreateMeetingForm/RepresentativeContactField';
 import { ExternalParticipantsField } from './CreateMeetingForm/ExternalParticipantsField';
@@ -428,18 +425,10 @@ export function CreateMeetingForm({ currentUserId: providedCurrentUserId = null,
           const ids = await createMeetingSeries(seriesOperationRef.current, [meetingRecord, ...records], agendaEnabled ? agendaItems : [], repeatType === 'weekly' ? `هر ${repeatInterval} هفته` : `هر ${repeatInterval} ماه`);
           meetingData = { id: ids[0] };
         } else {
-          meetingData = await createPrimaryMeeting(meetingRecord);
-
-          if (selectedParticipants.length > 0 && meetingData) {
-            await insertMeetingParticipantSnapshots(
-              meetingData.id,
-              selectedParticipants
-            );
-          }
-
-          if (agendaEnabled && agendaItems.length > 0 && meetingData) {
-            await insertMeetingAgendaItems(meetingData.id, agendaItems);
-          }
+          meetingData = await createSingleMeetingAtomic(
+            seriesOperationRef.current, meetingRecord, selectedParticipants.map(p => p.name),
+            agendaEnabled ? agendaItems : [],
+          );
 
         }
         logAudit({ module: 'meetings', action: 'meeting_created', entity_name: subject, entity_id: meetingData?.id, details: `جلسه جدید "${subject}" ثبت شد`, severity: 'info' });
