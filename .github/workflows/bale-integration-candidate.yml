@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: '24'
       - run: |
-          node --test tests/app/baleBotAdminPolicy.test.ts tests/app/baleMiniApp.test.ts tests/app/baleIntegrationPlacement.test.ts tests/bale/safir.test.ts tests/audit/asvsBaleUrls.test.mjs tests/app/loginMethodsPlacement.test.ts
+          node --test tests/app/baleBotAdminPolicy.test.ts tests/app/balePolling.test.ts tests/app/baleMiniApp.test.ts tests/app/baleIntegrationPlacement.test.ts tests/bale/safir.test.ts tests/audit/asvsBaleUrls.test.mjs tests/app/loginMethodsPlacement.test.ts
           python3 deploy/security/check_edge_env_scope.py
           bash -n deploy/spark-cli/lib/installation-universal-base.sh deploy/spark-cli/lib/install-platform-b.sh deploy/spark-cli/lib/airgap-waf.sh
       - run: npm ci --ignore-scripts
@@ -45,6 +45,7 @@ jobs:
       - run: |
           PGPASSWORD=synthetic-test-only psql -X -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/baleSafir.sql
           PGPASSWORD=synthetic-test-only psql -X -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/baleMiniAppConfig.sql
+          PGPASSWORD=synthetic-test-only psql -X -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/balePollingReceiver.sql
   edge-typecheck:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -53,4 +54,4 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          docker run --rm -v "$PWD:/src:ro" -w /src --entrypoint deno denoland/deno:2.9.10 check --node-modules-dir=none --no-lock supabase/functions/bale-safir-admin/index.ts supabase/functions/_shared/baleBotAdminPolicy.ts
+          docker run --rm -v "$PWD:/src:ro" -w /src --entrypoint deno denoland/deno:2.9.10 check --node-modules-dir=none --no-lock supabase/functions/bale-safir-admin/index.ts supabase/functions/_shared/baleBotAdminPolicy.ts supabase/functions/_shared/balePolling.ts

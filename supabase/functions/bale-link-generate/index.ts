@@ -56,6 +56,14 @@ Deno.serve(withCors(async (req: Request) => {
       return json({ ok: false, error: "اتصال بله در حال حاضر غیرفعال است" }, 403);
     }
 
+    // Do not issue misleading account-link nonces when neither verified
+    // webhook ingress nor a recently successful optional poll receiver exists.
+    if (Deno.env.get("BALE_VERIFIED_GATEWAY") !== "true") {
+      const poll=await admin.rpc("spark_bale_poll_config_service",{p_action:"status"});
+      const last=Date.parse(poll.data?.last_success??"");
+      if(poll.error||poll.data?.enabled!==true||poll.data?.last_status!=="ready"||!Number.isFinite(last)||last>Date.now()+5000||Date.now()-last>180000)
+        return json({ok:false,errorCode:"BALE_RECEIVER_NOT_READY",error:"دریافت پیام بله آماده نیست؛ لطفاً با مدیر سامانه تماس بگیرید."},503);
+    }
     const baleBotUsername = (channelCfg.bot_username ?? "").replace(/^@/, "").trim();
     if (!/^[a-zA-Z0-9_]{3,32}$/.test(baleBotUsername)) {
       return json({ ok: false, error: "bot_username نامعتبر است" }, 500);

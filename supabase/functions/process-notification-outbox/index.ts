@@ -1,3 +1,4 @@
+import { runBalePoll } from '../_shared/balePolling.ts';
 import { invokeSmsHandler } from "../meeting-notification-worker/invokeSmsHandler.ts";
 import { withCors } from "../_shared/cors.ts";
 import { runMeetingNotificationBatch } from '../_shared/recurringDelivery.ts';
@@ -132,8 +133,11 @@ Deno.serve(withCors(async (req: Request) => {
     }
 
     if (!claimedRows || claimedRows.length === 0) {
+      // Reuse the already-authenticated notification timer; polling is optional.
+      // No new public worker route or cron secret is required.
+      const balePoll = await runBalePoll(supabase, Deno.env.get("BALE_VERIFIED_GATEWAY")==="true").catch(()=>({state:"unavailable"}));
       return new Response(
-        JSON.stringify({ processed: 0, recurring: recurringResult, deferred_sms_processed: deferredResult.processed, deferred_sms_failed: deferredResult.failed }),
+        JSON.stringify({ processed: 0, recurring: recurringResult, bale_poll: balePoll, deferred_sms_processed: deferredResult.processed, deferred_sms_failed: deferredResult.failed }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
@@ -462,9 +466,11 @@ Deno.serve(withCors(async (req: Request) => {
       }
     }
 
+    const balePoll = await runBalePoll(supabase, Deno.env.get("BALE_VERIFIED_GATEWAY")==="true").catch(()=>({state:"unavailable"}));
     return new Response(
       JSON.stringify({
         processed: claimed.length,
+        bale_poll: balePoll,
         recurring: recurringResult,
         notifications: notificationCount,
         sms_sent: smsSentCount,

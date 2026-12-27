@@ -1,4 +1,5 @@
 import { BALE_EXTRA_METHODS, normalizeBaleAdminParams, projectBaleAdminResult, readBoundedJson } from "../_shared/baleBotAdminPolicy.ts";
+import { baleWebhookAbsent, runBalePoll } from "../_shared/balePolling.ts";
 import { baleBotApiUrl } from "../_shared/baleUrls.ts";
 import { allowedOutboundOrigin } from "../_shared/outboundOriginPolicy.ts";
 import { telegramBotApiUrl } from "../_shared/telegramUrls.ts";
@@ -20,6 +21,11 @@ const ALLOWED_METHODS = new Set([
   'sendMessage',
   'testSupabaseConnection',
 ]);
+
+const BALE_POLL_METHODS = new Set(['getPollingStatus','setPollingEnabled','runPollingNow']);
+function isAal2(header:string):boolean {
+  try { const b=header.replace(/^Bearer\s+/i,'').split('.')[1].replace(/-/g,'+').replace(/_/g,'/');return JSON.parse(atob(b.padEnd(Math.ceil(b.length/4)*4,'='))).aal==='aal2'; } catch { return false; }
+}
 
 const ALLOWED_WEBHOOK_PATHS: Record<Channel, string> = {
   telegram: '/functions/v1/telegram-webhook',
@@ -169,7 +175,7 @@ Deno.serve(withCors(async (req) => {
       }, 400);
     }
 
-    if (typeof method !== 'string' || (!ALLOWED_METHODS.has(method) && !(channel === 'bale' && BALE_EXTRA_METHODS.has(method)))) {
+    if (typeof method !== 'string' || (!ALLOWED_METHODS.has(method) && !(channel === 'bale' && (BALE_EXTRA_METHODS.has(method) || BALE_POLL_METHODS.has(method))))) {
       return json({
         ok: false,
         description: 'method مجاز نیست',
@@ -196,7 +202,7 @@ Deno.serve(withCors(async (req) => {
       }
     }
 
-    if (channel === "bale" && method !== "testSupabaseConnection") {
+    if (channel === "bale" && method !== "testSupabaseConnection" && !BALE_POLL_METHODS.has(method)) {
       const safe = normalizeBaleAdminParams(method, params);
       if (!safe) return json({ok:false, description:"پارامترهای درخواست بله معتبر نیستند."},400);
       params = safe;
@@ -236,6 +242,46 @@ Deno.serve(withCors(async (req) => {
         ok: false,
         description: 'دسترسی فقط برای ادمین',
       }, 403);
+    }
+
+    if (channel === "bale" && BALE_POLL_METHODS.has(method)) {
+      if (!authResult.userClient) return deniedResponse();
+      const role = await authResult.userClient.rpc("is_current_security_admin");
+      if (role.error || role.data !== true) return deniedResponse();
+      if (!params || typeof params !== "object" || Array.isArray(params) ||
+        Object.keys(params).some(k => !(method==="setPollingEnabled"?["enabled"]:[]).includes(k)) ||
+        (method==="setPollingEnabled" && typeof params.enabled!=="boolean")) return json({ok:false,description:"درخواست دریافت مستقیم نامعتبر است."},400);
+      if (method !== "getPollingStatus") {
+        const verified = await authResult.userClient.auth.getUser();
+        if (verified.error || verified.data.user?.id!==user.id || !isAal2(req.headers.get("Authorization")||"")) return json({ok:false,description:"برای تغییر یا اجرای دریافت مستقیم، نشست احراز هویت دومرحله‌ای لازم است.",code:"MFA_REQUIRED"},403);
+      }
+      const gatewayReady=Deno.env.get("BALE_VERIFIED_GATEWAY")==="true";
+      const current=await admin.rpc("spark_bale_poll_config_service",{p_action:"status"});
+      if(current.error||!current.data)return json({ok:false,description:"ذخیره‌سازی وضعیت دریافت مستقیم هنوز آماده نیست."},503);
+      if(method==="getPollingStatus")return json({ok:true,result:{...current.data,gateway_ready:gatewayReady}});
+      if(method==="runPollingNow"){
+        if(current.data.enabled!==true)return json({ok:false,description:"دریافت مستقیم غیرفعال است."},409);
+        const result=await runBalePoll(admin,gatewayReady);
+        return json({ok:true,result});
+      }
+      if(params.enabled===true){
+        if(gatewayReady)return json({ok:false,description:"درگاه امن وب‌هوک فعال است؛ دریافت مستقیم قابل فعال‌سازی نیست."},409);
+        // Read token after obtaining the revision: a later token change invalidates enable.
+        const config=await admin.from("social_channel_configs").select("bot_token,is_active").eq("channel","bale").maybeSingle();
+        if(config.error||config.data?.is_active!==true||!baleBotApiUrl(config.data?.bot_token,"getWebhookInfo"))return json({ok:false,description:"ابتدا بازوی فعال و توکن معتبر را ذخیره کنید."},400);
+        const absent=await baleWebhookAbsent(config.data.bot_token);
+        if(absent!==true)return json({ok:false,description:absent===false?"وب‌هوک ثبت شده است. دریافت مستقیم فعال نمی‌شود و نشانی وب‌هوک تغییری نمی‌کند.":"وضعیت وب‌هوک از بله قابل تأیید نیست."},409);
+      }
+      const changed=await admin.rpc("spark_bale_poll_config_service",{p_action:params.enabled?"enable":"disable",p_actor:user.id,p_revision:current.data.revision});
+      if(changed.error||!changed.data)return json({ok:false,description:"تنظیمات بازو هم‌زمان تغییر کرد یا ذخیره ممکن نشد. دوباره وضعیت را بخوانید."},409);
+      return json({ok:true,result:{...changed.data,gateway_ready:gatewayReady}});
+    }
+
+    // Existing diagnostic getUpdates and webhook registration never compete with the poll worker.
+    if(channel==="bale"&&(method==="getUpdates"||method==="setWebhook")){
+      const poll=await admin.rpc("spark_bale_poll_config_service",{p_action:"status"});
+      if(poll.error||!poll.data)return json({ok:false,description:"وضعیت دریافت مستقیم قابل تأیید نیست."},503);
+      if(poll.data.enabled===true||poll.data.busy===true)return json({ok:false,description:"دریافت مستقیم خودکار فعال است؛ برای جلوگیری از چند مصرف‌کننده، این عملیات مسدود است."},409);
     }
 
     const { data: cfg, error: cfgErr } = await admin

@@ -9,6 +9,7 @@ import toast from 'react-hot-toast';
 import { Toggle, FieldLabel, SecretInput, SectionHeader } from './Shared';
 import { SetupGuide } from './SetupGuide';
 import { BaleBotTools } from './BaleBotTools';
+import { BalePollingPanel } from './BalePollingPanel';
 import { configTheme } from '../PortalConfig/configTheme';
 import { callProxy } from './callProxy';
 import type { ChannelConfig, WebhookInfo } from './types';
@@ -17,6 +18,8 @@ import { BLANK, inp, inpMono } from './types';
 // ─── Bale Webhook Manager ─────────────────────────────────────────────────────
 function BaleWebhookManager({ webhookUrl, webhookSecretConfigured, ready }: { webhookUrl: string; webhookSecretConfigured: boolean; ready: boolean }) {
   const [webhookInfo, setWebhookInfo] = useState<WebhookInfo | null>(null);
+  const [gatewayState, setGatewayState] = useState<{gateway_ready:boolean;enabled:boolean}|null>(null);
+  useEffect(()=>{ if(!ready){setGatewayState(null);return;} let live=true;void callProxy('bale','getPollingStatus').then(r=>{if(live&&r?.ok===true)setGatewayState(r.result);}).catch(()=>{});return()=>{live=false;}; },[ready]);
   const [loadingInfo, setLoadingInfo] = useState(false);
   const [loadingSet, setLoadingSet] = useState(false);
   const [loadingDelete, setLoadingDelete] = useState(false);
@@ -42,7 +45,9 @@ function BaleWebhookManager({ webhookUrl, webhookSecretConfigured, ready }: { we
 
   // Status checks are operator initiated; opening settings never calls a provider.
 
+  const gatewayReady=webhookInfo?.gateway_ready ?? gatewayState?.gateway_ready;
   const setWebhook = async () => {
+    if(gatewayReady!==true){toast.error('درگاه امن آماده نیست. از بخش دریافت مستقیم امن استفاده کنید.');return;}
     if (!webhookUrl.trim()) { toast.error('ابتدا Webhook URL را وارد و ذخیره کنید'); return; }
     if (!webhookUrl.startsWith('https://')) { toast.error('Webhook URL باید با https:// شروع شود'); return; }
     setLoadingSet(true);
@@ -134,10 +139,12 @@ function BaleWebhookManager({ webhookUrl, webhookSecretConfigured, ready }: { we
           </button>
 
           {/* setWebhook */}
+          {gatewayReady===false&&<p role="status" className="basis-full text-xs leading-6 text-amber-700 dark:text-amber-300">درگاه امن وب‌هوک روی این سرور آماده نیست. به‌جای ثبت وب‌هوک، از بخش «دریافت مستقیم امن از بله» در پایین استفاده کنید.</p>}
+          {gatewayReady===undefined&&<p className="basis-full text-xs text-gray-500">ابتدا وضعیت وب‌هوک را بررسی کنید تا آمادگی درگاه مشخص شود.</p>}
           <p className="basis-full text-xs text-gray-500">نشانی وب‌هوک و کلید درگاه را ابتدا ذخیره کنید. بله فقط نشانی HTTPS دریافت می‌کند؛ کلید درگاه در سامانه نگهداری می‌شود.</p>
           <button
             onClick={setWebhook}
-            disabled={!ready || loadingSet || !webhookUrl.trim() || !webhookSecretConfigured}
+            disabled={!ready || loadingSet || gatewayReady!==true || gatewayState?.enabled===true || !webhookUrl.trim() || !webhookSecretConfigured}
             className="flex items-center gap-1.5 px-3 py-2 bg-blue-50 dark:bg-blue-900/20 hover:bg-blue-100 dark:hover:bg-blue-900/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700 rounded-xl text-xs font-medium transition disabled:opacity-50"
           >
             {loadingSet ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
@@ -582,6 +589,7 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
             {/* Webhook Manager */}
             <SectionHeader icon={<Webhook className="w-3.5 h-3.5 text-teal-500" />} title="مدیریت Webhook" />
             <BaleWebhookManager key={saving || Boolean(config.bot_token.trim()) ? 'pending' : 'stored'} webhookUrl={config.webhook_url} webhookSecretConfigured={Boolean(config.webhook_secret_configured)} ready={Boolean(config.bot_token_configured) && !loadFailed && !saving && loadedConfig.current === configSnapshot.current && clearFields.size===0} />
+            <BalePollingPanel key={saving || Boolean(config.bot_token.trim()) ? 'pending' : 'stored'} ready={Boolean(config.bot_token_configured) && !loadFailed && !saving && loadedConfig.current === configSnapshot.current && clearFields.size===0} />
 
             {/* Optional params */}
             <SectionHeader
