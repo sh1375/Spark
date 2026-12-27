@@ -91,7 +91,7 @@ function createUnifiedTabs(): HTMLDivElement {
 
 function syncUnifiedTabs(): void {
   const panel = document.querySelector<HTMLElement>('.spark-reference-form-panel');
-  if (!panel) return;
+  if (!panel || panel.closest('.spark-native-password-page')) return;
 
   const passwordInput = panel.querySelector<HTMLInputElement>('input[autocomplete="username"]');
   const otpBack = Array.from(panel.querySelectorAll<HTMLButtonElement>('.spark-reference-back')).find(
@@ -153,7 +153,7 @@ function handlePasswordSubmit(event: Event): void {
 
   const panel = form.closest<HTMLElement>('.spark-reference-form-panel');
   const input = form.querySelector<HTMLInputElement>('input[autocomplete="username"]');
-  if (!panel || !input) return;
+  if (!panel || !input || panel.closest('.spark-native-password-page')) return;
 
   const target = targetCredentialButton(panel, input.value);
   if (!target || target.getAttribute('aria-selected') === 'true') return;

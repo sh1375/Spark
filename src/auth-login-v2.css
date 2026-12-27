@@ -1278,3 +1278,101 @@
     transform: translate3d(0,-50%,0) perspective(240px) rotateY(-18deg);
   }
 }
+
+/* Password credentials live only on the dedicated Auth origin. One centered
+   surface; ambient elements are decorative and never overlap form controls. */
+.spark-native-password-page.spark-reference-login {
+  display: grid;
+  place-items: center;
+  padding: clamp(16px, 3vw, 36px);
+}
+.spark-native-password-page .spark-reference-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(460px, 100%);
+  min-height: 0;
+  margin: 0;
+  gap: 0;
+  align-items: center;
+}
+.spark-native-password-page .spark-reference-form-panel {
+  width: 100%;
+  min-height: 0;
+  border-radius: 26px;
+  border: 1px solid rgb(var(--spark-neon-soft) / .19);
+  background: linear-gradient(155deg, rgb(8 28 29 / .96), rgb(3 15 17 / .98));
+}
+.spark-native-password-page .spark-reference-form-inner {
+  width: 100%;
+  max-height: none;
+  min-height: 0;
+  padding: clamp(24px, 4vh, 40px) clamp(20px, 4vw, 38px);
+}
+.spark-native-password-page .spark-native-identifier-hint {
+  font-size: 11px;
+  color: rgb(var(--spark-neon-soft) / .83);
+  margin: -7px 3px 0;
+  min-height: 1.4em;
+}
+.spark-native-ambient {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.spark-native-orbit {
+  position: absolute;
+  width: clamp(170px, 24vw, 340px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid rgb(var(--spark-neon-soft) / .18);
+  background: radial-gradient(circle, rgb(var(--spark-neon) / .075), transparent 70%);
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%);
+}
+.spark-native-orbit-left { left: 16%; top: 38%; }
+.spark-native-orbit-right { left: 84%; top: 60%; }
+.spark-native-orbit > span {
+  position: absolute;
+  inset: 12%;
+  border: 1px dashed rgb(var(--spark-neon-soft) / .20);
+  border-radius: 50%;
+  animation: spark-native-orbit-spin 30s linear infinite;
+}
+.spark-native-orbit > span:nth-child(2) { inset: -14%; border-style: solid; opacity: .44; animation-direction: reverse; }
+.spark-native-orbit > span::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(var(--spark-neon-soft));
+  box-shadow: 0 0 14px rgb(var(--spark-neon));
+}
+.spark-native-float {
+  width: 52px;
+  height: 52px;
+  padding: 12px;
+  border-radius: 16px;
+  color: rgb(var(--spark-neon-soft) / .82);
+  border: 1px solid rgb(var(--spark-neon-soft) / .20);
+  background: rgb(5 29 30 / .82);
+  box-shadow: 0 0 26px rgb(var(--spark-neon) / .09);
+  animation: spark-native-float 7s ease-in-out infinite;
+}
+.spark-native-message { position: absolute; left: 23%; bottom: 17%; animation-delay: -2s; }
+.spark-native-users { position: absolute; right: 21%; top: 19%; animation-delay: -4s; }
+@keyframes spark-native-orbit-spin { to { rotate: 360deg; } }
+@keyframes spark-native-float { 50% { transform: translateY(-12px); } }
+@media (max-width: 900px) { .spark-native-ambient { display: none; } }
+@media (max-width: 640px) {
+  .spark-native-password-page.spark-reference-login { padding: 16px; }
+  .spark-native-password-page .spark-reference-form-inner { padding: 28px 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spark-native-ambient *, .spark-native-ambient *::after { animation: none !important; }
+}
