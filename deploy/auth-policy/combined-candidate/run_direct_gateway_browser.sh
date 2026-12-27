@@ -16,7 +16,19 @@ import sys,pathlib
 s=pathlib.Path(sys.argv[1]).read_text()
 a=s.index('for origin,route in')
 b=s.index('with sync_playwright() as p:')
-print(s[:a]+s[b:])
+out=s[:a]+s[b:]
+out=out.replace('page=context.new_page()', '''page=context.new_page()
+    page.on("pageerror",lambda e: print("JS_ERROR", str(e).splitlines()[0][:180],flush=True))
+    page.on("console",lambda m: print("CONSOLE", m.type, m.text.splitlines()[0][:180],flush=True) if m.type=="error" and ("Content Security Policy" in m.text or "Refused" in m.text or "Failed to load" in m.text) else None)
+    page.on("requestfailed",lambda r:print("FAILED_REQUEST",urlsplit(r.url).hostname,urlsplit(r.url).path,r.failure,flush=True))
+    page.on("response",lambda r:print("HTTP_ERROR",r.status,urlsplit(r.url).hostname,urlsplit(r.url).path,flush=True) if r.status>=400 else None)''')
+out=out.replace('page.get_by_role("alert").wait_for(timeout=15000)', '''try:
+        page.get_by_role("alert").wait_for(timeout=15000)
+    except Exception:
+        print("CALLBACK_STATE",urlsplit(page.url).hostname,urlsplit(page.url).path,"fragment_present",bool(urlsplit(page.url).fragment),flush=True)
+        print("CALLBACK_BODY",page.locator("body").inner_text(timeout=1000)[:200],flush=True)
+        raise''')
+print(out)
 PY
 docker run --rm --pull=never --network "container:$PROXY_ID" --memory 2g --shm-size 512m \
  -e SPARK_TEST_APP_ORIGIN=https://spark-app.localhost:18443 -e SPARK_TEST_AUTH_ORIGIN=https://spark-auth.localhost:19443 \
