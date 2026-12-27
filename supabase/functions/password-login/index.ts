@@ -193,6 +193,161 @@ async function getAuthUserForCredential(userId: string): Promise<JsonObject | nu
   return rows[0] ? rows[0] as JsonObject : null;
 }
 
+const nativeCodeEnabled = Deno.env.get("SPARK_NATIVE_PASSWORD_CODE_ENABLED")==="true";
+type NativeConfig = {client_id:string;redirect_uri:string;authOrigin:string;appOrigin:string;key:string};
+function canonical32(v:unknown):v is string {
+  if(typeof v!=="string"||! /^[A-Za-z0-9_-]{43}$/.test(v))return false;
+  try {const decoded=base64UrlDecode(v); return decoded.length===32 && btoa(decoded).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")===v;}catch{return false;}
+}
+function nativeConfig():NativeConfig|null {
+  try {
+    const client_id=Deno.env.get("SPARK_NATIVE_PASSWORD_CODE_CLIENT")??"";
+    const redirect_uri=Deno.env.get("SPARK_NATIVE_PASSWORD_CODE_REDIRECT")??"";
+    const authOrigin=Deno.env.get("SPARK_NATIVE_PASSWORD_CODE_AUTH_ORIGIN")??"";
+    const key=Deno.env.get("SPARK_NATIVE_PASSWORD_CODE_KEY")??"";
+    const redirect=new URL(redirect_uri),auth=new URL(authOrigin);
+    if(!/^[A-Za-z0-9._-]{1,128}$/.test(client_id)||!canonical32(key)||auth.protocol!=="https:"||auth.origin!==authOrigin||redirect.protocol!=="https:"||redirect.href!==redirect_uri||redirect.username||redirect.password||redirect.pathname!=="/auth/callback"||redirect.search||redirect.hash||redirect.origin===auth.origin)return null;
+    return {client_id,redirect_uri,authOrigin,appOrigin:redirect.origin,key};
+  }catch{return null;}
+}
+async function codeHash(code:string):Promise<string> {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code))),b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function nativeCodePost(config:NativeConfig,action:"authorize"|"exchange",body:Record<string,unknown>):Promise<{status:number;data:JsonObject|null}> {
+  // Fixed private Docker Auth service, never an externally derived URL.
+  const r=await fetch("http://auth:9999/spark/native-password/"+action,{
+    method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),
+    headers:{"Content-Type":"application/json","X-Spark-Native-Code-Key":config.key},
+    body:JSON.stringify(body),
+  });
+  const result=r.ok ? resultObject(await r.json()):null;
+  return {status:r.status,data:result};
+}
+async function exchangeNativePasswordCode(req:Request,origin:string,config:NativeConfig,body:JsonObject):Promise<Response> {
+  if(!db||origin!==config.appOrigin||body.client_id!==config.client_id||body.redirect_uri!==config.redirect_uri||!canonical32(body.code)||!canonical32(body.state)||typeof body.code_verifier!=="string"||! /^[A-Za-z0-9._~-]{43,128}$/.test(body.code_verifier)||Object.keys(body).some(k=>!["operation","client_id","redirect_uri","code","state","code_verifier"].includes(k)))return json({error:"INVALID_REQUEST"},400,origin);
+  const digest=await codeHash(body.code),stateHash=await codeHash(body.state);
+  const rows=await db`select login_method,target_user_id,identifier_hash,ip_hash from private.spark_password_code_gateway_context where code_hash=${digest} and state_hash=${stateHash} and expires_at>clock_timestamp()-interval '10 minutes' limit 1`;
+  const context=rows[0];
+  if(!context||!["username","email","phone"].includes(context.login_method))return json({error:"INVALID_CREDENTIALS"},401,origin);
+  const native=await nativeCodePost(config,"exchange",{client_id:config.client_id,redirect_uri:config.redirect_uri,code:body.code,state:body.state,code_verifier:body.code_verifier});
+  if(native.status!==200||!native.data)return json({error:native.status>=500?"LOGIN_UNAVAILABLE":"INVALID_CREDENTIALS"},native.status>=500?503:401,origin);
+  const a=native.data.access_token,r=native.data.refresh_token,u=resultObject(native.data.user)?.id;
+  if(typeof a!=="string"||typeof r!=="string"||!isValidUuid(u)) {if(typeof a==="string")await localLogout(a);return json({error:"LOGIN_UNAVAILABLE"},503,origin);}
+  try{
+    // Re-check policy before releasing any token. Native code replay is still
+    // sent to the issuer so it can invalidate the original native session.
+    const m=(await db`select * from public.get_public_login_methods()`)[0];
+    if(!m||m[context.login_method+"_login"]!==true){await localLogout(a);return json({error:"LOGIN_METHOD_DISABLED"},403,origin);}
+    return await completePasswordGatewaySession(req,origin,context.login_method as LoginMethod,context.target_user_id??null,context.identifier_hash,context.ip_hash,a,r,u);
+  }catch{
+    await localLogout(a);return json({error:"LOGIN_UNAVAILABLE"},503,origin);
+  }
+}
+
+async function completePasswordGatewaySession(req:Request, allowedOrigin:string, method:LoginMethod, targetUserId:string|null, identifierHash:string, ipHash:string, accessToken:string, refreshToken:string, userId:string):Promise<Response> {
+  if (!db || !isValidUuid(userId) || !accessToken || !refreshToken) {
+    if (accessToken) await localLogout(accessToken);
+    return json({error:"LOGIN_UNAVAILABLE"},503,allowedOrigin);
+  }
+  const authClient = createClient(Deno.env.get("SUPABASE_URL")!,publicApiKey(),{auth:{autoRefreshToken:false,persistSession:false}});
+  try {
+    if (targetUserId && userId !== targetUserId) {
+      await localLogout(accessToken);
+      return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+    }
+
+    let jwtPayload: { sub?: string; session_id?: string; amr?: unknown };
+    try {
+      const parts = accessToken.split(".");
+      if (parts.length < 2) throw new Error("INVALID_JWT");
+      jwtPayload = JSON.parse(base64UrlDecode(parts[1]));
+    } catch {
+      await localLogout(accessToken);
+      return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+    }
+
+    if (jwtPayload.sub !== userId || !hasPasswordAmr(jwtPayload.amr)) {
+      await localLogout(accessToken);
+      return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+    }
+    const sessionId = jwtPayload.session_id;
+    if (!isValidUuid(sessionId)) {
+      await localLogout(accessToken);
+      return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+    }
+
+    const { data: verifiedUser, error: userError } = await authClient.auth.getUser(accessToken);
+    if (userError || !verifiedUser?.user || verifiedUser.user.id !== userId) {
+      await localLogout(accessToken);
+      return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+    }
+
+    const authorizationRows = await db`
+      select public.authorize_password_gateway_session_v1(
+        ${sessionId}::uuid,
+        ${userId}::uuid,
+        ${method},
+        ${identifierHash},
+        ${ipHash}
+      ) as result
+    `;
+    const authorization = resultObject(authorizationRows[0]?.result);
+    if (!authorization || authorization.authorized !== true) {
+      await localLogout(accessToken);
+      return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+    }
+
+    const settingsRows = await db`
+      select session_management_enabled, session_idle_timeout_minutes, session_absolute_lifetime_minutes
+      from public.auth_security_settings
+      where id = 1
+      limit 1
+    `;
+    const settings = settingsRows[0];
+    if (!settings) {
+      await localLogout(accessToken);
+      return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+    }
+
+    if (settings.session_management_enabled === true) {
+      const idleMinutes = typeof settings.session_idle_timeout_minutes === "number" ? settings.session_idle_timeout_minutes : 480;
+      const absoluteMinutes = typeof settings.session_absolute_lifetime_minutes === "number" ? settings.session_absolute_lifetime_minutes : 1440;
+      const registrationRows = await db`
+        select public.register_session_security_state_v2(
+          ${sessionId}::uuid,
+          ${userId}::uuid,
+          ${idleMinutes},
+          ${absoluteMinutes},
+          ${req.headers.get("user-agent")?.slice(0, 200) ?? "unknown"},
+          ${ipHash}
+        ) as result
+      `;
+      const registration = resultObject(registrationRows[0]?.result);
+      if (!registration || registration.ok !== true) {
+        await localLogout(accessToken);
+        return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
+      }
+    }
+
+    try {
+      await db`select public.record_session_connection_service_v1(${sessionId}::uuid,${userId}::uuid,${JSON.stringify(connectionHeaders(req))}::jsonb)`;
+    } catch { console.error('[session-context] persistence failed'); }
+
+    return json(
+      {
+        access_token: accessToken,
+        refresh_token: refreshToken,
+        login_method: method,
+      },
+      200,
+      allowedOrigin,
+    );
+  } catch {
+    await localLogout(accessToken);
+    return json({error:"LOGIN_UNAVAILABLE"},503,allowedOrigin);
+  }
+}
+
 Deno.serve(async (req: Request) => {
   let allowedOrigin: string | null = null;
   let pepper = "";
@@ -226,11 +381,25 @@ Deno.serve(async (req: Request) => {
     return json({ error: "BODY_TOO_LARGE" }, 400, allowedOrigin);
   }
 
-  let body: { method?: unknown; identifier?: unknown; password?: unknown };
+  let body: JsonObject;
   try {
-    body = JSON.parse(rawBody);
+    const parsed=resultObject(JSON.parse(rawBody));
+    if(!parsed)throw new Error("INVALID_BODY");
+    body=parsed;
   } catch {
     return json({ error: "INVALID_BODY" }, 400, allowedOrigin);
+  }
+
+  const operation=body.operation;
+  const codeConfig=nativeCodeEnabled?nativeConfig():null;
+  if(nativeCodeEnabled){
+    if(!codeConfig)return json({error:"LOGIN_UNAVAILABLE"},503,allowedOrigin);
+    if(operation==="exchange"){
+      try{return await exchangeNativePasswordCode(req,allowedOrigin,codeConfig,body);}catch{return json({error:"LOGIN_UNAVAILABLE"},503,allowedOrigin);}
+    }
+    if(operation!=="authorize"||allowedOrigin!==codeConfig.authOrigin||body.client_id!==codeConfig.client_id||body.redirect_uri!==codeConfig.redirect_uri||!canonical32(body.state)||!canonical32(body.code_challenge)||body.code_challenge_method!=="S256"||Object.keys(body).some(k=>!["operation","method","identifier","password","client_id","redirect_uri","state","code_challenge","code_challenge_method"].includes(k)))return json({error:"INVALID_REQUEST"},400,allowedOrigin);
+  }else if(operation!==undefined){
+    return json({error:"INVALID_REQUEST"},400,allowedOrigin);
   }
 
   if (typeof body.method !== "string" || typeof body.identifier !== "string" || typeof body.password !== "string") {
@@ -317,6 +486,22 @@ Deno.serve(async (req: Request) => {
       credential = { email: canonicalIdentifier, password };
     }
 
+    if (codeConfig) {
+      const native=await nativeCodePost(codeConfig,"authorize",{...credential,client_id:codeConfig.client_id,redirect_uri:codeConfig.redirect_uri,state:body.state,code_challenge:body.code_challenge,code_challenge_method:"S256"});
+      if(native.status!==200||!native.data||!canonical32(native.data.code)||native.data.state!==body.state||native.data.redirect_uri!==codeConfig.redirect_uri||native.data.client_id!==codeConfig.client_id){
+        if(targetUserId&&native.status>=400&&native.status<500)await recordAuthFailure(targetUserId,identifierHash,ipHash);
+        await randomDelay();
+        return json({error:native.status>=500?"LOGIN_UNAVAILABLE":"INVALID_CREDENTIALS"},native.status>=500?503:401,allowedOrigin);
+      }
+      const digest=await codeHash(native.data.code);
+      const stateHash=await codeHash(body.state as string);
+      await db`delete from private.spark_password_code_gateway_context where code_hash in (select code_hash from private.spark_password_code_gateway_context where expires_at<clock_timestamp()-interval '10 minutes' order by expires_at limit 256 for update skip locked)`;
+      // Retain context through the replay window; native issuer handles atomic
+      // consumption and valid replay revocation. No raw code or password stored.
+      await db`insert into private.spark_password_code_gateway_context(code_hash,state_hash,login_method,target_user_id,identifier_hash,ip_hash,expires_at) values(${digest},${stateHash},${method},${targetUserId}::uuid,${identifierHash},${ipHash},clock_timestamp()+interval '120 seconds')`;
+      return json({code:native.data.code,state:body.state,redirect_uri:codeConfig.redirect_uri,client_id:codeConfig.client_id,expires_in:120},200,allowedOrigin);
+    }
+
     const authClient = createClient(
       Deno.env.get("SUPABASE_URL")!,
       publicApiKey(),
@@ -330,99 +515,7 @@ Deno.serve(async (req: Request) => {
       return json({ error: "INVALID_CREDENTIALS" }, 401, allowedOrigin);
     }
 
-    const accessToken = signInResult.data.session.access_token;
-    const userId = signInResult.data.user.id;
-    if (targetUserId && userId !== targetUserId) {
-      await localLogout(accessToken);
-      return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
-    }
-
-    let jwtPayload: { sub?: string; session_id?: string; amr?: unknown };
-    try {
-      const parts = accessToken.split(".");
-      if (parts.length < 2) throw new Error("INVALID_JWT");
-      jwtPayload = JSON.parse(base64UrlDecode(parts[1]));
-    } catch {
-      await localLogout(accessToken);
-      return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
-    }
-
-    if (jwtPayload.sub !== userId || !hasPasswordAmr(jwtPayload.amr)) {
-      await localLogout(accessToken);
-      return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
-    }
-    const sessionId = jwtPayload.session_id;
-    if (!isValidUuid(sessionId)) {
-      await localLogout(accessToken);
-      return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
-    }
-
-    const { data: verifiedUser, error: userError } = await authClient.auth.getUser(accessToken);
-    if (userError || !verifiedUser?.user || verifiedUser.user.id !== userId) {
-      await localLogout(accessToken);
-      return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
-    }
-
-    const authorizationRows = await db`
-      select public.authorize_password_gateway_session_v1(
-        ${sessionId}::uuid,
-        ${userId}::uuid,
-        ${method},
-        ${identifierHash},
-        ${ipHash}
-      ) as result
-    `;
-    const authorization = resultObject(authorizationRows[0]?.result);
-    if (!authorization || authorization.authorized !== true) {
-      await localLogout(accessToken);
-      return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
-    }
-
-    const settingsRows = await db`
-      select session_management_enabled, session_idle_timeout_minutes, session_absolute_lifetime_minutes
-      from public.auth_security_settings
-      where id = 1
-      limit 1
-    `;
-    const settings = settingsRows[0];
-    if (!settings) {
-      await localLogout(accessToken);
-      return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
-    }
-
-    if (settings.session_management_enabled === true) {
-      const idleMinutes = typeof settings.session_idle_timeout_minutes === "number" ? settings.session_idle_timeout_minutes : 480;
-      const absoluteMinutes = typeof settings.session_absolute_lifetime_minutes === "number" ? settings.session_absolute_lifetime_minutes : 1440;
-      const registrationRows = await db`
-        select public.register_session_security_state_v2(
-          ${sessionId}::uuid,
-          ${userId}::uuid,
-          ${idleMinutes},
-          ${absoluteMinutes},
-          ${req.headers.get("user-agent")?.slice(0, 200) ?? "unknown"},
-          ${ipHash}
-        ) as result
-      `;
-      const registration = resultObject(registrationRows[0]?.result);
-      if (!registration || registration.ok !== true) {
-        await localLogout(accessToken);
-        return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
-      }
-    }
-
-    try {
-      await db`select public.record_session_connection_service_v1(${sessionId}::uuid,${userId}::uuid,${JSON.stringify(connectionHeaders(req))}::jsonb)`;
-    } catch { console.error('[session-context] persistence failed'); }
-
-    return json(
-      {
-        access_token: accessToken,
-        refresh_token: signInResult.data.session.refresh_token,
-        login_method: method,
-      },
-      200,
-      allowedOrigin,
-    );
+    return await completePasswordGatewaySession(req, allowedOrigin, method,targetUserId,identifierHash,ipHash,signInResult.data.session.access_token,signInResult.data.session.refresh_token,signInResult.data.user.id);
   } catch {
     return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
   }

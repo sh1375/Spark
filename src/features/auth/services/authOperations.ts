@@ -80,6 +80,12 @@ export async function updateCurrentUserPassword(
   if (error) {
     throw error;
   }
+
+  // Successful current-password proof terminates every previous native
+  // session, including this one. Existing boundary clears persisted auth,
+  // browser data and Realtime before the fresh login; server revocation is
+  // authoritative even if the now-revoked token cannot call /logout again.
+  await signOutSpark('local');
 }
 
 export async function signOutCurrentUser():

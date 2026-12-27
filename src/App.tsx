@@ -1,9 +1,12 @@
+import { nativeCodeConfig,nativePasswordCodeEnabled } from './features/auth/services/nativePasswordCode';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { PublicAuthBootstrapPromise } from './components/AuthPage';
 import SparkLoader from './components/ui/SparkLoader';
 import { isKnownSparkPath } from './app/navigation/rootPath';
 import { SESSION_ENDING_EVENT, purgeBrowserSession } from './lib/sessionBoundary';
 
+const NativePasswordOriginPage=lazy(()=>import('./features/auth/components/NativePasswordCodePages').then(m=>({default:m.NativePasswordOriginPage})));
+const NativePasswordCallbackPage=lazy(()=>import('./features/auth/components/NativePasswordCodePages').then(m=>({default:m.NativePasswordCallbackPage})));
 const HealthCheck = lazy(() => import('./HealthCheck'));
 const PublicAuthRoot = lazy(() => import('./PublicAuthRoot'));
 const AuthenticatedRoot = lazy(() => import('./AuthenticatedRoot'));
@@ -129,6 +132,10 @@ function StandardApplication() {
 }
 
 function RootApp() {
+  const native=nativePasswordCodeEnabled?nativeCodeConfig():null;
+  // The Auth origin is exclusively the credential UI; never mount app SDK/session UI there.
+  if(native&&window.location.origin===native.authOrigin)return <Suspense fallback={<SparkLoader message="در حال بارگذاری صفحه ورود..."/>}><NativePasswordOriginPage/></Suspense>;
+  if(native&&window.location.origin===native.appOrigin&&window.location.pathname==='/auth/callback')return <Suspense fallback={<SparkLoader message="در حال بررسی ورود..."/>}><NativePasswordCallbackPage/></Suspense>;
   if (window.location.pathname.replace(/\/+$/, '') === '/healthcheck') return <Suspense fallback={<SparkLoader message="بررسی سلامت سامانه..." />}><HealthCheck /></Suspense>;
   if (!isKnownSparkPath(window.location.pathname)) {
     return (

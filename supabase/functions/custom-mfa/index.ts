@@ -15,7 +15,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store", "Pragma": "no-cache" },
 });
 
-interface JwtPayload { sub?: string; session_id?: string; amr?: Array<{ method?: string }>; }
+interface JwtPayload { sub?: string; session_id?: string; spark_auth_generation?: number; amr?: Array<{ method?: string }>; }
 interface AuthUser { id: string; phone?: string | null; phone_confirmed_at?: string | null; }
 interface ReadinessState {
   ok?: boolean;
@@ -344,14 +344,25 @@ Deno.serve(withCors(async (req: Request) => {
         challengeRow.target_hash ?? "",
         body.code,
       );
-      const { data, error } = await admin.rpc("consume_sms_mfa_challenge_v3", {
+      // Successful OTP is not a FULL grant for the old credential. The
+      // database wrapper returns a short-lived proof for native atomic rotation.
+      const generation = jwtPayload(caller.token)?.spark_auth_generation ?? 0;
+      if (!Number.isSafeInteger(generation) || generation < 0) return json({ ok: false, error: "SESSION_INVALID" }, 403);
+      const proofBytes = crypto.getRandomValues(new Uint8Array(32));
+      const hex = (bytes: Uint8Array) => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+      const proof = hex(proofBytes);
+      const proofHash = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", proofBytes)));
+      const { data, error } = await admin.rpc("spark_consume_sms_mfa_exchange_v1", {
         p_user_id: caller.user.id,
         p_challenge_id: body.challenge_id,
         p_otp_hash: otpHash,
         p_session_id: caller.sessionId,
+        p_generation: generation,
+        p_exchange_hash: proofHash,
       });
       if (error || !data?.ok) return json({ ok: false, error: data?.error ?? "MFA_VERIFY_FAILED" }, 400);
-      return json({ ok: true, grant_expires_at: data.expires_at });
+      // The proof is returned once, no JWT, hash or proof is logged.
+      return json({ ok: true, exchange_proof: proof, exchange_expires_at: data.expires_at });
     }
 
     return json({ ok: false, error: "INVALID_MODE" }, 400);
