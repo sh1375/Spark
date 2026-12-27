@@ -1,3 +1,4 @@
+import { baleBotApiUrl } from "../_shared/baleUrls.ts";
 import { allowedOutboundOrigin } from "../_shared/outboundOriginPolicy.ts";
 import { telegramBotApiUrl } from "../_shared/telegramUrls.ts";
 import { withCors } from "../_shared/cors.ts";
@@ -8,11 +9,6 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { requireFullAuthAccess, deniedResponse } from "../_shared/requireFullAuthAccess.ts";
 
 type Channel = 'telegram' | 'bale';
-
-const BASE_URLS: Record<Channel, string> = {
-  telegram: 'https://api.telegram.org',
-  bale: 'https://tapi.bale.ai',
-};
 
 const ALLOWED_METHODS = new Set([
   'getMe',
@@ -369,11 +365,10 @@ Deno.serve(withCors(async (req) => {
       }, 400);
     }
 
-    const baseUrl = BASE_URLS[channel];
     const upstreamUrl = channel === 'telegram'
       ? telegramBotApiUrl(cfg?.bot_token, method)
-      : `${baseUrl}/bot${token}/${method}`;
-    if (!upstreamUrl) return json({ ok: false, description: 'توکن بات تلگرام نامعتبر است' }, 400);
+      : baleBotApiUrl(cfg?.bot_token, method);
+    if (!upstreamUrl) return json({ ok: false, description: 'توکن بات نامعتبر است' }, 400);
 
     const hasBody =
       params &&
@@ -385,6 +380,7 @@ Deno.serve(withCors(async (req) => {
     try {
       upstream = await fetch(upstreamUrl, {
         redirect: "error",
+        signal: AbortSignal.timeout(10_000),
         method: hasBody ? 'POST' : 'GET',
         headers: hasBody
           ? {

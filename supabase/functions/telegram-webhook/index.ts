@@ -114,6 +114,7 @@ async function sendTelegramMessage(token: string, chatId: string | number, text:
     if (!upstreamUrl) return;
     await fetch(upstreamUrl, {
       redirect: "error",
+      signal: AbortSignal.timeout(10_000),
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: chatId, text }),

@@ -1,5 +1,5 @@
 import type React from 'react';
-import { Calendar, ClipboardList, BookOpen, FolderOpen, MessageSquare, FileText, Database, Shield, Table2, Video, Send, Link } from 'lucide-react';
+import { Calendar, ClipboardList, BookOpen, FolderOpen, MessageSquare, FileText, Database, Shield, Table2, Video, Send } from 'lucide-react';
 
 export interface TableConfig {
   key: string;
@@ -113,8 +113,6 @@ export const TABLES: TableConfig[] = [
   { key: 'daily_report_config', label: 'پیکربندی گزارش روزانه', icon: FileText, color: 'text-lime-600', description: 'تنظیمات گزارش روزانه' },
   { key: 'rahyab_settings', label: 'تنظیمات رهیاب', icon: FileText, color: 'text-emerald-600', description: 'پیکربندی سرویس رهیاب' },
   { key: 'rahyab_inbox', label: 'صندوق ورودی رهیاب', icon: MessageSquare, color: 'text-emerald-400', description: 'پیام‌های دریافتی رهیاب' },
-  { key: 'bale_link_tokens', label: 'توکن‌های لینک بله', icon: Link, color: 'text-blue-300', description: 'توکن‌های لینک‌دهی بله' },
-  { key: 'telegram_link_tokens', label: 'توکن‌های لینک تلگرام', icon: Link, color: 'text-sky-300', description: 'توکن‌های لینک‌دهی تلگرام' },
   { key: 'hr_sso_config', label: 'پیکربندی SSO', icon: Shield, color: 'text-slate-400', description: 'پیکربندی ورود یکپارچه' },
   { key: 'audit_log', label: 'لاگ رخدادها', icon: Shield, color: 'text-slate-500', description: 'تاریخچه رخدادهای عمومی' },
 ];

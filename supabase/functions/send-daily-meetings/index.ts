@@ -1,3 +1,4 @@
+import { baleBotApiUrl } from "../_shared/baleUrls.ts";
 import { handleSendSms } from "../send-sms/handler.ts";
 import { dispatchLocalSms } from "../_shared/localSms.ts";
 import { withCors } from "../_shared/cors.ts";
@@ -716,8 +717,9 @@ Deno.serve(withCors(async (req: Request) => {
         baleError = "ربات بله غیرفعال است";
       } else {
         const botToken = (baleCfg?.bot_token ?? "").trim();
-        if (!botToken) {
-          baleError = "توکن ربات بله تنظیم نشده";
+        const upstreamUrl = baleBotApiUrl(botToken, "sendMessage");
+        if (!upstreamUrl) {
+          baleError = "توکن ربات بله تنظیم نشده یا نامعتبر است";
         } else {
           const titleTpl = config.notification_title_tpl || DEFAULT_NOTIF_TITLE;
           const bodyTpl = config.notification_body_tpl || DEFAULT_NOTIF_BODY;
@@ -759,7 +761,7 @@ Deno.serve(withCors(async (req: Request) => {
             const baleMessage = `${notifTitle}\n\n${renderTemplate(bodyTpl, { ...userVars, meetings_list: meetingsList })}`;
 
             try {
-              const res = await fetch(`https://tapi.bale.ai/bot${botToken}/sendMessage`, {
+              const res = await fetch(upstreamUrl, {
                 method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000),
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ chat_id: chatId, text: baleMessage }),

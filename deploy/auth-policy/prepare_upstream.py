@@ -61,7 +61,9 @@ func sparkCommonPassword(password string) bool {
 	_, blocked := sparkBlocked[password]
 	if blocked { return true }
 	folded := strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) || strings.ContainsRune("._@!#-",r) { return -1 }
+		if unicode.IsSpace(r) || strings.ContainsRune("\\u200c\\u200d\\ufeff._@!#-",r) { return -1 }
+		if r == 'ي' { return 'ی' }
+		if r == 'ك' { return 'ک' }
 		return unicode.ToLower(r)
 	}, password)
 	folded = strings.TrimFunc(folded, func(r rune) bool { return (r >= '0' && r <= '9') || (r >= '۰' && r <= '۹') || (r >= '٠' && r <= '٩') })
@@ -74,7 +76,7 @@ func sparkCommonPassword(password string) bool {
 (api/"spark_password_policy_test.go").write_text('''package api
 import "testing"
 func TestSparkCommonPasswordList(t *testing.T) {
-	if len(sparkBlocked) != 4000 || !sparkCommonPassword("12345678") || !sparkCommonPassword("ShahrMeeting2026!") || !sparkCommonPassword("بانک شهر۱۴۰۵") || sparkCommonPassword("spark-synthetic-not-a-real-credential-20261225") {
+	if len(sparkBlocked) != 4000 || !sparkCommonPassword("12345678") || !sparkCommonPassword("ShahrMeeting2026!") || !sparkCommonPassword("بانک شهر۱۴۰۵") || !sparkCommonPassword("بانك‌ شهر۱۴۰۵!") || !sparkCommonPassword("ShahrMeetingAdmin2026!") || !sparkCommonPassword("مدير امنيت۱۴۰۵!") || sparkCommonPassword("spark-synthetic-not-a-real-credential-20261225") {
 		t.Fatal("invalid blocklist policy")
 	}
 }

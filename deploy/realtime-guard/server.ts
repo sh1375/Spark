@@ -1,18 +1,9 @@
 import { Frame, frameSize, FRAME_MAX, MAX_QUEUED, MAX_QUEUED_BYTES, SessionGate, makeVerifier } from "./gate.ts";
 
 const env=(key:string)=>Deno.env.get(key)||"";
-// All configured upstreams must use the dedicated TLS listener together.
-// Legacy loopback mode remains available until the entire coordinated cutover.
-const upstreamKeys=["SPARK_RT_AUTH_URL","SPARK_RT_WEBSOCKET_UPSTREAM","SPARK_RT_BROADCAST_UPSTREAM"];
-const internalTlsOrigin="https://127.0.0.1:8443";
-const tlsMode=upstreamKeys.some(key=>env(key).startsWith("https:"));
-function endpoint(key:string,fallback:string):URL{
-  const defaultTarget=tlsMode?new URL(new URL(fallback).pathname,internalTlsOrigin).href:fallback;
-  const value=new URL(env(key)||defaultTarget);
-  if(tlsMode&&(value.origin!==internalTlsOrigin||value.pathname!==new URL(fallback).pathname))throw new Error("insecure or unexpected internal endpoint");
-  if(!["http:","https:"].includes(value.protocol)||value.username||value.password||value.search||value.hash)throw new Error("invalid configured endpoint");
-  return value;
-}
+import { gatewayEndpointReader } from "./upstream.ts";
+
+const endpoint=gatewayEndpointReader(env);
 const apikey=env("SPARK_RT_ANON_KEY");
 if(!apikey||apikey.length>16384)throw new Error("missing trusted public anon key");
 const authUrl=endpoint("SPARK_RT_AUTH_URL","http://127.0.0.1:8000/rest/v1/rpc/spark_realtime_authorize_v1");

@@ -136,7 +136,7 @@ Deno.serve(withCors(async (req: Request) => {
   try {
     const res = await fetch(
       upstreamUrl,
-      { method: "POST", redirect: "error", body: formData },
+      { method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000), body: formData },
     );
     const result = await res.json().catch(() => ({}));
     if (!res.ok || result?.ok !== true) {

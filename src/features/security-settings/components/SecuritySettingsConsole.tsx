@@ -272,7 +272,7 @@ export function SecuritySettingsConsole() {
           })}
         />
         <p className="text-xs leading-5 text-gray-500 dark:text-gray-400">
-          این زیرساخت روش دومرحله‌ای پیامکی را برای حساب‌هایی که روش MFA آن‌ها «پیامک» است فراهم می‌کند. اجبار MFA در سطح کل سامانه از بخش «سیاست MFA» بالا مدیریت می‌شود و اجبار مستقل برای این زیرساخت وجود ندارد.
+          این زیرساخت روش دومرحله‌ای پیامکی را برای حساب‌هایی که روش MFA آن‌ها «پیامک» است فراهم می‌کند. اجبار MFA در سطح کل سامانه از بخش «سیاست MFA» بالا مدیریت می‌شود. در کنار SMS باید امکان فعال‌سازی TOTP برای کاربران برقرار باشد؛ TOTP روش قوی‌تر و پیشنهادی است.
         </p>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <NumberRow label="مهلت اعتبار کد (ثانیه)" value={draft.custom_mfa_challenge_ttl_seconds} min={30} max={600} onChange={(v) => setDraft({ ...draft, custom_mfa_challenge_ttl_seconds: v })} />

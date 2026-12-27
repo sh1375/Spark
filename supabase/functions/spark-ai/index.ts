@@ -1,4 +1,5 @@
 import { withCors } from "../_shared/cors.ts";
+import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
 import { endpoint, validate } from "./policy.ts";
 import { publicControlError, publicControlResult } from "./response.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
@@ -197,9 +198,10 @@ Deno.serve(withCors(async (req: Request) => {
       if (error || data == null) throw Error("control");
       return data;
     };
-    const raw = await req.text();
-    if (raw.length > 200000) return reply({ error: "CONTEXT" }, 413);
-    const body = JSON.parse(raw);
+    const incoming = await boundedBusinessJson(req, 200_000);
+    if (!incoming.ok) return reply({ error: incoming.status === 413 ? "CONTEXT" : "INVALID" }, incoming.status);
+    // Existing operation-specific validation is performed below.
+    const body = incoming.value as Record<string, any>;
     const op = body.op ?? "chat";
     if (typeof op !== "string") return reply({ error: "INVALID" }, 400);
     if (op === "status") return reply(publicControlResult(op, await control(op)));
@@ -301,7 +303,9 @@ Deno.serve(withCors(async (req: Request) => {
         usage = { input: 0, output: 0, estimated: true };
         return reply({ error: "UPSTREAM", status: response.status }, test ? 200 : 502);
       }
-      const result = await response.json();
+      const parsedResponse = await boundedBusinessJson(response, 2 * 1024 * 1024);
+      if (!parsedResponse.ok) throw Error("invalid or oversized provider response");
+      const result = parsedResponse.value as Record<string, any>;
       const u = result.usage;
       if (
         [u?.prompt_tokens, u?.completion_tokens].every(

@@ -47,9 +47,9 @@ const ALLOWED_TABLES = new Set([
   "system_config", "spark_config", "spark_ai_settings", "spark_field_keywords", "spark_memory",
   "spark_assistant_logs", "social_channel_configs", "sms_providers", "sms_templates", "sms_delivery_policies", "sms_group_rules",
   "sms_dispatch_logs", "daily_report_config", "rahyab_settings", "rahyab_inbox",
-  "bale_link_tokens", "telegram_link_tokens", "hr_sso_config", "audit_log",
+  "hr_sso_config",
   "minutes", "minutes_agenda_results", "minutes_approval_comments", "minutes_approvals",
-  "minutes_attachments", "minutes_audit_log", "minutes_decision_reminders",
+  "minutes_attachments", "minutes_decision_reminders",
   "minutes_decision_updates", "minutes_decisions", "minutes_external_participants", "minutes_participants",
 ]);
 
@@ -167,7 +167,7 @@ const NULLABLE_USER_FKS: Record<string, string[]> = {
   minutes_decisions: ["primary_owner_user_id"], minutes_participants: ["user_id"],
 };
 
-const BATCH_SIZE = 50;
+const MAX_ATOMIC_RESTORE_ROWS = 1000;
 const MAX_ERRORS = 100;
 
 type RowError = { row: number; id: string; reason: string; code?: string; dependency?: string };
@@ -232,40 +232,25 @@ async function restoreTable(
   const { clean, skipped } = sanitizeRows(table, rows, userIds);
   const conflict = CONFLICT_COLUMN[table] ?? "id";
   const pk = TABLE_PK[table] ?? "id";
+  // A single PostgREST upsert request is one database transaction. Never
+  // fall back to smaller writes after an error; this could partially restore.
+  if (skipped.length) {
+    return { success: false, total, inserted: 0, updated: 0, skipped: skipped.length,
+      failed: total - skipped.length, errors: skipped.slice(0, MAX_ERRORS) };
+  }
+  if (total > MAX_ATOMIC_RESTORE_ROWS) {
+    return { success: false, total, inserted: 0, updated: 0, skipped: 0, failed: total,
+      errors: [{ row: 0, id: "", reason: "ATOMIC_RESTORE_ROW_LIMIT" }] };
+  }
   let existing = new Set<string>();
   try { existing = await loadIds(client, table, pk); } catch { /* reporting remains best-effort */ }
-
-  let inserted = 0;
-  let updated = 0;
-  let failed = 0;
-  const errors: RowError[] = skipped.slice(0, MAX_ERRORS);
-
-  for (let i = 0; i < clean.length; i += BATCH_SIZE) {
-    const batch = clean.slice(i, i + BATCH_SIZE);
-    const { error } = await (client as any).from(table).upsert(batch.map(entry => entry.row), { onConflict: conflict });
-    if (!error) {
-      for (const { row } of batch) existing.has(String(row[pk] ?? "")) ? updated++ : inserted++;
-      continue;
-    }
-    for (const { row, sourceRow } of batch) {
-      const { error: rowError } = await (client as any).from(table).upsert(row, { onConflict: conflict });
-      if (!rowError) {
-        existing.has(String(row[pk] ?? "")) ? updated++ : inserted++;
-      } else {
-        failed++;
-        if (errors.length < MAX_ERRORS) {
-          errors.push({
-            row: sourceRow,
-            id: "",
-            reason: "خطای بازیابی",
-            code: rowError.code,
-          });
-        }
-      }
-    }
+  const { error } = await (client as any).from(table).upsert(clean.map(entry => entry.row), { onConflict: conflict });
+  if (error) {
+    return { success: false, total, inserted: 0, updated: 0, skipped: 0, failed: total,
+      errors: [{ row: 0, id: "", reason: /^[0-9A-Z]{5}$/.test(error.code ?? "") ? "RESTORE_TRANSACTION_FAILED" : "RESTORE_OUTCOME_UNKNOWN", code: error.code }] };
   }
-
-  return { success: failed === 0, total, inserted, updated, skipped: skipped.length, failed, errors };
+  const updated = clean.filter(({row}) => existing.has(String(row[pk] ?? ""))).length;
+  return { success: true, total, inserted: total - updated, updated, skipped: 0, failed: 0, errors: [] };
 }
 
 Deno.serve(withCors(async (req: Request) => {
@@ -316,11 +301,15 @@ Deno.serve(withCors(async (req: Request) => {
       tables[name] = rows as Record<string, unknown>[];
     }
 
+    // Do not partially mutate an import containing unsupported/protected tables.
+    if (rejectedTables.length) return json({ ok: false, error: "PROTECTED_OR_UNKNOWN_TABLE", rejected_tables: rejectedTables, results: {} }, 400);
+
     // A browser export is not a transaction-consistent database snapshot.
     // Never perform irreversible multi-table deletes over independent HTTP requests.
-    if (payload.strategy === "replace") {
-      return json({ ok: false, error: "TRANSACTIONAL_RESTORE_REQUIRED", rejected_tables: rejectedTables, results: {} });
+    if (payload.strategy === "replace" || Object.keys(tables).length !== 1) {
+      return json({ ok: false, error: "TRANSACTIONAL_RESTORE_REQUIRED", rejected_tables: rejectedTables, results: {} }, 400);
     }
+    if (totalRows > MAX_ATOMIC_RESTORE_ROWS) return json({ ok: false, error: "ATOMIC_RESTORE_ROW_LIMIT", results: {} }, 413);
     const orderIndex = new Map(RESTORE_ORDER.map((name, index) => [name, index]));
     const sorted = Object.keys(tables).sort((a, b) =>
       (orderIndex.get(a) ?? Number.MAX_SAFE_INTEGER) - (orderIndex.get(b) ?? Number.MAX_SAFE_INTEGER));
@@ -341,6 +330,7 @@ Deno.serve(withCors(async (req: Request) => {
       }
     }
 
+    console.info(JSON.stringify({ event: "backup_restore_result", actor: auth.userId, at: new Date().toISOString(), tables: sorted, outcome: incomplete() ? "incomplete" : "success" }));
     return json({
       ok: !incomplete(),
       ...(incomplete() ? { error: "RESTORE_INCOMPLETE" } : {}),

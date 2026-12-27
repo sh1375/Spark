@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { normalizeLevel2, normalizeLevel3, type NormalizedReport } from "../_shared/cspReportPrivacy.ts";
 
 // Public endpoint — browsers send CSP reports without Authorization headers.
 // verify_jwt is false (set at deploy time).
@@ -7,7 +8,6 @@ import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 // ── Limits ────────────────────────────────────────────────────────────────────
 const MAX_BODY_BYTES = 65_536; // 64 KB — far more than any legitimate report needs
 const MAX_REPORTS_PER_BATCH = 20; // cap Level-3 batches
-const STRING_FIELD_MAX = 2_048; // truncate oversized string fields
 
 // ── In-memory rate limiter (per origin, sliding 60-second window) ─────────────
 // Each Edge Function instance is isolated, so this limits per-instance, not globally.
@@ -44,135 +44,12 @@ const DEDUPE_WINDOW_MS = 5 * 60_000;
 const DEDUPE_MAX_ENTRIES = 5_000;
 const dedupeMap = new Map<string, number>();
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-function cap(v: unknown): string | null {
-  if (v == null) return null;
-  const s = String(v).trim();
-  return s.length > STRING_FIELD_MAX ? s.slice(0, STRING_FIELD_MAX) : s || null;
-}
-
-function capInt(v: unknown): number | null {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : null;
-}
-
-const VOLATILE_OR_SENSITIVE_QUERY_PARAMS = new Set([
-  "apikey",
-  "access_token",
-  "refresh_token",
-  "token",
-  "key",
-  "secret",
-  "signature",
-  "sig",
-  "code",
-  "t",
-  "ts",
-  "_",
-  "cachebust",
-  "cache_bust",
-]);
-
-function normalizeUrlLike(v: unknown): string | null {
-  const s = cap(v);
-  if (!s) return null;
-
-  try {
-    const url = new URL(s);
-    if (!["http:", "https:", "ws:", "wss:"].includes(url.protocol)) return s;
-
-    const keysToDelete: string[] = [];
-    for (const key of url.searchParams.keys()) {
-      if (VOLATILE_OR_SENSITIVE_QUERY_PARAMS.has(key.toLowerCase())) {
-        keysToDelete.push(key);
-      }
-    }
-    for (const key of keysToDelete) url.searchParams.delete(key);
-    return cap(url.toString());
-  } catch {
-    return s;
-  }
-}
-
-function sanitizeRawReport(raw: Record<string, unknown>): Record<string, unknown> {
-  const sanitized: Record<string, unknown> = { ...raw };
-  const urlFields = [
-    "document-uri",
-    "documentURI",
-    "documentURL",
-    "documentUri",
-    "blocked-uri",
-    "blockedURI",
-    "blockedURL",
-    "blockedUri",
-    "source-file",
-    "sourceFile",
-  ];
-
-  for (const field of urlFields) {
-    if (field in sanitized) sanitized[field] = normalizeUrlLike(sanitized[field]);
-  }
-
-  return sanitized;
-}
-
 function adminClient() {
   return createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     { auth: { autoRefreshToken: false, persistSession: false } },
   );
-}
-
-type NormalizedReport = {
-  document_uri: string | null;
-  referrer: string | null;
-  blocked_uri: string | null;
-  violated_directive: string | null;
-  effective_directive: string | null;
-  original_policy: string | null;
-  disposition: string | null;
-  status_code: number | null;
-  source_file: string | null;
-  line_number: number | null;
-  column_number: number | null;
-};
-
-type PendingReport = {
-  normalized: NormalizedReport;
-  raw: Record<string, unknown>;
-};
-
-function normalizeLevel2(r: Record<string, unknown>): NormalizedReport {
-  return {
-    document_uri:        normalizeUrlLike(r["document-uri"]        ?? r["documentURI"]),
-    referrer:            normalizeUrlLike(r["referrer"]),
-    blocked_uri:         normalizeUrlLike(r["blocked-uri"]          ?? r["blockedURI"]),
-    violated_directive:  cap(r["violated-directive"]   ?? r["violatedDirective"]),
-    effective_directive: cap(r["effective-directive"]  ?? r["effectiveDirective"]),
-    original_policy:     cap(r["original-policy"]      ?? r["originalPolicy"]),
-    disposition:         cap(r["disposition"]),
-    status_code:         capInt(r["status-code"]       ?? r["statusCode"]),
-    source_file:         normalizeUrlLike(r["source-file"]          ?? r["sourceFile"]),
-    line_number:         capInt(r["line-number"]       ?? r["lineNumber"]),
-    column_number:       capInt(r["column-number"]     ?? r["columnNumber"]),
-  };
-}
-
-function normalizeLevel3(b: Record<string, unknown>): NormalizedReport {
-  return {
-    document_uri:        normalizeUrlLike(b["documentURL"]          ?? b["documentUri"]),
-    referrer:            normalizeUrlLike(b["referrer"]),
-    blocked_uri:         normalizeUrlLike(b["blockedURL"]           ?? b["blockedUri"]),
-    violated_directive:  cap(b["violatedDirective"]),
-    effective_directive: cap(b["effectiveDirective"]),
-    original_policy:     cap(b["originalPolicy"]),
-    disposition:         cap(b["disposition"]),
-    status_code:         capInt(b["statusCode"]        ?? b["status"]),
-    source_file:         normalizeUrlLike(b["sourceFile"]),
-    line_number:         capInt(b["lineNumber"]),
-    column_number:       capInt(b["columnNumber"]),
-  };
 }
 
 function hasMinimumFields(r: NormalizedReport): boolean {
@@ -216,11 +93,9 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204 });
   if (req.method !== "POST") return new Response(null, { status: 405 });
 
-  // Rate limit by forwarded IP or CF-connecting IP
-  const clientIp =
-    req.headers.get("cf-connecting-ip") ??
-    req.headers.get("x-forwarded-for")?.split(",")[0].trim() ??
-    "unknown";
+  // Ingress overwrites X-Real-IP. The shared database budget below is authoritative.
+  const forwarded = req.headers.get("x-real-ip") ?? "";
+  const clientIp = /^[0-9a-f:.]{1,45}$/i.test(forwarded) ? forwarded : "unknown";
   if (isRateLimited(clientIp)) {
     return new Response(null, { status: 429 });
   }
@@ -239,7 +114,7 @@ Deno.serve(async (req: Request) => {
   const reader = req.body?.getReader();
   if (!reader) return new Response(null, { status: 204 });
 
-  const chunks: Uint8Array[] = [];
+  const bytes = new Uint8Array(MAX_BODY_BYTES);
   let totalBytes = 0;
 
   while (true) {
@@ -247,20 +122,13 @@ Deno.serve(async (req: Request) => {
     if (done) break;
     totalBytes += value.byteLength;
     if (totalBytes > MAX_BODY_BYTES) {
-      console.warn("[csp-report] oversized payload from", clientIp);
+      void reader.cancel().catch(() => undefined);
       return new Response(null, { status: 413 });
     }
-    chunks.push(value);
+    bytes.set(value, totalBytes - value.byteLength);
   }
 
-  const bodyText = new TextDecoder().decode(
-    chunks.reduce((acc, c) => {
-      const merged = new Uint8Array(acc.length + c.length);
-      merged.set(acc);
-      merged.set(c, acc.length);
-      return merged;
-    }, new Uint8Array(0)),
-  );
+  const bodyText = new TextDecoder().decode(bytes.subarray(0, totalBytes));
 
   let rawBody: unknown;
   try {
@@ -270,7 +138,7 @@ Deno.serve(async (req: Request) => {
   }
 
   // ── Normalise ─────────────────────────────────────────────────────────────
-  const pending: PendingReport[] = [];
+  const pending: NormalizedReport[] = [];
 
   if (Array.isArray(rawBody)) {
     // Level 3 report-to format
@@ -286,7 +154,7 @@ Deno.serve(async (req: Request) => {
         const raw = (entry as any).body as Record<string, unknown>;
         const normalized = normalizeLevel3(raw);
         if (hasMinimumFields(normalized)) {
-          pending.push({ normalized, raw: sanitizeRawReport(raw) });
+          pending.push(normalized);
         }
       }
     }
@@ -299,7 +167,7 @@ Deno.serve(async (req: Request) => {
       : obj;
     const normalized = normalizeLevel2(source);
     if (hasMinimumFields(normalized)) {
-      pending.push({ normalized, raw: sanitizeRawReport(source) });
+      pending.push(normalized);
     }
   }
 
@@ -307,23 +175,24 @@ Deno.serve(async (req: Request) => {
 
   // Suppress identical reports for a short window. Continuous violations are
   // still sampled periodically, so first_seen/last_seen diagnostics remain useful.
-  const persistable = pending.filter(({ normalized }) => shouldPersistReport(normalized));
+  const persistable = pending.filter(shouldPersistReport);
   if (persistable.length === 0) return new Response(null, { status: 204 });
 
   // ── Persist ───────────────────────────────────────────────────────────────
   const supabase = adminClient();
 
-  // For Reporting API batches, keep only each report's own body instead of
-  // copying the entire batch into raw_report for every row.
-  const rows = persistable.map(({ normalized, raw }) => ({
+  // Persist only the canonical, sanitized projection; never the raw report.
+  const rows = persistable.map(normalized => ({
     ...normalized,
-    raw_report: raw,
+    raw_report: normalized,
   }));
 
-  const { error } = await supabase.from("csp_violations").insert(rows);
+  const { data: admitted, error: budgetError } = await supabase.rpc("spark_claim_csp_report_budget_v1", { p_count: rows.length }).abortSignal(AbortSignal.timeout(3000));
+  if (budgetError || admitted !== true) return new Response(null, { status: 204 });
+  const { error } = await supabase.from("csp_violations").insert(rows).abortSignal(AbortSignal.timeout(3000));
 
   if (error) {
-    console.error("[csp-report] DB insert failed:", error.message);
+    console.error("[csp-report] DB insert failed");
   }
 
   // Always 204 — never let a DB error cause the browser to retry.

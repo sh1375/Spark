@@ -376,7 +376,7 @@ install_step_6() {
   env_set "$file" POOLER_DB_POOL_SIZE "5"
   env_set "$file" STUDIO_DEFAULT_ORGANIZATION "Spark"
   env_set "$file" STUDIO_DEFAULT_PROJECT "Spark Production"
-  env_set "$file" PGRST_DB_SCHEMAS "public,graphql_public"
+  env_set "$file" PGRST_DB_SCHEMAS "public"
   env_set "$file" PGRST_DB_MAX_ROWS "1000"
   env_set "$file" PGRST_DB_EXTRA_SEARCH_PATH "public"
   env_set "$file" API_GW_HTTP_PORT "8000"

@@ -18,10 +18,11 @@ jobs:
           node-version: '24'
       - run: |
           node --test tests/auth/asvsL2OtpPolicy.test.ts tests/auth/sessionBoundary.test.ts tests/audit/asvsPasswordAndUrl.test.mjs tests/spark/aiPolicy.test.ts tests/phase5/phase5EdgeGateCoverage.test.ts tests/phase5/phase5SessionIssuers.test.ts tests/audit/attachmentCleanupAuthorization.test.mjs tests/audit/edgeAuthorizationBoundaries.test.mjs
+          node --test tests/audit/atomicRestoreAdmission.test.mjs tests/audit/cspReportPrivacy.test.ts tests/audit/asvsBaleUrls.test.mjs tests/audit/boundedAiJson.test.ts
           python3 -m py_compile deploy/document-scanner/inspect_file.py deploy/auth-policy/prepare_upstream.py
           bash -n deploy/spark-cli/lib/install-platform-b.sh
       - run: npm ci --ignore-scripts
-      - run: node --import tsx --test tests/meetings/linkedDecisionCalendarFlow.test.ts tests/auth/privateUiState.test.ts tests/auth/sessionNotificationBoundary.test.ts tests/notifications/browserNotificationWorker.test.ts tests/notifications/browserNotificationBridge.test.ts tests/app/navigationUrlCleanup.test.ts tests/app/mobileNavigationHistory.test.ts tests/pwa/staticCacheBoundary.test.mjs
+      - run: node --import tsx --test tests/meetings/linkedDecisionCalendarFlow.test.ts tests/auth/privateUiState.test.ts tests/auth/sessionNotificationBoundary.test.ts tests/notifications/browserNotificationWorker.test.ts tests/notifications/browserNotificationBridge.test.ts tests/app/navigationUrlCleanup.test.ts tests/app/mobileNavigationHistory.test.ts tests/pwa/staticCacheBoundary.test.mjs tests/bale/webhookConnection.test.ts
       - run: npm run build
       - name: Produce version-bound source dependency catalog and CycloneDX SBOMs
         run: |
@@ -33,6 +34,8 @@ jobs:
           python3 -m unittest discover -s tests/audit -p test_component_review.py
           python3 -m unittest discover -s tests/audit -p test_internal_pki.py
           python3 -m unittest discover -s tests/audit -p test_envoy_internal_tls.py
+          python3 -m unittest discover -s tests/audit -p test_gateway_tls_cutover.py
+          node --test tests/audit/realtimeGatewayTls.test.ts
           python3 deploy/security/check_edge_env_scope.py
           python3 -m unittest discover -s tests/audit -p test_scoped_db_hba.py
           sudo python3 -m unittest discover -s tests/audit -p test_avatar_service_token.py
@@ -100,6 +103,7 @@ jobs:
 
           PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2AvatarServiceIdentity.sql
           PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2ScopedAuthDb.sql
+          PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2SmsTotpAlternative.sql
 
   internal-tls:
     runs-on: ubuntu-24.04

@@ -14,6 +14,10 @@ test('4000 eligible public common-password entries are denied offline', () => {
   assert.equal(validPassword('🍀'.repeat(257)),false);
   assert.equal(validPassword(bootstrapPassword()),true);
 });
+test('contextual password bases are denied offline without altering actual credentials', () => {
+  for (const value of ['ShahrMeetingAdmin2026!', 'بانك‌ شهر۱۴۰۵!', 'مدير امنيت۱۴۰۵!', 'SparkAdmin123', 'Bank-Shahr_Admin!۱۴۰۵']) assert.equal(validPassword(value),false);
+  assert.equal(validPassword('A strong sentence about Spark and meetings'),true);
+});
 test('notes links reject unsafe schemes and credentials', () => {
   const base='https://app.invalid';
   for (const value of ['javascript:alert(1)','data:text/html,test','file:///tmp/test','blob:https://app.invalid/x','http://external.invalid/a','https://user:pass@app.invalid/a',' javaScript:alert(1)',null]) assert.equal(safeAttachmentUrl(value,base),null);
