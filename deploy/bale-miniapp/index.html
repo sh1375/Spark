@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <!-- Operator replaces this with the known HTTPS Spark site, never a request parameter. -->
+  <meta name="spark-launch-url" content="https://spark.example.invalid/">
+  <title>اسپارک | مینی‌اپ</title>
+  <script src="https://tapi.bale.ai/miniapp.js"></script>
+  <script src="./launcher.js" defer></script>
+  <link rel="stylesheet" href="./launcher.css">
+</head>
+<body>
+  <main>
+    <div class="brand">S</div>
+    <h1>اسپارک</h1>
+    <p>سامانه هوشمند مدیریت سازمانی</p>
+    <p class="notice">برای ورود به حساب سازمانی و انجام احراز هویت دومرحله‌ای، سامانه اسپارک را در مرورگر باز کنید.</p>
+    <a id="open-spark" class="button" rel="noopener noreferrer" target="_blank" hidden>ورود به اسپارک</a>
+    <button id="expand-miniapp" type="button" hidden>تمام صفحه</button>
+    <button id="close-miniapp" type="button" hidden>بستن مینی‌اپ</button>
+    <small role="status" id="status">در حال بررسی محیط اجرا...</small>
+  </main>
+</body>
+</html>
