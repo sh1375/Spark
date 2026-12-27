@@ -2,28 +2,30 @@ import { SOCIAL_CREDENTIAL_FIELDS, type SocialCredentialField, writeOnlyCredenti
 import { CredentialIdentityField } from '../ui/CredentialIdentityField';
 import { useLiveData, LIVE_DATA } from '../../shared/realtime/useLiveData';
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Send, CircleCheck as CheckCircle, Circle as XCircle, Loader as Loader2, Save, RefreshCw, ChevronDown, ChevronUp, Eye, EyeOff, ExternalLink, TriangleAlert as AlertTriangle, Shield, Database, Link2, Key, Webhook, Trash2, Radio, Clock, CircleAlert as AlertCircle, CircleCheck as CheckCircle2, Globe, Shuffle, Zap } from 'lucide-react';
+import { Send, CircleCheck as CheckCircle, Circle as XCircle, Loader as Loader2, Save, RefreshCw, Eye, EyeOff, ExternalLink, TriangleAlert as AlertTriangle, Shield, Link2, Key, Webhook, Trash2, Radio, CircleAlert as AlertCircle, CircleCheck as CheckCircle2, Globe, Shuffle } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import toast from 'react-hot-toast';
 
 import { Toggle, FieldLabel, SecretInput, SectionHeader } from './Shared';
 import { SetupGuide } from './SetupGuide';
+import { BaleBotTools } from './BaleBotTools';
+import { configTheme } from '../PortalConfig/configTheme';
 import { callProxy } from './callProxy';
 import type { ChannelConfig, WebhookInfo } from './types';
 import { BLANK, inp, inpMono } from './types';
 
 // ─── Bale Webhook Manager ─────────────────────────────────────────────────────
-function BaleWebhookManager({ webhookUrl, webhookSecretConfigured }: { webhookUrl: string; webhookSecretConfigured: boolean }) {
+function BaleWebhookManager({ webhookUrl, webhookSecretConfigured, ready }: { webhookUrl: string; webhookSecretConfigured: boolean; ready: boolean }) {
   const [webhookInfo, setWebhookInfo] = useState<WebhookInfo | null>(null);
   const [loadingInfo, setLoadingInfo] = useState(false);
   const [loadingSet, setLoadingSet] = useState(false);
   const [loadingDelete, setLoadingDelete] = useState(false);
-  const [updates, setUpdates] = useState<any[]>([]);
+  const [updates, setUpdates] = useState<{message:{chat:{id:number|string;type:string}}}[]>([]);
   const [loadingUpdates, setLoadingUpdates] = useState(false);
   const [showUpdates, setShowUpdates] = useState(false);
 
   const getWebhookInfo = useCallback(async () => {
-    setLoadingInfo(true);
+    setLoadingInfo(true);setWebhookInfo(null);
     try {
       const data = await callProxy('bale', 'getWebhookInfo');
       if (data.ok) {
@@ -38,8 +40,7 @@ function BaleWebhookManager({ webhookUrl, webhookSecretConfigured }: { webhookUr
     }
   }, []);
 
-  // Auto-fetch webhook info on mount (critical for debugging)
-  useEffect(() => { getWebhookInfo(); }, [getWebhookInfo]);
+  // Status checks are operator initiated; opening settings never calls a provider.
 
   const setWebhook = async () => {
     if (!webhookUrl.trim()) { toast.error('ابتدا Webhook URL را وارد و ذخیره کنید'); return; }
@@ -49,6 +50,7 @@ function BaleWebhookManager({ webhookUrl, webhookSecretConfigured }: { webhookUr
       const params: Record<string, unknown> = { url: webhookUrl.trim() };
       if (!webhookSecretConfigured) { toast.error("ابتدا کلید درگاه را ذخیره کنید."); return; }
       // Only the verified ingress may attach the authentication header.
+      if (!window.confirm('این نشانی در بله ثبت می‌شود و ممکن است مسیر دریافت پیام تغییر کند. ادامه؟')) return;
       const data = await callProxy('bale', 'setWebhook', params);
       if (data.ok || data.result === true) {
         toast.success('Webhook با موفقیت ثبت شد');
@@ -64,12 +66,13 @@ function BaleWebhookManager({ webhookUrl, webhookSecretConfigured }: { webhookUr
   };
 
   const deleteWebhook = async () => {
+    if (!window.confirm('حذف وب‌هوک ممکن است اتصال کاربران به بازو را متوقف کند. ادامه می‌دهید؟')) return;
     setLoadingDelete(true);
     try {
       const data = await callProxy('bale', 'deleteWebhook');
       if (data.ok || data.result === true) {
         toast.success('Webhook حذف شد');
-        setWebhookInfo(null);
+        await getWebhookInfo();
       } else {
         toast.error('خطا در حذف Webhook: ' + (data.description || ''));
       }
@@ -88,14 +91,14 @@ function BaleWebhookManager({ webhookUrl, webhookSecretConfigured }: { webhookUr
       if (data.ok) {
         setUpdates(data.result || []);
         if ((data.result || []).length === 0) {
-          toast('هیچ آپدیتی یافت نشد. اگر Webhook فعال است، ابتدا آن را حذف کنید.', { icon: 'ℹ️' });
+          toast('هیچ گفتگوی قابل نمایش در صف یافت نشد. اگر وب‌هوک فعال است، از روش دریافت مستقیم استفاده نکنید.', { icon: 'ℹ️' });
         } else {
           toast.success(`${data.result.length} آپدیت دریافت شد`);
         }
       } else {
         toast.error('خطا: ' + (data.description || 'دریافت آپدیت‌ها ناموفق'));
         if (data.description?.includes('webhook')) {
-          toast('نکته: getUpdates وقتی Webhook فعال است کار نمی‌کند.', { icon: '⚠️' });
+          toast('دریافت مستقیم آپدیت در حالت وب‌هوک قابل استفاده نیست؛ برای آزمون آن وب‌هوک فعال را قطع نکنید.', { icon: '⚠️' });
         }
       }
     } catch {
@@ -105,8 +108,8 @@ function BaleWebhookManager({ webhookUrl, webhookSecretConfigured }: { webhookUr
     }
   };
 
-  const isRegistered = webhookInfo && webhookInfo.url;
-  const hasError = webhookInfo?.last_error_message;
+  const isRegistered = webhookInfo && Boolean(webhookInfo.registered || webhookInfo.url);
+  const hasError = Boolean(webhookInfo?.registered && !webhookInfo?.matches_config);
 
   return (
     <div className="rounded-xl border border-gray-200 dark:border-gray-600 overflow-hidden">
@@ -123,7 +126,7 @@ function BaleWebhookManager({ webhookUrl, webhookSecretConfigured }: { webhookUr
           {/* getWebhookInfo */}
           <button
             onClick={getWebhookInfo}
-            disabled={loadingInfo}
+            disabled={!ready || loadingInfo}
             className="flex items-center gap-1.5 px-3 py-2 bg-teal-50 dark:bg-teal-900/20 hover:bg-teal-100 dark:hover:bg-teal-900/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-700 rounded-xl text-xs font-medium transition disabled:opacity-50"
           >
             {loadingInfo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
@@ -131,10 +134,10 @@ function BaleWebhookManager({ webhookUrl, webhookSecretConfigured }: { webhookUr
           </button>
 
           {/* setWebhook */}
-          <p className="basis-full text-xs text-gray-500">?? ?? ??????????? ??????? ?????? ??? ?? ?????? ??? ????. Secret ????????? ?? ????? ????? ??? ???? ???? ????.</p>
+          <p className="basis-full text-xs text-gray-500">نشانی وب‌هوک و کلید درگاه را ابتدا ذخیره کنید. بله فقط نشانی HTTPS دریافت می‌کند؛ کلید درگاه در سامانه نگهداری می‌شود.</p>
           <button
             onClick={setWebhook}
-            disabled={loadingSet}
+            disabled={!ready || loadingSet || !webhookUrl.trim() || !webhookSecretConfigured}
             className="flex items-center gap-1.5 px-3 py-2 bg-blue-50 dark:bg-blue-900/20 hover:bg-blue-100 dark:hover:bg-blue-900/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700 rounded-xl text-xs font-medium transition disabled:opacity-50"
           >
             {loadingSet ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
@@ -144,7 +147,7 @@ function BaleWebhookManager({ webhookUrl, webhookSecretConfigured }: { webhookUr
           {/* deleteWebhook */}
           <button
             onClick={deleteWebhook}
-            disabled={loadingDelete}
+            disabled={!ready || loadingDelete}
             className="flex items-center gap-1.5 px-3 py-2 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-700 rounded-xl text-xs font-medium transition disabled:opacity-50"
           >
             {loadingDelete ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
@@ -154,7 +157,7 @@ function BaleWebhookManager({ webhookUrl, webhookSecretConfigured }: { webhookUr
           {/* getUpdates */}
           <button
             onClick={getUpdates}
-            disabled={loadingUpdates}
+            disabled={!ready || loadingUpdates || !webhookInfo || Boolean(isRegistered)}
             className="flex items-center gap-1.5 px-3 py-2 bg-purple-50 dark:bg-purple-900/20 hover:bg-purple-100 dark:hover:bg-purple-900/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-700 rounded-xl text-xs font-medium transition disabled:opacity-50"
           >
             {loadingUpdates ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5" />}
@@ -173,10 +176,12 @@ function BaleWebhookManager({ webhookUrl, webhookSecretConfigured }: { webhookUr
                 : <XCircle className="w-4 h-4 text-gray-400 flex-shrink-0" />
               }
               <span className={`text-xs font-semibold ${isRegistered ? (hasError ? 'text-amber-700 dark:text-amber-300' : 'text-green-700 dark:text-green-300') : 'text-gray-500'}`}>
-                {isRegistered ? (hasError ? 'Webhook فعال — با خطا' : 'Webhook فعال') : 'Webhook ثبت نشده'}
+                {isRegistered ? (hasError ? 'Webhook ثبت شده — نشانی با مسیر مجاز هماهنگ نیست' : 'Webhook فعال') : 'Webhook ثبت نشده'}
               </span>
             </div>
 
+            <p className="text-xs text-gray-500 dark:text-gray-400">درگاه امن از پیکربندی سرور: {webhookInfo.gateway_ready ? 'مجاز (ثبت وب‌هوک به معنی تأیید تحویل پیام نیست)' : 'آماده‌سازی درگاه احرازشده لازم است'}</p>
+            {webhookInfo.expected_url && <div className="text-xs break-all text-gray-500 dark:text-gray-400">نشانی مجاز: <bdi>{webhookInfo.expected_url}</bdi></div>}
             <div className="space-y-1.5 text-xs font-mono">
               {webhookInfo.url && (
                 <div className="flex gap-2">
@@ -184,44 +189,19 @@ function BaleWebhookManager({ webhookUrl, webhookSecretConfigured }: { webhookUr
                   <span className="text-gray-700 dark:text-gray-300 break-all">{webhookInfo.url}</span>
                 </div>
               )}
-              {webhookInfo.ip_address && (
-                <div className="flex gap-2">
-                  <span className="text-gray-400 flex-shrink-0 w-20">ip:</span>
-                  <span className="text-gray-700 dark:text-gray-300">{webhookInfo.ip_address}</span>
-                </div>
-              )}
-              <div className="flex gap-2">
+              {typeof webhookInfo.pending_update_count === 'number' && <div className="flex gap-2">
                 <span className="text-gray-400 flex-shrink-0 w-20">pending:</span>
                 <span className={`font-semibold ${webhookInfo.pending_update_count > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-700 dark:text-gray-300'}`}>
                   {webhookInfo.pending_update_count} آپدیت در صف
                 </span>
-              </div>
-              {webhookInfo.max_connections && (
-                <div className="flex gap-2">
-                  <span className="text-gray-400 flex-shrink-0 w-20">max_conn:</span>
-                  <span className="text-gray-700 dark:text-gray-300">{webhookInfo.max_connections}</span>
-                </div>
-              )}
-              {webhookInfo.has_custom_certificate && (
-                <div className="flex gap-2">
-                  <span className="text-gray-400 flex-shrink-0 w-20">cert:</span>
-                  <span className="text-gray-700 dark:text-gray-300">custom certificate</span>
-                </div>
-              )}
+              </div>}
             </div>
 
             {hasError && (
               <div className="flex items-start gap-2 bg-amber-100 dark:bg-amber-900/20 rounded-lg px-3 py-2 mt-1">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-500 flex-shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-300 mb-0.5">آخرین خطا</p>
-                  {webhookInfo.last_error_date && (
-                    <p className="text-[10px] text-amber-600 dark:text-amber-400 flex items-center gap-1 mb-1">
-                      <Clock className="w-3 h-3" />
-                      {new Date(webhookInfo.last_error_date * 1000).toLocaleString('fa-IR')}
-                    </p>
-                  )}
-                  <p className="text-xs text-amber-800 dark:text-amber-200 font-mono break-words">{webhookInfo.last_error_message}</p>
+                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-300 mb-0.5">مسیر ثبت‌شده با درگاه امن سامانه تطابق ندارد. نشانی را بررسی کنید.</p>
                 </div>
               </div>
             )}
@@ -242,17 +222,14 @@ function BaleWebhookManager({ webhookUrl, webhookSecretConfigured }: { webhookUr
             <div className="max-h-64 overflow-y-auto">
               {updates.length === 0 ? (
                 <div className="px-4 py-6 text-center">
-                  <p className="text-xs text-gray-400">آپدیتی یافت نشد</p>
-                  <p className="text-[10px] text-gray-300 mt-1">اگر Webhook فعال است، ابتدا آن را حذف کرده سپس پیامی به بات ارسال کنید</p>
+                  <p className="text-xs text-gray-400">گفتگوی قابل نمایش یافت نشد</p>
+                  <p className="text-[10px] text-gray-300 mt-1">در صورت فعال بودن وب‌هوک، آن را برای دریافت مستقیم آپدیت قطع نکنید.</p>
                 </div>
               ) : (
                 updates.map((u, i) => {
-                  const msg = u.message || u.callback_query?.message;
+                  const msg = u.message;
                   const chatId = msg?.chat?.id;
                   const chatType = msg?.chat?.type;
-                  const chatTitle = msg?.chat?.title || msg?.chat?.username || msg?.chat?.first_name;
-                  const text = msg?.text || '';
-                  const from = msg?.from?.first_name || msg?.from?.username || '';
                   return (
                     <div key={i} className="px-4 py-3 border-b border-gray-100 dark:border-gray-700 last:border-0 hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors">
                       <div className="flex items-start justify-between gap-2">
@@ -266,12 +243,7 @@ function BaleWebhookManager({ webhookUrl, webhookSecretConfigured }: { webhookUr
                                 {chatType}
                               </span>
                             )}
-                            {chatTitle && (
-                              <span className="text-[10px] text-gray-500 truncate max-w-[120px]">{chatTitle}</span>
-                            )}
-                          </div>
-                          {text && <p className="text-xs text-gray-700 dark:text-gray-300 truncate">{text}</p>}
-                          {from && <p className="text-[10px] text-gray-400 mt-0.5">از: {from}</p>}
+                            </div>
                         </div>
                         <button
                           onClick={() => { navigator.clipboard.writeText(String(chatId)); toast.success('Chat ID کپی شد'); }}
@@ -317,8 +289,6 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
   const [testMsg, setTestMsg] = useState('این یک پیام آزمایشی از سامانه است.');
   const [testResult, setTestResult] = useState<'idle' | 'ok' | 'error'>('idle');
   const [tokenStatus, setTokenStatus] = useState<'idle' | 'ok' | 'error'>('idle');
-  const [testingSupabase, setTestingSupabase] = useState(false);
-  const [supabaseTestResult, setSupabaseTestResult] = useState<'idle' | 'ok' | 'error'>('idle');
   const [webhookUrlError, setWebhookUrlError] = useState('');
   const [clearFields, setClearFields] = useState<Set<SocialCredentialField>>(new Set());
   const [loadFailed, setLoadFailed] = useState(false);
@@ -333,7 +303,7 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
     if (!liveRefreshRef.current) setLoading(true);
     const { data, error } = await supabase
       .from('social_channel_configs')
-      .select('id,channel,bot_username,default_chat_id,is_active,webhook_url,ext_supabase_url,notes,bot_token_configured,webhook_secret_configured,redis_url_configured,ext_supabase_service_key_configured')
+      .select('id,channel,bot_username,default_chat_id,is_active,webhook_url,notes,bot_token_configured,webhook_secret_configured')
       .eq('channel', channel)
       .maybeSingle();
     if (error) { setLoadFailed(true); toast.error('خواندن تنظیمات پیام‌رسان ممکن نشد'); setLoading(false); return; }
@@ -371,6 +341,7 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
       }
     }
     if (!credentialPresent('bot_token')) { toast.error('توکن بات الزامی است'); return; }
+    if (channel === 'bale' && config.webhook_url.trim() && !credentialPresent('webhook_secret')) { toast.error('برای وب‌هوک، کلید درگاه الزامی است.'); return; }
     setSaving(true);
     const payload = {
       channel,
@@ -378,7 +349,6 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
       default_chat_id: config.default_chat_id.trim(),
       is_active: config.is_active,
       webhook_url: config.webhook_url.trim(),
-      ext_supabase_url: config.ext_supabase_url.trim(),
       notes: config.notes.trim(),
       updated_at: new Date().toISOString(),
       ...writeOnlyCredentialPatch(SOCIAL_CREDENTIAL_FIELDS, Object.fromEntries(SOCIAL_CREDENTIAL_FIELDS.map(key => [key, config[key].trim()])), clearFields, Boolean(config.id)),
@@ -452,26 +422,6 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
     toast.success('Secret Token تولید شد');
   };
 
-  const testSupabaseConnection = async () => {
-    setTestingSupabase(true);
-    setSupabaseTestResult('idle');
-    try {
-      const data = await callProxy('bale', 'testSupabaseConnection' as any);
-      if (data.ok) {
-        setSupabaseTestResult('ok');
-        toast.success('اتصال Supabase موفق بود');
-      } else {
-        setSupabaseTestResult('error');
-        toast.error('خطا در اتصال Supabase: ' + (data.description || ''));
-      }
-    } catch {
-      setSupabaseTestResult('error');
-      toast.error('خطا در ارتباط با پراکسی');
-    } finally {
-      setTestingSupabase(false);
-    }
-  };
-
   if (loading) {
     return (
       <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-8 flex items-center justify-center">
@@ -481,9 +431,9 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
   }
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 overflow-hidden">
+    <div className={configTheme.card}>
       {/* Header */}
-      <div className={`flex items-center justify-between px-5 py-4 border-b border-gray-100 dark:border-gray-700 ${accentClass}`}>
+      <div className={`flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-gray-100 dark:border-gray-700 ${accentClass}`}>
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-white/30 flex items-center justify-center flex-shrink-0">
             {icon}
@@ -503,7 +453,7 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
         </div>
       </div>
 
-      <div className="p-5 space-y-5">
+      <div className={configTheme.body}>
         <SetupGuide channel={channel} />
         {config.id && <p className="text-xs text-gray-500">مقادیر محرمانه ثبت‌شده نمایش داده نمی‌شوند. فیلد خالی مقدار قبلی را حفظ می‌کند؛ برای حذف پارامتر اختیاری، گزینه پاک کردن را انتخاب کنید.</p>}
 
@@ -569,10 +519,10 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
         <div>
           <FieldLabel
             label="Webhook URL"
-            required={channel === 'bale'}
+            required={false}
             hint={
               channel === 'bale'
-                ? 'آدرس HTTPS که سرور بله آپدیت‌ها را به آن POST می‌کند. پس از ذخیره، با دکمه «ثبت Webhook» آن را در سرور بله ثبت کنید.'
+                ? 'برای دریافت پیام کاربران و اتصال حساب، نشانی HTTPS درگاه احرازشده سامانه را وارد و ثبت کنید. برای ارسال صرف اعلان الزامی نیست.'
                 : 'برای دریافت پیام از کاربران. اگر فقط ارسال می‌کنید نیازی نیست.'
             }
           />
@@ -631,19 +581,20 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
           <>
             {/* Webhook Manager */}
             <SectionHeader icon={<Webhook className="w-3.5 h-3.5 text-teal-500" />} title="مدیریت Webhook" />
-            <BaleWebhookManager webhookUrl={config.webhook_url} webhookSecretConfigured={Boolean(config.webhook_secret_configured)} />
+            <BaleWebhookManager key={saving || Boolean(config.bot_token.trim()) ? 'pending' : 'stored'} webhookUrl={config.webhook_url} webhookSecretConfigured={Boolean(config.webhook_secret_configured)} ready={Boolean(config.bot_token_configured) && !loadFailed && !saving && loadedConfig.current === configSnapshot.current && clearFields.size===0} />
 
             {/* Optional params */}
             <SectionHeader
               icon={<Shield className="w-3.5 h-3.5 text-amber-500" />}
-              title="پارامترهای اختیاری"
-              badge="توصیه می‌شود"
+              title="امنیت وب‌هوک"
+              badge="الزامی برای دریافت پیام"
             />
 
             {/* Webhook Secret */}
             <div>
               <FieldLabel
-                label="Webhook Secret Token"
+                label="کلید درگاه امن وب‌هوک"
+                required={Boolean(config.webhook_url.trim())}
                 hint="رشته تصادفی برای تایید اعتبار درخواست‌های ورودی از درگاه احرازشده. (۶۴ کاراکتر توصیه می‌شود)"
               />
               <div className="flex gap-2">
@@ -673,80 +624,6 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
               )}
             </div>
 
-            {/* Redis URL */}
-            <div>
-              <FieldLabel
-                label="Redis URL"
-                hint="آدرس Redis برای مدیریت وضعیت بات. برای ارسال ساده اعلان الزامی نیست."
-              />
-              <input
-                className={inpMono}
-                name="redis_url" aria-label="آدرس Redis" type="password" autoComplete="new-password" disabled={clearFields.has('redis_url')} value={config.redis_url}
-                onChange={e => set('redis_url', e.target.value)}
-                placeholder={config.redis_url_configured ? "نشانی موجود است" : "redis://localhost:6379/0"}
-                dir="ltr"
-              />
-              {clearControl('redis_url')}
-            </div>
-
-            {/* Supabase block */}
-            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-900/10 border border-emerald-200 dark:border-emerald-800 px-4 py-3 space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Database className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
-                  <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">اتصال Supabase (ذخیره‌سازی داده‌های بات)</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={testSupabaseConnection}
-                  disabled={testingSupabase}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition disabled:opacity-50 ${
-                    supabaseTestResult === 'ok'
-                      ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 border border-green-300 dark:border-green-700'
-                      : supabaseTestResult === 'error'
-                      ? 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 border border-red-300 dark:border-red-700'
-                      : 'bg-white dark:bg-gray-700 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-900/20'
-                  }`}
-                  title="ابتدا تنظیمات را ذخیره کنید سپس تست کنید"
-                >
-                  {testingSupabase
-                    ? <Loader2 className="w-3 h-3 animate-spin" />
-                    : supabaseTestResult === 'ok'
-                    ? <CheckCircle className="w-3 h-3" />
-                    : supabaseTestResult === 'error'
-                    ? <XCircle className="w-3 h-3" />
-                    : <Zap className="w-3 h-3" />}
-                  تست اتصال
-                </button>
-              </div>
-              <div>
-                <FieldLabel
-                  label="Supabase URL"
-                  hint="آدرس پروژه Supabase برای ذخیره‌سازی پایدار."
-                />
-                <input
-                  className={inpMono}
-                  name="ext_supabase_url" aria-label="آدرس Supabase" value={config.ext_supabase_url}
-                  onChange={e => set('ext_supabase_url', e.target.value)}
-                  placeholder="https://your-supabase-project.supabase.co"
-                  dir="ltr"
-                />
-              </div>
-              <div>
-                <FieldLabel
-                  label="Supabase Service Role Key"
-                  hint="کلید سرویس‌رول برای احراز هویت backend-to-backend. هرگز در frontend استفاده نشود."
-                />
-                <SecretInput
-                  identity={config.ext_supabase_url || `${channel}-supabase`}
-                  value={config.ext_supabase_service_key}
-                  onChange={v => { if (!clearFields.has('ext_supabase_service_key')) set('ext_supabase_service_key', v); }}
-                  placeholder={config.ext_supabase_service_key_configured ? "کلید موجود است" : "کلید جدید"}
-                />
-                {clearControl('ext_supabase_service_key')}
-              </div>
-            </div>
-
             {/* Personal Chat ID note */}
             <div className="rounded-xl bg-teal-50 dark:bg-teal-900/10 border border-teal-200 dark:border-teal-800 px-4 py-3">
               <div className="flex items-center gap-2 mb-1">
@@ -754,8 +631,8 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
                 <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">اتصال به Chat ID شخصی کاربران</p>
               </div>
               <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed">
-                هر کاربر می‌تواند Chat ID بله خود را در بخش <strong>پروفایل → شبکه‌های اجتماعی</strong> وارد کند.
-                وقتی این بات فعال باشد، اعلان‌های جلسه به Chat ID شخصی ارسال می‌شوند؛ در غیر این صورت از Chat ID پیش‌فرض استفاده می‌شود.
+                هر کاربر برای اتصال حساب از بخش <strong>پروفایل → شبکه‌های اجتماعی</strong> پیوند یک‌بارمصرف دریافت می‌کند.
+                با فعال بودن بازو، اعلان‌های جلسه طبق سیاست فعلی سامانه و مخاطبان تنظیم‌شده ارسال می‌شوند.
               </p>
             </div>
           </>
@@ -780,8 +657,9 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
           {saving ? 'در حال ذخیره...' : 'ذخیره تنظیمات'}
         </button>
 
-        {/* ── TEST: sendMessage ── */}
-        <div className="border-t border-gray-100 dark:border-gray-700 pt-4 space-y-3">
+        {channel === 'bale' && <BaleBotTools key={saving || Boolean(config.bot_token.trim()) ? 'pending' : 'stored'} username={config.bot_username} ready={Boolean(config.bot_token_configured) && !config.bot_token.trim() && !loadFailed && !saving} />}
+        {/* ── TEST: sendMessage (Telegram) ── */}
+        {channel === 'telegram' && <div className="border-t border-gray-100 dark:border-gray-700 pt-4 space-y-3">
           <div className="flex items-center gap-2">
             <Send className="w-4 h-4 text-gray-400" />
             <p className="text-sm font-semibold text-gray-700 dark:text-gray-300">
@@ -824,7 +702,7 @@ export function ChannelCard({ channel, label, icon, accentClass }: {
               <p className="text-xs text-red-600 dark:text-red-400">ارسال ناموفق. توکن و Chat ID را بررسی کنید. مطمئن شوید بات عضو گروه است و دسترسی ارسال پیام دارد.</p>
             </div>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   );

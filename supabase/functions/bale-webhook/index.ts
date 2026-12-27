@@ -41,7 +41,8 @@ Deno.serve(async (req: Request) => {
     if (msg?.chat?.type !== "private") return ok();
     const chatId: number | undefined = msg?.chat?.id;
     const text = typeof msg?.text === "string" ? msg.text.trim() : "";
-    if (!chatId || !/^\/start(?:@\w+)?(?:[\s=]|$)/i.test(text)) return ok();
+    const isHelp = /^\/help(?:@\w+)?$/i.test(text);
+    if (!chatId || (!isHelp && !/^\/start(?:@\w+)?(?:[\s=]|$)/i.test(text))) return ok();
 
     const startMatch = text.match(/^\/start(?:@\w+)?(?:[\s=]+(\S+))?/i);
     const linkToken: string | null = startMatch?.[1] ?? null;
@@ -77,6 +78,11 @@ Deno.serve(async (req: Request) => {
     if (!baleBotApiUrl(botToken, "sendMessage")) {
       console.error("[bale-webhook] BALE_BOT_TOKEN not configured or invalid");
       return new Response("Unavailable", { status: 503 });
+    }
+
+    if (isHelp) {
+      await sendMessage(botToken, chatId, "برای دریافت اعلان‌های سامانه، ابتدا از پروفایل سامانه گزینه اتصال به بله را انتخاب کنید. /start برای شروع و /help برای راهنما در دسترس است.");
+      return ok();
     }
 
     if (!linkToken) {

@@ -1,0 +1,56 @@
+name: Bale integration regression
+on:
+  push:
+    branches: ['fix/bale-integration-20261228']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  application:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: |
+          node --test tests/app/baleBotAdminPolicy.test.ts tests/app/baleMiniApp.test.ts tests/app/baleIntegrationPlacement.test.ts tests/bale/safir.test.ts tests/audit/asvsBaleUrls.test.mjs tests/app/loginMethodsPlacement.test.ts
+          python3 deploy/security/check_edge_env_scope.py
+          bash -n deploy/spark-cli/lib/installation-universal-base.sh deploy/spark-cli/lib/install-platform-b.sh deploy/spark-cli/lib/airgap-waf.sh
+      - run: npm ci --ignore-scripts
+      - run: node --import tsx --test tests/bale/webhookConnection.test.ts
+      - run: npm run build
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: synthetic-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          PGPASSWORD=synthetic-test-only psql -X -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/baleSafir.sql
+          PGPASSWORD=synthetic-test-only psql -X -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/baleMiniAppConfig.sql
+  edge-typecheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src --entrypoint deno denoland/deno:2.9.10 check --no-lock supabase/functions/bale-safir-admin/index.ts supabase/functions/_shared/baleBotAdminPolicy.ts

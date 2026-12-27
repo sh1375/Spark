@@ -19,12 +19,11 @@ export interface ChannelConfig {
 
 export interface WebhookInfo {
   url: string;
-  has_custom_certificate: boolean;
-  pending_update_count: number;
-  last_error_date?: number;
-  last_error_message?: string;
-  max_connections?: number;
-  ip_address?: string;
+  registered?: boolean;
+  matches_config?: boolean;
+  expected_url?: string;
+  gateway_ready?: boolean;
+  pending_update_count?: number | null;
 }
 
 export const BLANK: Omit<ChannelConfig, 'channel'> = {

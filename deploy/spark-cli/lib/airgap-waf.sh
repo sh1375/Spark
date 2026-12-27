@@ -171,6 +171,20 @@ server {
         proxy_set_header X-Forwarded-Host \$host;
         proxy_set_header X-Forwarded-For \$remote_addr;
     }
+
+    location = /functions/v1/bale-safir-admin {
+        proxy_read_timeout 130s;
+        client_max_body_size 5m;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_set_header X-Spark-Client-IP \$remote_addr;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host \$host;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+    }
     # ASVS V14.2.1: prevent creation or reuse of minutes URL bearer capabilities.
     location = /storage/v1/object/sign/minutes-attachments { return 403; }
     location ^~ /storage/v1/object/sign/minutes-attachments/ { return 403; }
@@ -229,6 +243,20 @@ server {
     location = /functions/v1/minutes-attachment-upload {
         proxy_read_timeout 130s;
         client_max_body_size 21m;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_set_header X-Spark-Client-IP \$remote_addr;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host \$host;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+    }
+
+    location = /functions/v1/bale-safir-admin {
+        proxy_read_timeout 130s;
+        client_max_body_size 5m;
         proxy_request_buffering off;
         proxy_buffering off;
         proxy_set_header X-Spark-Client-IP \$remote_addr;

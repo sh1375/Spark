@@ -45,6 +45,7 @@ const workerEnvScope: Readonly<Record<string, readonly string[]>> = {
   "backup-data":["PHONE_LOGIN_ALLOWED_ORIGINS","PUBLIC_API_BASE_URL","SPARK_ALLOWED_ORIGINS","SUPABASE_ANON_KEY","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_URL"],
   "bank-sso-admin":["PHONE_LOGIN_ALLOWED_ORIGINS","PUBLIC_API_BASE_URL","SPARK_ALLOWED_ORIGINS","SPARK_BANK_SSO_ADMIN_KEY","SPARK_NATIVE_AUTH_CA_B64","SPARK_NATIVE_AUTH_TLS_REQUIRED","SUPABASE_ANON_KEY","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_URL"],
   "bale-link-generate":["PHONE_LOGIN_ALLOWED_ORIGINS","PUBLIC_API_BASE_URL","SPARK_ALLOWED_ORIGINS","SUPABASE_ANON_KEY","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_URL"],
+  "bale-safir-admin":["PHONE_LOGIN_ALLOWED_ORIGINS","PUBLIC_API_BASE_URL","SPARK_ALLOWED_ORIGINS","SPARK_SCANNER_CA_B64","SPARK_SCANNER_HOST","SUPABASE_ANON_KEY","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_URL"],
   "bale-webhook":["BALE_BOT_TOKEN","BALE_VERIFIED_GATEWAY","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_URL"],
   "bulk-sync-profile-phones":["SUPABASE_ANON_KEY","SUPABASE_INTERNAL_URL","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_URL"],
   "change-user-phone":["PHONE_LOGIN_ALLOWED_ORIGINS","PUBLIC_API_BASE_URL","SPARK_ALLOWED_ORIGINS","SUPABASE_ANON_KEY","SUPABASE_INTERNAL_URL","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_URL"],
@@ -148,7 +149,7 @@ Deno.serve(async (req: Request) => {
   console.error(`serving the request with ${servicePath}`);
 
   const memoryLimitMb = 150;
-  const workerTimeoutMs = ["chat-attachment-upload", "task-attachment-upload", "minutes-attachment-upload"].includes(serviceName) ? 125_000 : 60_000;
+  const workerTimeoutMs = ["chat-attachment-upload", "task-attachment-upload", "minutes-attachment-upload", "bale-safir-admin"].includes(serviceName) ? 125_000 : 60_000;
   const noModuleCache = false;
   const importMapPath = "/home/deno/functions/deno.jsonc";
   // Each user worker receives only its transitive, source-reviewed settings.
