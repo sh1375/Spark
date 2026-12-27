@@ -5,7 +5,7 @@ DO $pre$
 DECLARE p record; def text; raw_sha text; normalized_sha text;
 BEGIN
  SELECT * INTO p FROM pg_proc WHERE oid=to_regprocedure('private.evaluate_current_auth_access()');
- IF NOT FOUND OR p.prorettype<>'jsonb'::regtype OR p.proretset OR NOT p.prosecdef OR p.provolatile<>'s'
+ IF NOT FOUND OR p.prorettype<>'jsonb'::regtype OR p.proretset OR NOT p.prosecdef OR p.provolatile NOT IN ('s','v')
  OR p.proconfig IS DISTINCT FROM ARRAY['search_path=""'] OR p.proowner<>(current_user::regrole)::oid
  OR to_regprocedure('private.spark_bank_sso_base_access_v1()') IS NOT NULL
  OR to_regprocedure('private.has_active_login_sms_mfa_grant_impl(uuid,uuid)') IS NULL
@@ -38,7 +38,7 @@ REVOKE ALL ON FUNCTION auth.spark_bank_sso_local_mfa_ready(uuid) FROM PUBLIC, an
 GRANT EXECUTE ON FUNCTION auth.spark_bank_sso_local_mfa_ready(uuid) TO supabase_auth_admin;
 
 CREATE OR REPLACE FUNCTION private.evaluate_current_auth_access()
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=''
 AS $$
 DECLARE v jsonb:=private.spark_bank_sso_base_access_v1(); uid uuid:=auth.uid(); sid uuid; method text; completed boolean:=false;
 BEGIN
@@ -61,3 +61,11 @@ END
 $$;
 -- CREATE OR REPLACE preserves the original permission and OID. Do not grant the
 -- previous evaluator directly; only its canonical wrapper may call it.
+
+-- Preserve the reviewed original planner contract; Mobinet's canonical gate is VOLATILE.
+DO $volatility$
+BEGIN
+ IF (SELECT provolatile FROM pg_proc WHERE oid=to_regprocedure('private.spark_bank_sso_base_access_v1()'))='s' THEN
+   ALTER FUNCTION private.evaluate_current_auth_access() STABLE;
+ END IF;
+END $volatility$;
