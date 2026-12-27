@@ -59,7 +59,7 @@ export function NativePasswordOriginPage(){
           {error&&<p role="alert">{error}</p>}
           <button type="submit" className="spark-reference-submit" disabled={busy} aria-busy={busy}>{busy?<><LoaderCircle className="spark-spin"/><span>در حال ورود...</span></>:<span>ورود</span>}</button>
         </form>:<p role="alert">درخواست ورود معتبر نیست. از سامانه دوباره شروع کنید.</p>}
-        {c&&<><a href={c.authOrigin+'/forgot-password'} className="spark-reference-link spark-reference-center-link">رمز عبور خود را فراموش کرده‌ام؟</a><a href={c.appOrigin+'/'} className="spark-reference-back">بازگشت به سامانه</a></>}
+        {c&&<div className="spark-native-footer-links"><a href={c.authOrigin+'/forgot-password'} className="spark-reference-link spark-reference-center-link">رمز عبور خود را فراموش کرده‌ام؟</a><a href={c.appOrigin+'/'} className="spark-reference-back">بازگشت به سامانه</a></div>}
         </div></section>
     </main></div>;
 }
