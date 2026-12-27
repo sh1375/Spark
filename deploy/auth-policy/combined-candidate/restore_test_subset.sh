@@ -12,7 +12,7 @@ for f in pre-data.sql functions.sql post-data.sql metadata.json schema.toc; do [
 if grep -Eq '^[0-9]+; [0-9]+ [0-9]+ (TABLE DATA|MATERIALIZED VIEW DATA|SEQUENCE SET|BLOB|BLOBS|LARGE OBJECT|FOREIGN|USER MAPPING|SERVER|EVENT TRIGGER|SUBSCRIPTION|PUBLICATION)( |$)' "$bundle/schema.toc"; then echo "REFUSED: unsafe archive entry"; exit 65; fi
 db="$(docker inspect -f '{{.Id}}' "$2")"
 [[ "$(docker inspect -f '{{.Name}}' "$db")" =~ ^/spark-edge-fixture-[0-9a-f]{16}-db$ && "$(docker inspect -f '{{index .Config.Labels "spark.asvs.edge-fixture"}}' "$db")" == 1 ]] || { echo "REFUSED: not generated fixture"; exit 65; }
-mapfile -t nets < <(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{println $v.NetworkID}}{{end}}' "$db")
+mapfile -t nets < <(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{println $v.NetworkID}}{{end}}' "$db" | sed '/^$/d')
 [[ "${#nets[@]}" == 1 && "$(docker network inspect -f '{{.Internal}}' "${nets[0]}")" == true ]] || { echo "REFUSED: non-isolated network"; exit 65; }
 psql() { docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 "$@"; }
 # Verify native Auth migration and empty application schemas before restoration.
