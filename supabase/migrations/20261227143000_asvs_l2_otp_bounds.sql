@@ -32,9 +32,17 @@ on public.unified_recovery_challenges for each row execute function private.spar
 drop trigger if exists spark_cap_otp_lifetime_v1 on private.phone_otp_login_challenges_v2;
 create trigger spark_cap_otp_lifetime_v1 before insert or update of expires_at, created_at
 on private.phone_otp_login_challenges_v2 for each row execute function private.spark_cap_otp_lifetime_v1('300');
-drop trigger if exists spark_cap_otp_lifetime_v1 on public.phone_otp_challenges;
-create trigger spark_cap_otp_lifetime_v1 before insert or update of expires_at, created_at
-on public.phone_otp_challenges for each row execute function private.spark_cap_otp_lifetime_v1('600');
+-- Historical installations may still contain this retired OTP table. Mobinet
+-- and the current application use private.phone_otp_login_challenges_v2.
+-- The active tables above remain mandatory; cap the legacy table if present.
+DO $legacy$
+BEGIN
+  IF to_regclass('public.phone_otp_challenges') IS NOT NULL THEN
+    EXECUTE 'DROP TRIGGER IF EXISTS spark_cap_otp_lifetime_v1 ON public.phone_otp_challenges';
+    EXECUTE 'CREATE TRIGGER spark_cap_otp_lifetime_v1 BEFORE INSERT OR UPDATE OF expires_at, created_at ON public.phone_otp_challenges FOR EACH ROW EXECUTE FUNCTION private.spark_cap_otp_lifetime_v1(''600'')';
+  END IF;
+END
+$legacy$;
 drop trigger if exists spark_cap_otp_lifetime_v1 on public.phone_password_reset_challenges;
 create trigger spark_cap_otp_lifetime_v1 before insert or update of expires_at, created_at
 on public.phone_password_reset_challenges for each row execute function private.spark_cap_otp_lifetime_v1('600');
