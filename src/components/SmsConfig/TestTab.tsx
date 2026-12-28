@@ -344,13 +344,15 @@ export function TestTab() {
         )}
       </div>
 
-      {selectedProviderObj&&<ProviderTools key={selectedProviderObj.id} provider={selectedProviderObj} />}
+      {/* Rahyab retains its established protocol-specific test cards; no duplicate generic tools. */}
+      {selectedProviderObj&&!isRahyabProvider&&!isRahyabRestProvider&&<ProviderTools key={selectedProviderObj.id} provider={selectedProviderObj} />}
       {isRahyabProvider && (
-        <>
+        <section aria-label="تست‌های رهیاب SOAP" className="space-y-4" data-testid="rahyab-soap-tests">
+          <h4 className="text-sm font-bold text-gray-800 dark:text-white">رهیاب رایانه گستر · SOAP</h4>
           <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-5 space-y-3">
             <div className="flex items-center gap-2 mb-1">
               <Phone className="w-4 h-4 text-teal-500" />
-              <h4 className="font-semibold text-gray-800 dark:text-white text-sm">اطلاعات مورد نیاز تست‌ها</h4>
+              <h4 className="font-semibold text-gray-800 dark:text-white text-sm">پارامترهای تست اتصال</h4>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
@@ -406,7 +408,7 @@ export function TestTab() {
           <div className="bg-teal-50 dark:bg-teal-900/10 border border-teal-200 dark:border-teal-800 rounded-2xl p-4 space-y-2">
             <div className="flex items-center gap-2">
               <Info className="w-4 h-4 text-teal-600 dark:text-teal-400 flex-shrink-0" />
-              <p className="text-sm font-semibold text-teal-700 dark:text-teal-300">راهنمای رفع مشکل رهیاب رایان</p>
+              <p className="text-sm font-semibold text-teal-700 dark:text-teal-300">راهنمای رفع مشکل رهیاب رایانه گستر (SOAP)</p>
             </div>
             <ul className="text-xs text-teal-700 dark:text-teal-400 space-y-1.5 list-disc list-inside leading-relaxed">
               <li>خطای احراز هویت: نام کاربری یا توکن را بررسی کنید — توکن مقدم‌تر است</li>
@@ -423,15 +425,16 @@ export function TestTab() {
               onClear={() => setDebugLogs([])}
             />
           )}
-        </>
+        </section>
       )}
 
       {isRahyabRestProvider && (
-        <>
+        <section aria-label="تست‌های رهیاب REST" className="space-y-4" data-testid="rahyab-rest-tests">
+          <h4 className="text-sm font-bold text-gray-800 dark:text-white">رهیاب رایانه گستر · REST API</h4>
           <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-5 space-y-3">
             <div className="flex items-center gap-2 mb-1">
               <Phone className="w-4 h-4 text-blue-500" />
-              <h4 className="font-semibold text-gray-800 dark:text-white text-sm">اطلاعات مورد نیاز تست‌ها</h4>
+              <h4 className="font-semibold text-gray-800 dark:text-white text-sm">پارامترهای تست اتصال</h4>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
@@ -576,7 +579,7 @@ export function TestTab() {
               onClear={() => setDebugLogs([])}
             />
           )}
-        </>
+        </section>
       )}
 
       {!isRahyabProvider && !isRahyabRestProvider && !isNewSmsConnection(selectedProviderObj?.provider_type) && (
