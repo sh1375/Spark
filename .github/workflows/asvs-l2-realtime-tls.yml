@@ -1,0 +1,42 @@
+name: ASVS L2 Realtime namespace TLS candidate
+on:
+  push:
+    branches: ['fix/asvs-realtime-internal-tls-20261228']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  realtime-namespace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m unittest discover -s tests/audit -p test_realtime_tls_stage.py
+          python3 -m py_compile deploy/security/realtime_tls_attest.py deploy/security/realtime_tls_preflight.py
+          bash -n tests/audit/realtime_tls_namespace_runtime.sh
+          sh -n deploy/security/realtime_tls_entrypoint.sh
+      - run: |
+          tmp="$(mktemp -d)"
+          cat >"$tmp/base.yml" <<'YAML'
+          services:
+            realtime:
+              image: supabase/realtime:v2.190.20
+            api-gw:
+              image: envoyproxy/envoy:v1.39.6
+          YAML
+          export SPARK_REALTIME_TLS_ENVOY_IMAGE=envoyproxy/envoy:v1.39.6
+          export SPARK_REALTIME_TLS_UID=65532 SPARK_REALTIME_TLS_GID=65532
+          export SPARK_REALTIME_TLS_CONFIG=/test/sidecar.yaml SPARK_REALTIME_TLS_CERT=/test/service.crt SPARK_REALTIME_TLS_KEY=/test/service.key
+          export SPARK_REALTIME_TLS_CDS=/test/cds.yaml SPARK_REALTIME_TLS_CA=/test/ca.crt
+          export SPARK_REALTIME_GATE_SCRIPT=/test/gate.sh SPARK_REALTIME_ATTEST_DIR=/run/spark/realtime-tls/fixture/attestation
+          docker compose -p fixture -f "$tmp/base.yml" -f deploy/security/docker-compose.realtime-internal-tls.yml config --format json | python3 deploy/security/realtime_tls_preflight.py
+          docker compose -p fixture -f "$tmp/base.yml" -f deploy/security/docker-compose.realtime-internal-tls.yml config --format json | python3 -c 'import json,sys; x=json.load(sys.stdin);x["services"]["realtime"]["restart"]="always";json.dump(x,sys.stdout)' | (! python3 deploy/security/realtime_tls_preflight.py)
+      - run: |
+          command -v nft >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends nftables; }
+          docker pull envoyproxy/envoy:v1.39.6
+          docker pull python:3.13-slim
+          docker pull supabase/realtime:v2.190.20
+          bash tests/audit/realtime_tls_namespace_runtime.sh
