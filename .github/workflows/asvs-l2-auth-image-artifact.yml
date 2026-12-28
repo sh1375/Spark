@@ -1,0 +1,45 @@
+name: Spark reviewed Auth image artifact
+on:
+  push:
+    branches: ['fix/asvs-l2-auth-image-artifact-20261228']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'cf5c20ac502a47d530d9ce97c5e09ce3cb7b539c'
+          persist-credentials: false
+      - name: Build exact reviewed native Auth image
+        run: |
+          test "$(git rev-parse HEAD)" = 'cf5c20ac502a47d530d9ce97c5e09ce3cb7b539c'
+          bash deploy/auth-policy/combined-candidate/build.sh
+      - name: Verify native behavior in isolated synthetic fixture
+        run: |
+          docker pull postgres:17
+          docker pull python:3.13-slim
+          TEST_SPARK_L2_ARGON2=true TEST_COMBINED_NATIVE_MFA=true TEST_SPARK_AUTH_TLS=true bash deploy/auth-policy/native-code-candidate/run_probe.sh spark-gotrue:2.200.0-combined-cf5c20ac502a postgres:17 python:3.13-slim
+      - name: Package exact image and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=spark-gotrue:2.200.0-combined-cf5c20ac502a
+          output="$RUNNER_TEMP/spark-auth-artifact"
+          mkdir "$output"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = 'cf5c20ac502a47d530d9ce97c5e09ce3cb7b539c'
+          docker save "$image" | gzip -1 > "$output/spark-auth-cf5c20a.tar.gz"
+          printf '%s\n' 'cf5c20ac502a47d530d9ce97c5e09ce3cb7b539c' > "$output/revision.txt"
+          docker image inspect --format '{{.Id}}' "$image" > "$output/image-id.txt"
+          (cd "$output" && sha256sum spark-auth-cf5c20a.tar.gz revision.txt image-id.txt > SHA256SUMS)
+      - name: Store release candidate package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: spark-auth-cf5c20a
+          path: ${{ runner.temp }}/spark-auth-artifact/
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
