@@ -1,3 +1,4 @@
+import { reportEdgeFailure } from "./edgeFailure.ts";
 import { hashStoredOtp } from "./otpPasswordHash.ts";
 // Shared security utilities for public registration edge functions (v4 hardened)
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
@@ -30,11 +31,14 @@ export async function getAllowedOrigins(): Promise<Set<string>> {
     const url = Deno.env.get("SUPABASE_URL");
     const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!url || !key) {
-      console.log("[ORIGINS] missing env vars");
+      reportEdgeFailure("request-public-registration-otp", "CONFIG_FAILED");
       return origins;
     }
     const res = await fetch(`${url}/rest/v1/rpc/get_phone_auth_config`, {
       method: "POST",
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
       headers: {
         "apikey": key,
         "Authorization": `Bearer ${key}`,
@@ -43,7 +47,8 @@ export async function getAllowedOrigins(): Promise<Set<string>> {
       body: "{}",
     });
     if (!res.ok) {
-      console.log("[ORIGINS] RPC error:", res.status, await res.text().catch(() => ""));
+      await res.body?.cancel().catch(() => undefined);
+      reportEdgeFailure("request-public-registration-otp", "RPC_FAILED");
       return origins;
     }
     const data = await res.json();
@@ -55,8 +60,8 @@ export async function getAllowedOrigins(): Promise<Set<string>> {
       const trimmed = String(o).trim();
       if (trimmed) origins.add(trimmed);
     }
-  } catch (err) {
-    console.log("[ORIGINS] exception:", String(err));
+  } catch {
+    reportEdgeFailure("request-public-registration-otp", "UNEXPECTED_FAILURE");
     return origins;
   }
   cachedOrigins = origins;
