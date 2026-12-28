@@ -1,0 +1,37 @@
+name: ASVS L2 Storage transport candidate
+on:
+  push:
+    branches: ['fix/asvs-storage-internal-tls-20261228']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  storage-transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m unittest discover -s tests/audit -p test_envoy_internal_tls.py
+          bash -n tests/audit/storage_tls_runtime.sh
+      - run: |
+          tmp="$(mktemp -d)"
+          cat >"$tmp/base.yml" <<'YAML'
+          services:
+            storage:
+              image: supabase/storage-api:v1.112.8
+            api-gw:
+              image: envoyproxy/envoy:v1.39.6
+          YAML
+          export SPARK_STORAGE_TLS_ENVOY_IMAGE=envoyproxy/envoy:v1.39.6
+          export SPARK_STORAGE_TLS_UID=65532 SPARK_STORAGE_TLS_GID=65532
+          export SPARK_STORAGE_TLS_CONFIG=/test/sidecar.yaml SPARK_STORAGE_TLS_CERT=/test/service.crt SPARK_STORAGE_TLS_KEY=/test/service.key
+          export SPARK_STORAGE_TLS_CDS=/test/cds.yaml SPARK_STORAGE_TLS_CA=/test/ca.crt
+          docker compose -f "$tmp/base.yml" -f deploy/security/docker-compose.storage-internal-tls.yml config --format json | python3 deploy/security/storage_tls_preflight.py
+          docker compose -f "$tmp/base.yml" -f deploy/security/docker-compose.storage-internal-tls.yml config --format json | python3 -c 'import json,sys; x=json.load(sys.stdin);x["services"]["storage"]["ports"]=[{"published":"5000","target":5000}];json.dump(x,sys.stdout)' | (! python3 deploy/security/storage_tls_preflight.py)
+      - run: |
+          docker pull envoyproxy/envoy:v1.39.6
+          docker pull python:3.13-slim
+          bash tests/audit/storage_tls_runtime.sh
