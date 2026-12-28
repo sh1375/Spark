@@ -1,4 +1,5 @@
 import { withCors } from "../_shared/cors.ts";
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { requireFullAuthAccess, deniedResponse } from "../_shared/requireFullAuthAccess.ts";
@@ -87,7 +88,7 @@ Deno.serve(withCors(async (req: Request) => {
     const targetUserId: string | undefined = body.user_id;
     const action: string = body.action || "check";
 
-    if (!targetUserId) {
+    if (typeof targetUserId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetUserId)) {
       return new Response(JSON.stringify({ ok: false, error: "USER_ID_REQUIRED" }),
         { status: 400, headers: { "Content-Type": "application/json", ...corsHeaders } });
     }
@@ -159,7 +160,7 @@ Deno.serve(withCors(async (req: Request) => {
 
     // 8. Determine status
     let alreadySynced = false;
-    if (authPhoneNorm === normalizedPhone && resolveStatus === "MATCHED") {
+    if (authPhoneNorm === normalizedPhone && !!authUser.user.phone_confirmed_at && resolveStatus === "MATCHED") {
       alreadySynced = true;
     }
 
@@ -237,153 +238,54 @@ Deno.serve(withCors(async (req: Request) => {
       Deno.env.get("SUPABASE_URL") ??
       "http://kong:8000";
 
-    console.log("PHONE_SYNC_BEFORE_AUTH_UPDATE", {
-      targetUserId,
-      phoneMasked: profilePhoneMasked,
-      authBaseUrl,
-    });
-
+    // Do not read, forward or log raw Auth responses: they can contain
+    // credentials, personally identifiable information or proxy diagnostics.
     interface RawAttemptResult {
       label: string;
       status: number;
-      contentType: string | null;
-      bodyPreview: string;
       ok: boolean;
-      elapsedMs: number;
     }
-
-    async function rawAuthUpdate(
-      label: string,
-      payload: Record<string, unknown>,
-    ): Promise<RawAttemptResult> {
-      const startAt = Date.now();
-      let resp: Response;
-      try {
-        resp = await fetch(
-          `${authBaseUrl}/auth/v1/admin/users/${targetUserId}`,
-          {
-            method: "PUT",
-            headers: {
-              "Content-Type": "application/json",
-              "apikey": serviceRoleKey,
-              "Authorization": `Bearer ${serviceRoleKey}`,
-            },
-            body: JSON.stringify(payload),
-            signal: AbortSignal.timeout(ADMIN_UPDATE_TIMEOUT_MS),
+    const label = "with_phone_confirm";
+    let lastAttempt: RawAttemptResult = { label, status: 0, ok: false };
+    try {
+      const resp = await fetch(
+        `${authBaseUrl}/auth/v1/admin/users/${targetUserId}`,
+        {
+          method: "PUT", redirect: "error", cache: "no-store",
+          headers: {
+            "Content-Type": "application/json",
+            "apikey": serviceRoleKey,
+            "Authorization": `Bearer ${serviceRoleKey}`,
           },
-        );
-      } catch (fetchErr) {
-        const elapsed = Date.now() - startAt;
-        const errMsg = fetchErr instanceof Error ? fetchErr.message : "unknown";
-        console.error("PHONE_SYNC_RAW_FETCH_ERROR", { label, elapsed, message: errMsg });
-        return {
-          label,
-          status: 0,
-          contentType: null,
-          bodyPreview: `FETCH_ERROR: ${errMsg}`,
-          ok: false,
-          elapsedMs: elapsed,
-        };
-      }
+          body: JSON.stringify({ phone: e164Phone, phone_confirm: true }),
+          signal: AbortSignal.timeout(ADMIN_UPDATE_TIMEOUT_MS),
+        },
+      );
+      lastAttempt = { label, status: resp.status, ok: resp.ok };
+      await resp.body?.cancel().catch(() => undefined);
+    } catch { /* an ambiguous update must be reconciled, not retried */ }
 
-      const elapsed = Date.now() - startAt;
-      const rawBody = await resp.text();
-      const contentType = resp.headers.get("content-type");
-
-      // Sanitize: strip sensitive fields before logging body preview
-      let sanitizedPreview = rawBody.slice(0, 1000);
-      try {
-        const parsed = JSON.parse(rawBody);
-        if (parsed && typeof parsed === "object") {
-          const safe: Record<string, unknown> = {};
-          for (const [k, v] of Object.entries(parsed)) {
-            if (["email", "phone", "encrypted_password", "raw_app_meta_data", "raw_user_meta_data"].includes(k)) {
-              safe[k] = "[REDACTED]";
-            } else if (k === "phone_confirmed_at") {
-              safe[k] = v;
-            } else {
-              safe[k] = v;
-            }
-          }
-          sanitizedPreview = JSON.stringify(safe).slice(0, 1000);
-        }
-      } catch { /* not JSON, keep raw preview */ }
-
-      console.log("PHONE_SYNC_RAW_AUTH_RESPONSE", {
-        label,
-        status: resp.status,
-        contentType,
-        bodyPreview: sanitizedPreview,
-        elapsedMs: elapsed,
-      });
-
-      return {
-        label,
-        status: resp.status,
-        contentType,
-        bodyPreview: sanitizedPreview,
-        ok: resp.status >= 200 && resp.status < 300,
-        elapsedMs: elapsed,
-      };
-    }
-
-    // --- Attempt 1: phone + phone_confirm: true ---
-    const attempt1 = await rawAuthUpdate("with_phone_confirm", {
-      phone: e164Phone,
-      phone_confirm: true,
-    });
-
-    const attempts: RawAttemptResult[] = [attempt1];
-
-    // --- Attempt 2 (only if attempt 1 failed): phone only, no phone_confirm ---
-    if (!attempt1.ok) {
-      console.log("PHONE_SYNC_RETRY_WITHOUT_PHONE_CONFIRM", {
-        targetUserId,
-        phoneMasked: profilePhoneMasked,
-      });
-      const attempt2 = await rawAuthUpdate("without_phone_confirm", {
-        phone: e164Phone,
-      });
-      attempts.push(attempt2);
-    }
-
-    const lastAttempt = attempts[attempts.length - 1];
-
-    console.log("PHONE_SYNC_AFTER_AUTH_UPDATE", {
-      targetUserId,
-      elapsedMs: lastAttempt.elapsedMs,
-      success: lastAttempt.ok,
-    });
-
-    // Re-fetch auth user to check final state
-    const { data: postUpdateUser } = await supabase.auth.admin.getUserById(targetUserId);
+    // Reconcile even if the request timed out. A successful response alone
+    // cannot establish that the account now has the expected confirmed phone.
+    const { data: postUpdateUser, error: postUpdateError } = await supabase.auth.admin.getUserById(targetUserId);
     const postPhoneRaw = postUpdateUser?.user?.phone || null;
     const postPhoneNorm = postPhoneRaw ? normalizeIranPhone(postPhoneRaw) : "";
     const postPhoneMasked = postPhoneNorm ? maskPhone(postPhoneNorm) : null;
     const postPhoneConfirmedAt = postUpdateUser?.user?.phone_confirmed_at || null;
+    const attempts: RawAttemptResult[] = [lastAttempt];
 
-    if (!lastAttempt.ok) {
-      console.error("PHONE_SYNC_AUTH_UPDATE_FAILED", {
-        message: lastAttempt.bodyPreview,
-        status: lastAttempt.status,
-        attempts: attempts.map((a) => ({ label: a.label, status: a.status, ok: a.ok })),
-      });
-
+    if (postUpdateError || postPhoneNorm !== normalizedPhone || !postPhoneConfirmedAt) {
+      const incidentId = reportEdgeFailure("sync-profile-phone-to-auth", "AUTH_UPDATE_FAILED");
       return new Response(JSON.stringify({
         ...checkResult,
         ok: false,
         error: "AUTH_UPDATE_FAILED",
-        auth_error_message: lastAttempt.bodyPreview || "Unknown auth error",
-        auth_error_status: lastAttempt.status || 0,
-        auth_error_code: "RAW_FETCH",
-        debug_attempts: attempts.map((a) => ({
-          label: a.label,
-          status: a.status,
-          ok: a.ok,
-          contentType: a.contentType,
-        })),
+        auth_error_message: "همگام‌سازی شماره در سرویس احراز هویت تأیید نشد.",
+        auth_error_status: lastAttempt.status,
+        auth_error_code: "AUTH_UPDATE_FAILED",
+        incidentId,
+        debug_attempts: attempts,
         post_phone_masked: postPhoneMasked,
-        post_phone_confirmed_at: postPhoneConfirmedAt,
       }),
         { status: 500, headers: { "Content-Type": "application/json", ...corsHeaders } });
     }
@@ -405,19 +307,15 @@ Deno.serve(withCors(async (req: Request) => {
       ...checkResult,
       ok: true,
       message: "SYNCED",
-      debug_attempts: attempts.map((a) => ({
-        label: a.label,
-        status: a.status,
-        ok: a.ok,
-        contentType: a.contentType,
-      })),
+      debug_attempts: attempts,
       post_phone_masked: postPhoneMasked,
       post_phone_confirmed_at: postPhoneConfirmedAt,
     }),
       { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } });
 
-  } catch (err) {
-    return new Response(JSON.stringify({ ok: false, error: "INTERNAL_ERROR" }),
+  } catch {
+    const incidentId = reportEdgeFailure("sync-profile-phone-to-auth", "UNEXPECTED_FAILURE");
+    return new Response(JSON.stringify({ ok: false, error: "INTERNAL_ERROR", incidentId }),
       { status: 500, headers: { "Content-Type": "application/json", ...corsHeaders } });
   }
 }));

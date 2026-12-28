@@ -400,7 +400,7 @@ async function ensureCanonicalAuthPhone(
     syncResponse = await fetch(
       `${authBaseUrl}/auth/v1/admin/users/${userId}`,
       {
-        method: "PUT",
+        method: "PUT", redirect: "error", cache: "no-store",
         headers: {
           "Content-Type": "application/json",
           apikey: serviceRoleKey,

@@ -98,7 +98,7 @@ Deno.serve(withCors(async (req: Request) => {
       const authResp = await fetch(
         `${authBaseUrl}/auth/v1/admin/users/${targetUserId}`,
         {
-          method: "PUT",
+          method: "PUT", redirect: "error", cache: "no-store",
           headers: {
             "Content-Type": "application/json",
             "apikey": serviceRoleKey,

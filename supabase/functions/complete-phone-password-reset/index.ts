@@ -25,7 +25,7 @@ async function forwardToUnified(req: Request, payload: unknown): Promise<Respons
   const timeout = setTimeout(() => controller.abort(), 30_000);
   try {
     const response = await fetch(`${Deno.env.get("SUPABASE_URL")!}/functions/v1/unified-recovery`, {
-      method: "POST",
+      method: "POST", redirect: "error", cache: "no-store",
       headers,
       body: JSON.stringify(payload),
       signal: controller.signal,

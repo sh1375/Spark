@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
 
 const corsHeaders: Record<string, string> = {
@@ -74,8 +75,8 @@ Deno.serve(async (req: Request) => {
     candidate: providedSecret,
   });
   if (authError) {
-    console.error("[scheduler-dispatch] cron secret verification failed", authError.message);
-    return json({ error: "authorization_unavailable" }, 503);
+    const incidentId = reportEdgeFailure("scheduler-dispatch", "RPC_FAILED");
+    return json({ error: "authorization_unavailable", incidentId }, 503);
   }
   if (authorized !== true) return json({ error: "forbidden" }, 403);
 
@@ -105,34 +106,21 @@ Deno.serve(async (req: Request) => {
 
   try {
     const response = await fetch(`${supabaseUrl}/functions/v1/${config.slug}`, {
-      method: "POST",
+      method: "POST", redirect: "error", cache: "no-store",
       headers,
       body: JSON.stringify(config.body),
       signal: AbortSignal.timeout(120_000),
     });
 
-    const responseText = await response.text();
-    let targetBody: unknown = responseText;
-    try {
-      targetBody = responseText ? JSON.parse(responseText) : null;
-    } catch {
-      // Keep non-JSON responses as text for diagnostics.
-    }
-
+    // Target responses are private worker diagnostics, never proxy them.
+    await response.body?.cancel().catch(() => undefined);
     if (!response.ok) {
-      console.error("[scheduler-dispatch] target failed", {
-        task,
-        status: response.status,
-      });
-      return json({ error: "target_failed", task, target_status: response.status, target_body: targetBody }, 502);
+      const incidentId = reportEdgeFailure("scheduler-dispatch", "RPC_FAILED");
+      return json({ error: "target_failed", task, target_status: response.status, incidentId }, 502);
     }
-
-    return json({ ok: true, task, target_status: response.status, target_body: targetBody });
-  } catch (error) {
-    console.error("[scheduler-dispatch] target request failed", {
-      task,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return json({ error: "target_unavailable", task }, 503);
+    return json({ ok: true, task, target_status: response.status });
+  } catch {
+    const incidentId = reportEdgeFailure("scheduler-dispatch", "UNEXPECTED_FAILURE");
+    return json({ error: "target_unavailable", task, incidentId }, 503);
   }
 });

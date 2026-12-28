@@ -1,6 +1,7 @@
 import { runBalePoll } from '../_shared/balePolling.ts';
 import { invokeSmsHandler } from "../meeting-notification-worker/invokeSmsHandler.ts";
 import { withCors } from "../_shared/cors.ts";
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import { runMeetingNotificationBatch } from '../_shared/recurringDelivery.ts';
 import { handleSendSms } from '../send-sms/handler.ts';
 import { dispatchDelegationSms } from './delegationSms.ts';
@@ -125,9 +126,9 @@ Deno.serve(withCors(async (req: Request) => {
       .rpc("claim_notification_outbox_rows", { p_limit: 50 });
 
     if (claimError) {
-      console.error("[outbox-worker] claim failed", claimError);
+      const incidentId = reportEdgeFailure("process-notification-outbox", "CLAIM_FAILED");
       return new Response(
-        JSON.stringify({ error: "claim_failed", details: claimError.message }),
+        JSON.stringify({ error: "claim_failed", incidentId }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
@@ -152,20 +153,20 @@ Deno.serve(withCors(async (req: Request) => {
       .in("id", claimed.map((row) => row.id));
 
     if (metadataError) {
-      console.error("[outbox-worker] metadata fetch failed", metadataError);
+      const incidentId = reportEdgeFailure("process-notification-outbox", "RPC_FAILED");
       for (const row of claimed) {
         await supabase
           .from("notification_outbox")
           .update({
             status: "partial",
-            last_error: `OUTBOX_METADATA_FETCH_FAILED: ${metadataError.message}`,
+            last_error: "OUTBOX_METADATA_FETCH_FAILED",
             next_attempt_at: new Date(Date.now() + 60000).toISOString(),
             processed_at: null,
           })
           .eq("id", row.id);
       }
       return new Response(
-        JSON.stringify({ error: "metadata_fetch_failed" }),
+        JSON.stringify({ error: "metadata_fetch_failed", incidentId }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
@@ -313,7 +314,7 @@ Deno.serve(withCors(async (req: Request) => {
                     notification_status: "failed",
                     notification_attempt_count: notifAttemptCount,
                     attempt_count: notifAttemptCount + smsAttemptCount,
-                    last_error: notifError.message,
+                    last_error: "NOTIFICATION_WRITE_FAILED",
                     next_attempt_at: null,
                     processed_at: null,
                   })
@@ -334,7 +335,7 @@ Deno.serve(withCors(async (req: Request) => {
                   notification_status: "failed",
                   notification_attempt_count: notifAttemptCount,
                   attempt_count: notifAttemptCount + smsAttemptCount,
-                  last_error: notifError.message,
+                  last_error: "NOTIFICATION_WRITE_FAILED",
                   next_attempt_at: new Date(Date.now() + NOTIF_BACKOFF_MS[backoffIdx]).toISOString(),
                   processed_at: null,
                 })
@@ -452,13 +453,13 @@ Deno.serve(withCors(async (req: Request) => {
           );
         }
       } catch (err) {
-        console.error("[outbox-worker] row failed", row.id, err);
+        reportEdgeFailure("process-notification-outbox", "ROW_FAILED");
         await supabase
           .from("notification_outbox")
           .update({
             status: "failed",
             attempt_count: (row.attempt_count || 0) + 1,
-            last_error: err instanceof Error ? err.message : String(err),
+            last_error: "DELIVERY_FAILED",
             next_attempt_at: new Date(Date.now() + 60000).toISOString(),
           })
           .eq("id", row.id);
@@ -481,9 +482,9 @@ Deno.serve(withCors(async (req: Request) => {
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   } catch (err) {
-    console.error("[outbox-worker] fatal", err);
+    const incidentId = reportEdgeFailure("process-notification-outbox", "UNEXPECTED_FAILURE");
     return new Response(
-      JSON.stringify({ error: "internal" }),
+      JSON.stringify({ error: "internal", incidentId }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   }
@@ -494,7 +495,7 @@ async function processDeferredSmsQueue(
 ): Promise<{ processed: number; failed: number }> {
   const { data, error } = await supabase.rpc("claim_deferred_sms_queue", { p_limit: 50 });
   if (error) {
-    console.warn("[outbox-worker] deferred SMS queue unavailable", error.message);
+    reportEdgeFailure("process-notification-outbox", "QUEUE_FAILED");
     return { processed: 0, failed: 0 };
   }
 
@@ -586,7 +587,7 @@ async function processDeferredSmsQueue(
         .update({
           status: "failed",
           available_at: new Date(Date.now() + backoffMinutes * 60000).toISOString(),
-          last_error: err instanceof Error ? err.message : String(err),
+          last_error: "DELIVERY_FAILED",
         })
         .eq("id", row.id);
       failed++;
@@ -637,7 +638,7 @@ async function dispatchSms(
       error: result?.errorCode || result?.error || "UNKNOWN_SMS_RESULT",
     };
   } catch (err) {
-    return { status: "failed", sent: false, error: err instanceof Error ? err.message : String(err) };
+    return { status: "failed", sent: false, error: "SMS_DELIVERY_FAILED" };
   }
 }
 

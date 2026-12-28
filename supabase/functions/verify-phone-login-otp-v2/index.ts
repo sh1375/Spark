@@ -328,7 +328,7 @@ async function localLogout(accessToken: string): Promise<boolean> {
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
     const response = await fetch(`${Deno.env.get("SUPABASE_URL")!}/auth/v1/logout?scope=local`, {
-      method: "POST",
+      method: "POST", redirect: "error", cache: "no-store",
       headers: {
         "Authorization": `Bearer ${accessToken}`,
         "apikey": anonKey(),

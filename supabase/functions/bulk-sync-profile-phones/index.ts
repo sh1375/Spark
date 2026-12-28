@@ -194,7 +194,7 @@ async function repairOneIdentity(
     const syncResp = await fetch(
       `${authBaseUrl}/auth/v1/admin/users/${row.user_id}`,
       {
-        method: "PUT",
+        method: "PUT", redirect: "error", cache: "no-store",
         headers: {
           "Content-Type": "application/json",
           "apikey": serviceRoleKey,
@@ -405,7 +405,7 @@ Deno.serve(async (req: Request) => {
           const syncResp = await fetch(
             `${authBaseUrl}/auth/v1/admin/users/${r.user_id}`,
             {
-              method: "PUT",
+              method: "PUT", redirect: "error", cache: "no-store",
               headers: {
                 "Content-Type": "application/json",
                 "apikey": serviceRoleKey,
