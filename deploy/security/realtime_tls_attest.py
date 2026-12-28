@@ -114,6 +114,10 @@ def attest(owner,project):
     work=checked_directory(ROOT/project,0o700)
     pins=checked_directory(work/"pins",0o700)
     att=checked_directory(work/"attestation",0o755)
+    # systemd deliberately uses UMask=0077. Only the read-only, nonsecret
+    # attestation directory must be traversable by the native non-root user;
+    # the private parent, lock, pins and firewall authority remain root-only.
+    os.chmod(att,0o755)
     lockfd=os.open(work/"lock",os.O_CREAT|os.O_NOFOLLOW|os.O_RDWR,0o600)
     with os.fdopen(lockfd,"r+") as lock:
         require(os.fstat(lock.fileno()).st_uid==0 and stat.S_ISREG(os.fstat(lock.fileno()).st_mode))

@@ -83,6 +83,8 @@ class Lifecycle:
             status, health = self.state(service)
             if status == "running" and (not healthy or health == "healthy"):
                 return self.id(service)
+            if service in SERVICES and status in ("exited", "dead"):
+                raise RuntimeError(service + " exited before readiness")
             time.sleep(2)
         raise RuntimeError(service + " did not become ready")
 
@@ -186,7 +188,8 @@ def main():
     except (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError,
             subprocess.SubprocessError) as error:
         # Never emit effective Compose JSON, environment values or Docker stderr.
-        print("REALTIME_TLS_LIFECYCLE_REFUSED: " + type(error).__name__, file=sys.stderr)
+        message = str(error) if isinstance(error, RuntimeError) else type(error).__name__
+        print("REALTIME_TLS_LIFECYCLE_REFUSED: " + message, file=sys.stderr)
         return 1
     return 0
 

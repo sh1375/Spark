@@ -4,7 +4,7 @@ Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
 PartOf=docker.service
-ConditionPathIsRegular=/opt/spark-supabase/docker-compose.yml
+ConditionPathExists=/opt/spark-supabase/docker-compose.yml
 
 [Service]
 Type=oneshot
