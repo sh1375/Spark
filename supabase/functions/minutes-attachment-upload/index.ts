@@ -1,3 +1,4 @@
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import { inspectBusinessAttachment } from "../_shared/businessAttachmentScan.ts";
 import { extension } from "../_shared/chatPolicy.ts";
 import { validateMinutesPayload } from "../_shared/minutesPayload.ts";
@@ -126,7 +127,8 @@ Deno.serve(withCors(async (req: Request) => {
     },
   );
   if (beginErr || !beginData) {
-    return json({ error: beginErr?.message ?? "begin_failed" }, 400);
+    const incidentId=reportEdgeFailure("minutes-attachment-upload","ATTACHMENT_BEGIN_FAILED");
+    return json({ error: "begin_failed", incidentId }, 400);
   }
   const { attachment_id, storage_path } = beginData as {
     attachment_id: string;

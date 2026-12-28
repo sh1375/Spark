@@ -1,3 +1,4 @@
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2.111.0";
@@ -49,7 +50,7 @@ Deno.serve(withCors(async (req: Request) => {
       .maybeSingle();
 
     if (cfgErr) {
-      console.error("[bale-link-generate] config error:", cfgErr.message);
+      reportEdgeFailure("bale-link-generate","CONFIG_FAILED");
       return json({ ok: false, error: "خطا در خواندن تنظیمات" }, 500);
     }
     if (!channelCfg || !channelCfg.is_active) {
@@ -93,7 +94,7 @@ Deno.serve(withCors(async (req: Request) => {
 
     return json({ ok: true, url, nonce, expires_at: expiresAt });
   } catch (err) {
-    console.error("[bale-link-generate] unexpected error:", err instanceof Error ? err.message : String(err));
+    reportEdgeFailure("bale-link-generate","UNEXPECTED_FAILURE");
     return json({ ok: false, error: "خطای داخلی در تولید لینک اتصال" }, 500);
   }
 }));

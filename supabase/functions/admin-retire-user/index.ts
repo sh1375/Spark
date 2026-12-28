@@ -1,3 +1,4 @@
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import { recordAccessDenial } from "../_shared/accessDenialAudit.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
@@ -125,10 +126,7 @@ Deno.serve(async (req: Request) => {
   );
 
   if (prepareError) {
-    console.error("admin-retire-user prepare failed", {
-      code: prepareError.code,
-      message: prepareError.message,
-    });
+    reportEdgeFailure("admin-retire-user","RETIRE_PREPARE_FAILED");
     return json({ ok: false, error: "RETIRE_PREPARE_FAILED" }, 500);
   }
   if (!prepareData || prepareData.ok !== true) {
@@ -150,9 +148,7 @@ Deno.serve(async (req: Request) => {
     releaseCredentialError ||
     releasedCredential?.user?.email?.toLowerCase() !== retiredCredentialEmail
   ) {
-    console.error("admin-retire-user auth identifier release failed", {
-      message: releaseCredentialError?.message,
-    });
+    reportEdgeFailure("admin-retire-user","AUTH_RELEASE_FAILED");
     try {
       await supabase.from("security_audit_events").insert({
         user_id: callerUserId,
@@ -178,9 +174,7 @@ Deno.serve(async (req: Request) => {
   // credentials/sessions. Profile history is preserved separately as RETIRED.
   const { error: authDeleteError } = await supabase.auth.admin.deleteUser(targetUserId, true);
   if (authDeleteError) {
-    console.error("admin-retire-user auth soft delete failed", {
-      message: authDeleteError.message,
-    });
+    reportEdgeFailure("admin-retire-user","AUTH_DELETE_FAILED");
     try {
       await supabase.from("security_audit_events").insert({
         user_id: callerUserId,
@@ -240,10 +234,7 @@ Deno.serve(async (req: Request) => {
   );
 
   if (finalizeError) {
-    console.error("admin-retire-user finalize failed", {
-      code: finalizeError.code,
-      message: finalizeError.message,
-    });
+    reportEdgeFailure("admin-retire-user","RETIRE_FINALIZE_PENDING");
     return json({
       ok: false,
       error: "RETIRE_FINALIZE_PENDING",

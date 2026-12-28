@@ -1,3 +1,4 @@
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import { withCors } from "../_shared/cors.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.110.2";
 import { timingSafeCompare } from "../_shared/crypto.ts";
@@ -27,14 +28,14 @@ Deno.serve(withCors(async (req: Request) => {
   try {
     const { data: materialized, error: materializeError } = await supabase.rpc("materialize_due_minutes_periodic_reminders", { p_limit: 100 });
     if (materializeError) {
-      console.error("[process-reminders] periodic materialization failed", materializeError);
-      return new Response(JSON.stringify({ error: "materialize_failed", details: materializeError.message }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      const incidentId=reportEdgeFailure("process-minutes-reminders","MATERIALIZE_FAILED");
+      return new Response(JSON.stringify({ error: "materialize_failed", incidentId }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
     const { data: claimedReminders, error: claimError } = await supabase.rpc("claim_due_minutes_decision_reminders", { p_limit: 50 });
     if (claimError) {
-      console.error("[process-reminders] claim failed", claimError);
-      return new Response(JSON.stringify({ error: "claim_failed", details: claimError.message }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      const incidentId=reportEdgeFailure("process-minutes-reminders","CLAIM_FAILED");
+      return new Response(JSON.stringify({ error: "claim_failed", incidentId }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
     if (!claimedReminders || claimedReminders.length === 0) {
       return new Response(JSON.stringify({ materialized: Number(materialized ?? 0), processed: 0 }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -82,7 +83,7 @@ Deno.serve(withCors(async (req: Request) => {
         });
 
         if (queueError) {
-          console.error("[process-reminders] queue failed", reminder.id, queueError);
+          reportEdgeFailure("process-minutes-reminders","QUEUE_FAILED");
           await supabase.from("minutes_decision_reminders").update({ status: "failed", updated_at: new Date().toISOString() }).eq("id", reminder.id);
           failedCount++;
           continue;
@@ -107,12 +108,12 @@ Deno.serve(withCors(async (req: Request) => {
           await supabase.from("minutes_decision_reminders").update({ status: "queued", notification_sent_at: null, sms_sent_at: null, outbox_id: outboxId, updated_at: new Date().toISOString() }).eq("id", reminder.id);
           queuedCount++;
         } else {
-          console.error("[process-reminders] queue rejected", reminder.id, queueResult);
+          reportEdgeFailure("process-minutes-reminders","QUEUE_REJECTED");
           await supabase.from("minutes_decision_reminders").update({ status: "failed", updated_at: new Date().toISOString() }).eq("id", reminder.id);
           failedCount++;
         }
       } catch (err) {
-        console.error("[process-reminders] reminder failed", reminder.id, err);
+        reportEdgeFailure("process-minutes-reminders","ROW_FAILED");
         await supabase.from("minutes_decision_reminders").update({ status: "failed", updated_at: new Date().toISOString() }).eq("id", reminder.id);
         failedCount++;
       }
@@ -120,8 +121,8 @@ Deno.serve(withCors(async (req: Request) => {
 
     return new Response(JSON.stringify({ materialized: Number(materialized ?? 0), processed: claimedReminders.length, queued: queuedCount, duplicates: duplicateCount, failed: failedCount }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
   } catch (err) {
-    console.error("[process-reminders] fatal", err);
-    return new Response(JSON.stringify({ error: "internal" }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    const incidentId=reportEdgeFailure("process-minutes-reminders","UNEXPECTED_FAILURE");
+    return new Response(JSON.stringify({ error: "internal", incidentId }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }
 }));
 

@@ -1,3 +1,4 @@
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { requireFullAuthAccess } from "../_shared/requireFullAuthAccess.ts";
@@ -92,10 +93,7 @@ Deno.serve(async (req: Request) => {
   });
 
   if (error) {
-    console.error("admin-user-lifecycle rpc failed", {
-      code: error.code,
-      message: error.message,
-    });
+    reportEdgeFailure("admin-user-lifecycle","LIFECYCLE_UPDATE_FAILED");
     return json({ ok: false, error: "LIFECYCLE_UPDATE_FAILED" }, 500);
   }
 

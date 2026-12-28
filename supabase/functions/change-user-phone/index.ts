@@ -1,3 +1,4 @@
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
@@ -91,7 +92,7 @@ Deno.serve(withCors(async (req: Request) => {
 
     let authSuccess = false;
     let authStatus = 0;
-    let authError: string | null = null;
+    let authIncidentId: string | null = null;
 
     try {
       const authResp = await fetch(
@@ -109,9 +110,10 @@ Deno.serve(withCors(async (req: Request) => {
       );
       authStatus = authResp.status;
       authSuccess = authResp.ok;
-      if (!authSuccess) authError = (await authResp.text()).slice(0, 300);
+      await authResp.body?.cancel().catch(() => {});
+      if (!authSuccess) authIncidentId = reportEdgeFailure("change-user-phone","AUTH_UPDATE_FAILED");
     } catch (fetchErr) {
-      authError = fetchErr instanceof Error ? fetchErr.message : "fetch error";
+      authIncidentId = reportEdgeFailure("change-user-phone","AUTH_UPDATE_FAILED");
     }
 
     if (!authSuccess) {
@@ -126,7 +128,7 @@ Deno.serve(withCors(async (req: Request) => {
         });
       } catch { /* best-effort */ }
 
-      return json({ ok: false, error: "AUTH_UPDATE_FAILED", status: authStatus, detail: authError }, 500);
+      return json({ ok: false, error: "AUTH_UPDATE_FAILED", status: authStatus, incidentId: authIncidentId }, 500);
     }
 
     // 6. Update profiles.phone
@@ -197,7 +199,6 @@ Deno.serve(withCors(async (req: Request) => {
 
     return json({ ok: true, message: "PHONE_CHANGED", masked_phone: maskPhone(normalized) });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Internal error";
-    return json({ ok: false, error: "INTERNAL_ERROR", detail: message }, 500);
+    return json({ ok: false, error: "INTERNAL_ERROR", incidentId: reportEdgeFailure("change-user-phone","UNEXPECTED_FAILURE") }, 500);
   }
 }));

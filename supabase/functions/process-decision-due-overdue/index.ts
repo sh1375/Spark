@@ -1,3 +1,4 @@
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import { withCors } from "../_shared/cors.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.110.2";
 import { timingSafeCompare } from "../_shared/crypto.ts";
@@ -56,9 +57,9 @@ Deno.serve(withCors(async (req: Request) => {
     const { error } = await supabase.rpc("claim_due_overdue_decisions", { p_lead_days: 1 });
 
     if (error) {
-      console.error("[due-overdue] RPC failed", error);
+      const incidentId=reportEdgeFailure("process-decision-due-overdue","RPC_FAILED");
       return new Response(
-        JSON.stringify({ error: "rpc_failed", details: error.message }),
+        JSON.stringify({ error: "rpc_failed", incidentId }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
@@ -68,9 +69,9 @@ Deno.serve(withCors(async (req: Request) => {
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   } catch (err) {
-    console.error("[due-overdue] fatal", err);
+    const incidentId=reportEdgeFailure("process-decision-due-overdue","UNEXPECTED_FAILURE");
     return new Response(
-      JSON.stringify({ error: "internal" }),
+      JSON.stringify({ error: "internal", incidentId }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   }

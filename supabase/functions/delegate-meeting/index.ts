@@ -1,3 +1,4 @@
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import { withCors } from "../_shared/cors.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -81,8 +82,8 @@ serve(withCors(async (req) => {
   );
 
   if (rpcError) {
-    console.error("RPC error:", rpcError);
-    return json({ error: "Delegation failed", detail: rpcError.message }, 500);
+    const incidentId=reportEdgeFailure("delegate-meeting","DELEGATION_RPC_FAILED");
+    return json({ error: "Delegation failed", incidentId }, 500);
   }
 
   if (rpcResult?.success === false) {

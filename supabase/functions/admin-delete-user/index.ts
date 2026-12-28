@@ -1,3 +1,4 @@
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import { recordAccessDenial } from "../_shared/accessDenialAudit.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
@@ -146,10 +147,7 @@ Deno.serve(async (req: Request) => {
     metadata: { operation: "hard_delete_user" },
   });
   if (auditError) {
-    console.error("admin-delete-user audit write failed", {
-      code: auditError.code,
-      message: auditError.message,
-    });
+    reportEdgeFailure("admin-delete-user","AUDIT_WRITE_FAILED");
     return json({ ok: false, error: "AUDIT_WRITE_FAILED" }, 500);
   }
 

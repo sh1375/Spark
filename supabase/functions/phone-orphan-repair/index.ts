@@ -1,3 +1,4 @@
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
@@ -110,7 +111,7 @@ Deno.serve(withCors(async (req: Request) => {
       // 6. Delete the orphan auth user via Admin API
       const { error: deleteErr } = await supabase.auth.admin.deleteUser(orphanUserId);
       if (deleteErr) {
-        return json({ ok: false, error: "DELETE_FAILED", detail: deleteErr.message }, 500);
+        return json({ ok: false, error: "DELETE_FAILED", incidentId: reportEdgeFailure("phone-orphan-repair","DELETE_FAILED") }, 500);
       }
 
       // 7. Sync phone to primary auth user via raw fetch
@@ -119,7 +120,7 @@ Deno.serve(withCors(async (req: Request) => {
 
       let syncSuccess = false;
       let syncStatus = 0;
-      let syncBody = "";
+      let syncIncidentId: string | null = null;
 
       try {
         const syncResp = await fetch(
@@ -139,10 +140,11 @@ Deno.serve(withCors(async (req: Request) => {
           },
         );
         syncStatus = syncResp.status;
-        syncBody = await syncResp.text();
+        await syncResp.body?.cancel().catch(() => {});
         syncSuccess = syncResp.ok;
+        if (!syncSuccess) syncIncidentId = reportEdgeFailure("phone-orphan-repair","SYNC_FAILED");
       } catch (fetchErr) {
-        syncBody = fetchErr instanceof Error ? fetchErr.message : "fetch error";
+        syncIncidentId = reportEdgeFailure("phone-orphan-repair","SYNC_FAILED");
       }
 
       // 8. Audit
@@ -174,13 +176,12 @@ Deno.serve(withCors(async (req: Request) => {
         primary_user_id: primaryProfile.user_id,
         phone_synced: syncSuccess,
         sync_status: syncStatus,
-        sync_body_preview: syncBody.slice(0, 500),
+        incidentId: syncIncidentId,
       });
     }
 
     return json({ ok: false, error: "INVALID_ACTION" }, 400);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Internal error";
-    return json({ ok: false, error: "INTERNAL_ERROR", detail: message }, 500);
+    return json({ ok: false, error: "INTERNAL_ERROR", incidentId: reportEdgeFailure("phone-orphan-repair","UNEXPECTED_FAILURE") }, 500);
   }
 }));

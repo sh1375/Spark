@@ -1,3 +1,4 @@
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { requireFullAuthAccess } from "../_shared/requireFullAuthAccess.ts";
@@ -327,8 +328,7 @@ Deno.serve(async (req: Request) => {
     if (auditError) {
       console.error("bulk-sync-profile-phones audit write failed", {
         code: auditError.code,
-        message: auditError.message,
-        details: auditError.details,
+        // Never log database error messages or details.
       });
       return json({ ok: false, error: "AUDIT_WRITE_FAILED" }, 500);
     }
@@ -591,7 +591,6 @@ Deno.serve(async (req: Request) => {
 
     return json({ ok: false, error: "INVALID_MODE" }, 400);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Internal error";
-    return json({ ok: false, error: "INTERNAL_ERROR", detail: message }, 500);
+    return json({ ok: false, error: "INTERNAL_ERROR", incidentId: reportEdgeFailure("bulk-sync-profile-phones","UNEXPECTED_FAILURE") }, 500);
   }
 });

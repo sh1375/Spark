@@ -1,3 +1,4 @@
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import { handleSendSms } from "../send-sms/handler.ts";
 import { dispatchLocalSms } from "../_shared/localSms.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
@@ -110,12 +111,12 @@ Deno.serve(async (req: Request) => {
         { p_webhook_id: webhookId },
       );
       if (rpcError) {
-        console.log("[auth-send-sms-hook] idempotency RPC error, fail-closed:", rpcError.message);
+        reportEdgeFailure("auth-send-sms-hook","IDEMPOTENCY_FAILED");
         return errorResponse(500, "Idempotency check failed");
       }
       reservation = rpcResult as string;
     } catch (err: any) {
-      console.log("[auth-send-sms-hook] idempotency RPC exception, fail-closed:", err?.message);
+      reportEdgeFailure("auth-send-sms-hook","IDEMPOTENCY_FAILED");
       return errorResponse(500, "Idempotency check failed");
     }
 
@@ -137,7 +138,7 @@ Deno.serve(async (req: Request) => {
     // ── Check canonical login readiness ─────────────────────────────────────
     const { data: cfgRow, error: cfgErr } = await supabase.rpc("get_public_auth_config");
     if (cfgErr) {
-      console.log("[auth-send-sms-hook] config query error, fail-closed:", cfgErr.message);
+      reportEdgeFailure("auth-send-sms-hook","CONFIG_FAILED");
       await supabase.rpc("fail_auth_hook_event", { p_webhook_id: webhookId, p_error_code: "CONFIG_ERROR" });
       return errorResponse(500, "Configuration check failed");
     }
@@ -157,7 +158,7 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
 
     if (providerErr) {
-      console.log("[auth-send-sms-hook] provider config error, fail-closed:", providerErr.message);
+      reportEdgeFailure("auth-send-sms-hook","PROVIDER_CONFIG_FAILED");
       await supabase.rpc("fail_auth_hook_event", { p_webhook_id: webhookId, p_error_code: "PROVIDER_CONFIG_ERROR" });
       return errorResponse(503, "SMS provider unavailable");
     }
@@ -301,7 +302,7 @@ Deno.serve(async (req: Request) => {
         message_ids: result.messageIds ?? null,
       });
       if (logError) {
-        console.log("[auth-send-sms-hook] dispatch log insert error (sanitized):", logError.message);
+        reportEdgeFailure("auth-send-sms-hook","AUDIT_WRITE_FAILED");
       }
 
       console.log("[auth-send-sms-hook] OTP dispatched for", maskedPhone, "status:", finalDispatchStatus);

@@ -1,3 +1,5 @@
+import { reportEdgeFailure, edgeResource } from "./edgeFailure.ts";
+
 type Handler = (req: Request) => Response | Promise<Response>;
 
 // Host and forwarding headers are not a trust boundary. Configure the public
@@ -20,7 +22,13 @@ export function withCors(handler: Handler, read = (key: string) => Deno.env.get(
       } catch { /* opaque or malformed origin */ }
       if (!valid) return new Response(null, { status: 403, headers: { Vary: "Origin" } });
     }
-    const result = await handler(req);
+    let result: Response;
+    try {
+      result = await handler(req);
+    } catch {
+      const incidentId = reportEdgeFailure(edgeResource(req), "UNHANDLED_EXCEPTION");
+      result = Response.json({ error: "INTERNAL_ERROR", incidentId }, { status: 500, headers: { "Cache-Control": "no-store" } });
+    }
     const headers = new Headers(result.headers);
     headers.delete("Access-Control-Allow-Origin");
     headers.append("Vary", "Origin");
