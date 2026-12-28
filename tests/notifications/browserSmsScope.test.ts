@@ -45,3 +45,20 @@ test("actual handler denies foreign or inaccessible dispatch before rendering or
  }
  assert.equal(dispatched,0);assert.equal(denied,2);
 });
+
+test("accepted or declined response must match persisted actor invitation and actual organizer/delegator",async()=>{
+ const realTarget=target;
+ for(const [status,event,ok] of [["accepted","meeting_confirmed",true],["declined","meeting_declined",true],["pending","meeting_confirmed",false],["accepted","meeting_declined",false]] as const){
+  const read:string[]=[];
+  const directory={from(table:string){read.push(table);return { select(){return this},eq(){return this},
+    async maybeSingle(){return {data:table==="meeting_inbox"?{status,delegated_by_user_id:null}:{id:mid,user_id:realTarget}}},
+    async in(){return {data:[{user_id:actor,is_active:true,organization:"Org"},{user_id:realTarget,is_active:true,organization:"Org"}]}}
+  }}};
+  const user={from(){throw Error("declined invitation may no longer be visible")}};
+  const r=await authorizeBrowserSms("dispatch",{...internal,eventType:event},actor,directory,user);
+  assert.equal(r.ok,ok);
+  if(!ok)assert.deepEqual(read,["meeting_inbox"]);
+  const wrong=await authorizeBrowserSms("dispatch",{...internal,eventType:event,targetUserId:mid},actor,directory,user);
+  assert.equal(wrong.ok,false);
+ }
+});

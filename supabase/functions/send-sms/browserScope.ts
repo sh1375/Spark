@@ -30,7 +30,22 @@ export async function authorizeBrowserSms(
 
   try {
     let meeting: any = null;
-    if (meetingId) {
+    const invitationResponse = mode === "dispatch" && body.category === "meeting"
+      && (body.eventType === "meeting_confirmed" || body.eventType === "meeting_declined");
+    if (invitationResponse) {
+      // Declining may remove the actor's meeting visibility; use the verified
+      // persisted invitation, never caller-asserted participant information.
+      if (typeof meetingId !== "string" || typeof body.targetUserId !== "string" || !uuid.test(body.targetUserId)) return invalid;
+      const invitation=await directory.from("meeting_inbox").select("status,delegated_by_user_id")
+        .eq("meeting_id",meetingId).eq("user_id",actorId).maybeSingle();
+      if(invitation.error)return unavailable;
+      const expectedStatus=body.eventType==="meeting_confirmed"?"accepted":"declined";
+      if(invitation.data?.status!==expectedStatus)return denied;
+      const identity=await directory.from("meetings").select("id,user_id").eq("id",meetingId).maybeSingle();
+      if(identity.error)return unavailable;
+      if(!identity.data || (body.targetUserId!==identity.data.user_id &&
+          body.targetUserId!==invitation.data.delegated_by_user_id))return denied;
+    } else if (meetingId) {
       // The JWT-scoped client enforces the application's existing meeting RLS.
       const result = await user.from("meetings")
         .select("id,user_id,external_participants,external_informees")
