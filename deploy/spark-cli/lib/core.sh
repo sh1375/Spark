@@ -592,6 +592,172 @@ compose() {
   docker compose -f "${SUPABASE_ROOT}/docker-compose.yml" "$@"
 }
 
+# The reviewed Realtime TLS profile has a host-side attestation lifecycle. A
+# generic whole-stack recreate cannot establish that lifecycle. Similarly,
+# replacing the official runtime snapshot would discard active TLS overlays.
+spark_transport_require_legacy_restart() {
+  local services
+  services="$(cd "$SUPABASE_ROOT" && docker compose config --services)" || {
+    fail "Cannot determine current internal TLS profile; operation stopped."
+    return 1
+  }
+  if grep -qx 'realtime-tls' <<<"$services"; then
+    fail "Managed Realtime TLS is active. Use the protected Realtime service action or a coordinated maintenance."
+    return 1
+  fi
+}
+
+spark_transport_require_reviewed_runtime_update() {
+  local services
+  services="$(cd "$SUPABASE_ROOT" && docker compose config --services)" || {
+    fail "Cannot determine current internal TLS profile; runtime update stopped."
+    return 1
+  }
+  if grep -Eq '^(storage-tls|realtime-tls)
+db_password_encoded() {
+  local password
+  password="$(env_get "${SUPABASE_ROOT}/.env" POSTGRES_PASSWORD)"
+  [[ -n "$password" ]] || return 1
+  PASSWORD="$password" python3 - <<'PY'
+import os,urllib.parse
+print(urllib.parse.quote(os.environ["PASSWORD"], safe=""))
+PY
+}
+
+db_url() {
+  local encoded
+  encoded="$(db_password_encoded)" || return 1
+  printf 'postgresql://postgres:%s@127.0.0.1:5433/postgres\n' "$encoded"
+}
+
+# Apply the English-only policy after the base helpers are defined. This keeps
+# all operational modules on the same shared prompts/status helpers while the
+# Python UI provides a final rendering guard for direct legacy output.
+if [[ -r "${SCRIPT_DIR}/lib/english-ui.sh" ]]; then
+  source "${SCRIPT_DIR}/lib/english-ui.sh"
+fi
+
+# Read only operator configuration. Never infer the public authority from a request.
+spark_edge_origins() {
+  local mounted="${SPARK_ORIGIN_MOUNT:-$SUPABASE_ROOT/volumes/functions}/main/browser-origins"
+  local file="${SUPABASE_ROOT}/.env" value="${SPARK_ALLOWED_ORIGINS:-}"
+  [[ -n "$value" ]] || value="$(env_get "${CONFIG_DIR}/functions-extra.env" SPARK_ALLOWED_ORIGINS)"
+  [[ -n "$value" ]] || value="$(env_get "$file" SPARK_ALLOWED_ORIGINS)"
+  [[ -n "$value" ]] || value="$(env_get "$file" PHONE_LOGIN_ALLOWED_ORIGINS)"
+  if [[ "$value" == same-origin || -z "$value" ]]; then
+    value="$(env_get "$file" PUBLIC_API_BASE_URL)"
+    if [[ -z "$value" && -f "$mounted" ]]; then
+      value="$(cat "$mounted")" || return 1
+    fi
+    if [[ -z "$value" && -t 0 ]]; then
+      read -r -p 'Trusted public browser origins (scheme://host[:port], comma separated): ' value
+    fi
+  fi
+  python3 - "$value" <<'PY'
+import re,sys,ipaddress
+from urllib.parse import urlsplit
+out=[]
+for raw in sys.argv[1].split(','):
+    try:
+        u=urlsplit(raw.strip())
+        host=u.hostname or ''
+        if ':' in host:
+            host='['+ipaddress.IPv6Address(host).compressed+']'
+        elif re.fullmatch('[0-9.]+',host):
+            host=str(ipaddress.IPv4Address(host))
+        elif not all(re.fullmatch('[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',x) for x in host.split('.')):
+            raise ValueError()
+        if u.scheme not in ('http','https') or u.username is not None or u.path not in ('','/') or any(c in raw for c in '?#\\\n\r\t') or u.port==0:
+            raise ValueError()
+        port='' if u.port in (None,443 if u.scheme=='https' else 80) else ':'+str(u.port)
+        out.append(u.scheme+'://'+host+port)
+    except ValueError:
+        sys.exit('Set SPARK_ALLOWED_ORIGINS to exact trusted public origins before deployment')
+print(','.join(dict.fromkeys(out)))
+PY
+}
+
+# A restart cannot refresh Docker env_file. Stage the same allowlist with the
+# router so atomic tree switch and rollback also switch the worker environment.
+spark_stage_origins() {
+  local origins
+  origins="$(spark_edge_origins)" || return 1
+  local tmp
+  tmp="$(mktemp "$1/main/.origins.XXXXXX")" || return 1
+  printf '%s\n' "$origins" >"$tmp" && chmod 644 "$tmp" &&
+    mv -f "$tmp" "$1/main/browser-origins" || { rm -f "$tmp"; return 1; }
+  cmp -s <(printf '%s\n' "$origins") "$1/main/browser-origins"
+}
+
+spark_verify_origins() {
+  local origins
+  origins="$(spark_edge_origins)" || return 1
+  cmp -s <(printf '%s\n' "$origins") "$1/main/browser-origins"
+}
+
+spark_auth_build_gate() {
+  local ready=false
+  if [[ "$(env_get "${SUPABASE_ROOT}/.env" SPARK_CURRENT_PASSWORD_TESTED)" == true ]] &&
+     [[ "$(env_get "${SUPABASE_ROOT}/.env" GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD)" == true ]]; then
+    ready=true
+  fi
+  env_set "$1" VITE_AUTH_CURRENT_PASSWORD_ENFORCED "$ready" || return 1
+  local cfg="$SUPABASE_ROOT/.env" enabled client redirect auth_origin app_origin image
+  enabled="$(env_get "$cfg" SPARK_NATIVE_PASSWORD_CODE_ENABLED)"
+  if [[ "$enabled" == true ]]; then
+    client="$(env_get "$cfg" SPARK_NATIVE_PASSWORD_CODE_CLIENT)"
+    redirect="$(env_get "$cfg" SPARK_NATIVE_PASSWORD_CODE_REDIRECT)"
+    auth_origin="$(env_get "$cfg" SPARK_NATIVE_PASSWORD_CODE_AUTH_ORIGIN)"
+    app_origin="$(env_get "$1" VITE_SUPABASE_URL)"
+    image="$(docker inspect -f '{{.Config.Image}}' supabase-auth 2>/dev/null)" || return 1
+    # Until a coordinated build/release is available, refuse an incompatible issuer
+    # rather than silently returning to the legacy password flow.
+    [[ "$image" == spark-gotrue:*-combined-* && "$ready" == true ]] || {
+      fail "Native Auth is enabled but generation-aware issuer is not ready."; return 1;
+    }
+    python3 - "$client" "$redirect" "$auth_origin" "$app_origin" <<'PY' || return 1
+import re,sys
+from urllib.parse import urlsplit
+client,redirect,auth,app=sys.argv[1:]
+def origin(v):
+    u=urlsplit(v)
+    return u.scheme=="https" and bool(u.hostname) and not u.username and not u.password and not u.path and not u.query and not u.fragment
+if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}",client) or not origin(auth) or not origin(app) or auth==app or redirect!=app+"/auth/callback":
+    raise SystemExit("Native Auth origin/client configuration is inconsistent.")
+PY
+    local configured
+    configured="$(spark_edge_origins)" || return 1
+    [[ ",$configured," == *",$auth_origin,"* && ",$configured," == *",$app_origin,"* ]] || {
+      fail "Native Auth origins missing from exact Edge allowlist."; return 1;
+    }
+    env_set "$1" VITE_SPARK_NATIVE_PASSWORD_CODE_CLIENT "$client" || return 1
+    env_set "$1" VITE_SPARK_NATIVE_PASSWORD_CODE_REDIRECT "$redirect" || return 1
+    env_set "$1" VITE_SPARK_NATIVE_PASSWORD_CODE_AUTH_ORIGIN "$auth_origin" || return 1
+    env_set "$1" VITE_SPARK_NATIVE_PASSWORD_CODE_ENABLED true || return 1
+  else
+    env_set "$1" VITE_SPARK_NATIVE_PASSWORD_CODE_ENABLED false || return 1
+  fi
+}
+ <<<"$services"; then
+    fail "Internal TLS overlay is active. Use a reviewed coordinated runtime package; automatic snapshot replacement is blocked."
+    return 1
+  fi
+}
+
+spark_restart_protected_realtime() {
+  local services
+  services="$(cd "$SUPABASE_ROOT" && docker compose config --services)" || return 1
+  grep -qx 'realtime-tls' <<<"$services" || {
+    fail "Managed Realtime TLS is not installed."
+    return 1
+  }
+  systemctl is-enabled --quiet spark-realtime-tls.service || {
+    fail "Managed Realtime TLS startup service is not enabled. Refusing unmanaged restart."
+    return 1
+  }
+  systemctl restart spark-realtime-tls.service
+}
+
 db_password_encoded() {
   local password
   password="$(env_get "${SUPABASE_ROOT}/.env" POSTGRES_PASSWORD)"
