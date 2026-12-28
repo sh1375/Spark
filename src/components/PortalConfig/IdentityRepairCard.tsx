@@ -94,7 +94,7 @@ const ERROR_LABELS: Record<string, string> = {
   CANARY_FAILED: 'آزمایش ایمن ناموفق بود؛ ترمیم گروهی متوقف شد.',
   PROFILE_PHONE_NULL: 'شماره موبایل در پروفایل ثبت نشده است.',
   PROTECTED_TARGET: 'حساب مدیریتی یا تغییر یافته به‌علت سیاست امنیتی ترمیم نشد.',
-  PROTECTED_OR_INELIGIBLE_TARGET: 'حساب مدیریتی، غیرفعال یا فاقد شرایط ترمیم است.';
+  PROTECTED_OR_INELIGIBLE_TARGET: 'حساب مدیریتی، غیرفعال یا فاقد شرایط ترمیم است.',
   INVALID_PHONE: 'قالب شماره موبایل معتبر نیست.',
   AUTH_USER_NOT_ELIGIBLE: 'حساب احراز هویت برای ترمیم واجد شرایط نیست.',
   AUTH_PHONE_CONFLICT: 'شماره Auth با شماره پروفایل تعارض دارد.',
