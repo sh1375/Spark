@@ -17,6 +17,7 @@ test("bound and authorize before routing, queuing or fetching a provider",()=>{c
 
 import {stripTypeScriptTypes} from "node:module";
 import vm from "node:vm";
+import {smsQuery} from "../../supabase/functions/_shared/operationQuery.ts";
 import {boundedBusinessJson} from "../../supabase/functions/_shared/boundedBusinessJson.ts";
 test("actual handler refuses ordinary callers before sensitive provider reads or SMS submission",async()=>{
  const source=readFileSync(new URL("../../supabase/functions/send-sms/handler.ts",import.meta.url),"utf8");
@@ -26,7 +27,7 @@ test("actual handler refuses ordinary callers before sensitive provider reads or
  const handler=vm.runInNewContext(code+"\nhandleSendSms",{
   Request,Response,URL,TextEncoder,AbortSignal,console,crypto,
   Deno:{env:{get(){return ""}}},
-  boundedBusinessJson,authorizeSmsMode,matchesSmsModeProvider,
+  boundedBusinessJson,authorizeSmsMode,matchesSmsModeProvider,smsQuery,
   createClient(){return{auth:{async getUser(){return{data:{user:{id:"ordinary-user"}},error:null}}},from(name:string){access.push(name);assert.equal(name,"profiles");return q}}},
   async requireFullAuthAccess(){return{ok:true,userId:"ordinary-user",userClient:{}}}, deniedResponse(){return Response.json({}, {status:403})},
   async recordAccessDenial(_req:Request,_actor:string,reason:string){denies.push(reason)},

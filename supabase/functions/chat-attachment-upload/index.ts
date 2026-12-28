@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.112.3';
 import { requireFullAuthAccess } from '../_shared/requireFullAuthAccess.ts';
+import { chatAttachmentQuery } from '../_shared/operationQuery.ts';
 import { withCors } from '../_shared/cors.ts';
 import { scannerFormats, scanDocument, attachmentDigest } from '../_shared/localDocumentScan.ts';
 import { accept, canonical, metadata, contentMatches, type Failure } from '../_shared/chatPolicy.ts';
@@ -31,6 +32,8 @@ Deno.serve(
   withCors(async (req) => {
     if (req.method === 'OPTIONS') return new Response(null);
     if (req.method !== 'POST') return fail('ACCESS', 405);
+    const query = chatAttachmentQuery(req.url);
+    if (!query) return fail('INVALID');
 
     function unavailable(code: Failure, cause?: string) {
       const trace = crypto.randomUUID();
@@ -86,7 +89,6 @@ Deno.serve(
         if (result.error) return false;
         return !(await receipts().delete().eq('path', data.path).eq('state', 'deleting')).error;
       }
-      const query = new URL(req.url).searchParams;
       const length = req.headers.get('content-length');
       if (query.has('effective')) {
         const room = query.has('channel');

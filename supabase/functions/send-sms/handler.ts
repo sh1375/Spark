@@ -1,3 +1,4 @@
+import { smsQuery } from "../_shared/operationQuery.ts";
 import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
 import { recordAccessDenial } from "../_shared/accessDenialAudit.ts";
 import { authorizeSmsMode, matchesSmsModeProvider } from "./modeAccess.ts";
@@ -75,6 +76,9 @@ export async function handleSendSms(req: Request): Promise<Response> {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
 
+  const query=smsQuery(req.url);
+  if(!query)return json({ok:false,errorCode:"INVALID_REQUEST"},400);
+
   // ── Authentication ──────────────────────────────────────────────────────────
   // The database cron uses a dedicated Vault token for this mode only.
   // Ordinary sends still require the existing user/service authentication.
@@ -106,7 +110,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
   }
 
   // A separate bounded, admin-only operation path. Legacy OTP/dispatch behavior is unchanged.
-  if(new URL(req.url).searchParams.get("provider_test")==="1"){
+  if(query.get("provider_test")==="1"){
     if(schedulerCaller||caller.userId==="service"||!caller.isAdmin||!receiptClient)return deniedResponse();
     return handleProviderTest(req,adminClient(),receiptClient,caller.userId);
   }

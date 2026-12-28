@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2.111.0";
+import { taskAttachmentQuery } from "../_shared/operationQuery.ts";
 import { withCors } from "../_shared/cors.ts";
 import { requireFullAuthAccess, deniedResponse } from "../_shared/requireFullAuthAccess.ts";
 import { businessMetadata, inspectBusinessAttachment, readBusinessBytes } from "../_shared/businessAttachmentScan.ts";
@@ -13,15 +14,16 @@ Deno.serve(withCors(async req=>{
   const deadline=performance.now()+110_000;
   const auth=await requireFullAuthAccess(req);
   if(!auth.ok||!auth.userClient||!auth.userId||!uuid.test(auth.userId))return deniedResponse();
-  const url=new URL(req.url);
-  const task=url.searchParams.get("task")??"";
+  const query=taskAttachmentQuery(req.url);
+  if(!query)return json({error:"INVALID"},400);
+  const task=query.get("task")??"";
   if(!uuid.test(task))return json({error:"INVALID"},400);
   const encoded=req.headers.get("x-spark-file-name")??"";
   if(!encoded||encoded.length>3072)return json({error:"TYPE"},415);
   let name:string;
   try{name=decodeURIComponent(encoded);}catch{return json({error:"TYPE"},415);}
   const type=(req.headers.get("content-type")??"").split(";")[0].trim();
-  const size=Number(url.searchParams.get("size"));
+  const size=Number(query.get("size"));
   const admission=businessMetadata(name,type,size);
   if(!admission.ok)return json({error:admission.code},admission.status);
   if(admission.mime!==type)return json({error:"TYPE"},415);

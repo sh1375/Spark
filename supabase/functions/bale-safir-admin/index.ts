@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.111.0";
 import { requireFullAuthAccess } from "../_shared/requireFullAuthAccess.ts";
+import { safirQuery } from "../_shared/operationQuery.ts";
 import { withCors } from "../_shared/cors.ts";
 import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
 import { scanDocument, attachmentDigest } from "../_shared/localDocumentScan.ts";
@@ -37,7 +38,8 @@ Deno.serve(withCors(async req=>{
     const actor=auth.userId;
     const role=await auth.userClient.rpc("is_current_security_admin");
     if(role.error||role.data!==true)return err("ACCESS",403);
-    const q=new URL(req.url).searchParams;
+    const q=safirQuery(req.url);
+    if(!q)return err("INVALID",400);
     const uploading=q.get("upload")==="1";
     const parsed=uploading?null:await boundedBusinessJson(req,32768);
     if(parsed&&!parsed.ok)return err("INVALID",parsed.status);
@@ -86,7 +88,6 @@ Deno.serve(withCors(async req=>{
       return r.error||r.data!==true?{request_id:id,state:"uncertain",provider_id:null,provider_code:null}:{request_id:id,state:result.state,provider_id:result.provider_id??null,provider_code:result.provider_code??null};
     }
     if(uploading){
-      if([...q.keys()].some(k=>!["upload","confirm","revision","size","ext","request_id"].includes(k)))return err("INVALID",400);
       const id=q.get("request_id")||"", ext=q.get("ext")||"", size=Number(q.get("size"));
       const type=(req.headers.get("Content-Type")||"").split(";")[0].trim();
       if(!SAFIR_UUID.test(id)||(!/^[a-z0-9]{1,5}$/.test(ext)&&ext!=="tar.gz")||!Number.isSafeInteger(size)||size<=0||size>SAFIR_UPLOAD_LIMIT)return err("SIZE_OR_TYPE",413);

@@ -15,6 +15,7 @@ import {
   MAX_ATTACHMENT,
 } from '../../supabase/functions/_shared/chatPolicy.ts';
 import { persistAttachment, uploadFailure } from '../../src/lib/chatUpload.ts';
+import { chatAttachmentQuery } from '../../supabase/functions/_shared/operationQuery.ts';
 import { withCors } from '../../supabase/functions/_shared/cors.ts';
 
 function chunk(name, data) {
@@ -156,6 +157,7 @@ function edge(authorized = true, verdict = 'clean', policyError = null) {
     },
   };
   vm.runInNewContext(code, {
+    chatAttachmentQuery,
     URL,
     Response,
     Uint8Array,
@@ -281,6 +283,7 @@ test('cancel is scoped to the verified actor and cannot remove a committed file'
     };
   };
   vm.runInNewContext(code, {
+    chatAttachmentQuery,
     URL,
     Response,
     Uint8Array,
@@ -391,6 +394,7 @@ test('authenticated download rechecks policy, visible source and actual bytes be
       },
     };
     vm.runInNewContext(code, {
+      chatAttachmentQuery,
       URL,
       Response,
       Uint8Array,
@@ -480,6 +484,7 @@ test('effective settings and admin errors expose only allowlisted data', async (
   const logs = [];
   const privateData = {kinds:['document'],maxBytes:1024,encrypted:false,senders:['private-fixture'],revision:4};
   vm.runInNewContext(code, {
+    chatAttachmentQuery,
     URL, Response, crypto, canonical, accept, withCors,
     console:{error:(...args)=>logs.push(args)},
     scannerFormats:async()=>formats,
@@ -513,6 +518,7 @@ test('attachment changes need no typed reason and retain a server-generated audi
   let handler, permitted = true;
   const calls = [];
   vm.runInNewContext(code, {
+    chatAttachmentQuery,
     URL, Response, crypto, withCors,
     Deno: { serve: fn => handler = fn, env: {get: () => ''} },
     requireFullAuthAccess: async () => ({
