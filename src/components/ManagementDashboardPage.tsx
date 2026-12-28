@@ -514,7 +514,7 @@ export function ManagementDashboardPage({ onNavigate }: { onNavigate: (page: Pag
   ];
 
   return (
-    <div className="relative overflow-hidden rounded-[28px] border border-slate-800/80 bg-[#06101f] p-3 text-slate-100 shadow-[0_28px_80px_rgba(2,6,23,0.35)] sm:p-5" dir="rtl">
+    <div data-mobile="management-dashboard-shell" className="relative overflow-hidden rounded-[28px] border border-slate-800/80 bg-[#06101f] p-3 text-slate-100 shadow-[0_28px_80px_rgba(2,6,23,0.35)] sm:p-5" dir="rtl">
       <div className="pointer-events-none absolute -left-20 -top-24 h-72 w-72 rounded-full bg-violet-600/10 blur-3xl" />
       <div className="pointer-events-none absolute -right-16 top-40 h-64 w-64 rounded-full bg-cyan-500/10 blur-3xl" />
       <div className="relative z-10 space-y-4">

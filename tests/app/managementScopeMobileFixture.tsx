@@ -1,0 +1,11 @@
+import React from "react";
+import {createRoot} from "react-dom/client";
+import "../../src/index.css";
+import "../../src/responsive.css";
+import "../../src/meeting-mobile-fixes.css";
+import "../../src/corporate-theme.css";
+import "../../src/management-dashboard-theme.css";
+import {ManagementScopeWorkspace} from "../../src/components/ManagementScopeWorkspace";
+document.documentElement.dataset.sparkNavigation=innerWidth<640?"mobile":"web";
+document.documentElement.classList.toggle("dark",new URL(location.href).searchParams.get("dark")==="1");
+createRoot(document.getElementById("root")!).render(<main className="app-responsive-content" dir="rtl" style={{padding:10}}><div data-mobile="management-dashboard-shell" className="relative overflow-hidden rounded-[28px] border border-slate-800/80 bg-[#06101f] p-3 text-slate-100 sm:p-5"><ManagementScopeWorkspace focus={{tab:"decisions",view:"overdue",label:"مصوبات عقب‌مانده زیرمجموعه",requestId:1}} /></div></main>);

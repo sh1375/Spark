@@ -477,3 +477,174 @@ details > summary {
   [data-mobile="sms-tabs"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   [data-mobile="config-bar"] .flex > svg { display: none; }
 }
+
+/* Management scope workspace: keep all three RTL tabs readable, place the
+ * filters in a compact two-column grid and use the outer page scroll on phones.
+ * Only this dashboard is affected; desktop styles and handlers stay unchanged. */
+@media (max-width: 639px) {
+  .app-responsive-content [data-mobile="management-dashboard-shell"] {
+    padding: 6px !important;
+    border-radius: 18px !important;
+  }
+  .app-responsive-content [data-mobile="management-scope"] {
+    min-width: 0;
+    border-radius: 14px;
+    background-image: none !important;
+    box-shadow: none !important;
+  }
+  html:not(.dark) .app-responsive-content [data-mobile="management-scope"] {
+    background-color: #f8fafc !important;
+    border-color: #dce5f0 !important;
+  }
+  html.dark .app-responsive-content [data-mobile="management-scope"] {
+    background-color: #101b2c !important;
+  }
+  .app-responsive-content [data-mobile="scope-header"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    align-items: start;
+    gap: 6px;
+    padding: 10px 8px 8px !important;
+  }
+  .app-responsive-content [data-mobile="scope-badges"] { gap: 4px; }
+  .app-responsive-content [data-mobile="scope-badges"] > span {
+    padding: 3px 6px;
+    font-size: 10px;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: normal;
+  }
+  .app-responsive-content [data-mobile="scope-header"] h3 {
+    font-size: 14px;
+    line-height: 1.65;
+    margin-top: 6px;
+    overflow-wrap: normal;
+  }
+  .app-responsive-content [data-mobile="scope-header"] p {
+    font-size: 11px;
+    line-height: 1.65;
+    margin-top: 2px;
+    overflow-wrap: normal;
+  }
+  .app-responsive-content [data-mobile="scope-refresh"] {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+  }
+  .app-responsive-content [data-mobile="scope-refresh"] > svg { width: 18px; height: 18px; }
+  .app-responsive-content [data-mobile="scope-refresh-label"] { display: none; }
+  .app-responsive-content [data-mobile="scope-body"] { padding: 8px !important; }
+  .app-responsive-content [data-mobile="scope-tabs"] {
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    gap: 4px;
+    padding: 4px;
+    margin-bottom: 8px;
+  }
+  .app-responsive-content [data-mobile="scope-tabs"] > button {
+    display: grid;
+    grid-template-areas: "label label" "icon count";
+    grid-template-columns: max-content max-content;
+    justify-content: center;
+    justify-items: center;
+    align-items: center;
+    align-content: center;
+    min-width: 0;
+    min-height: 50px;
+    padding: 5px 2px;
+    gap: 3px 4px;
+    line-height: 1.35;
+    overflow: hidden;
+  }
+  .app-responsive-content [data-mobile="scope-tab-label"] {
+    grid-area: label;
+    white-space: nowrap;
+    word-break: normal;
+    overflow-wrap: normal;
+    font-size: 11px;
+    line-height: 1.45;
+  }
+  .app-responsive-content [data-mobile="scope-tab-icon"] {
+    grid-area: icon;
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+  }
+  .app-responsive-content [data-mobile="scope-tab-count"] {
+    grid-area: count;
+    white-space: nowrap;
+    font-size: 10px;
+    padding: 1px 5px;
+  }
+  .app-responsive-content [data-mobile="scope-active-filter"] {
+    min-width: 0;
+    padding: 0 8px;
+    gap: 6px;
+    margin-bottom: 8px;
+    font-size: 11px;
+    line-height: 1.55;
+  }
+  .app-responsive-content [data-mobile="scope-active-filter"] > span {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow-wrap: normal;
+  }
+  .app-responsive-content [data-mobile="scope-active-filter"] > button {
+    flex-shrink: 0;
+    min-height: 44px;
+    padding-inline: 3px;
+    white-space: nowrap;
+  }
+  .app-responsive-content [data-mobile="scope-filters"] {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .app-responsive-content [data-mobile="scope-search"] {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .app-responsive-content [data-mobile="scope-filters"] :is(input,select) {
+    min-height: 44px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 400;
+  }
+  .app-responsive-content [data-mobile="scope-filters"] select {
+    text-overflow: ellipsis;
+    padding-inline: 8px;
+  }
+  .app-responsive-content [data-mobile="scope-filter-actions"] {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 6px;
+  }
+  .app-responsive-content [data-mobile="scope-filters"][data-scope-tab="minutes"] [data-mobile="scope-filter-actions"] {
+    grid-column: 2;
+  }
+  .app-responsive-content [data-mobile="scope-filter-actions"] > button {
+    flex: 1 1 0;
+    min-height: 44px;
+    justify-content: center;
+    white-space: nowrap;
+    padding-inline: 8px;
+  }
+  .app-responsive-content [data-mobile="scope-list"] {
+    max-height: none;
+    overflow-y: visible;
+    padding-inline-end: 0;
+  }
+}
+@media (max-width: 359px) {
+  .app-responsive-content [data-mobile="scope-tab-label"] { font-size: 10px; }
+  .app-responsive-content [data-mobile="scope-filters"][data-scope-tab="minutes"] [data-mobile="scope-status"],
+  .app-responsive-content [data-mobile="scope-filters"][data-scope-tab="minutes"] [data-mobile="scope-filter-actions"] {
+    grid-column: 1 / -1;
+  }
+}
