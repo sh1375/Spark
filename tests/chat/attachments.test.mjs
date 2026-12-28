@@ -15,6 +15,7 @@ import {
   MAX_ATTACHMENT,
 } from '../../supabase/functions/_shared/chatPolicy.ts';
 import { persistAttachment, uploadFailure } from '../../src/lib/chatUpload.ts';
+import { chatAttachmentQuery } from '../../supabase/functions/_shared/operationQuery.ts';
 import { withCors } from '../../supabase/functions/_shared/cors.ts';
 
 function chunk(name, data) {
@@ -156,6 +157,7 @@ function edge(authorized = true, verdict = 'clean', policyError = null) {
     },
   };
   vm.runInNewContext(code, {
+    chatAttachmentQuery,
     URL,
     Response,
     Uint8Array,
@@ -281,6 +283,7 @@ test('cancel is scoped to the verified actor and cannot remove a committed file'
     };
   };
   vm.runInNewContext(code, {
+    chatAttachmentQuery,
     URL,
     Response,
     Uint8Array,
@@ -356,7 +359,7 @@ test('images also require scan readiness and current policy', async () => {
 });
 
 test('authenticated download rechecks policy, visible source and actual bytes before release', async () => {
-  for (const mode of ['ok', 'tampered', 'revoked', 'hidden', 'unverified']) {
+  for (const mode of ['ok', 'unicode-name', 'unsafe-name', 'mismatch-name', 'quoted-name', 'tampered', 'revoked', 'hidden', 'unverified']) {
     let handler,
       checks = 0;
     const body = JSON.stringify({ path: 'test/spark-synthetic.txt' });
@@ -368,7 +371,13 @@ test('authenticated download rechecks policy, visible source and actual bytes be
         return this;
       },
       maybeSingle() {
-        return { data: mode === 'hidden' ? null : { id: 'message' } };
+        return { data: mode === 'hidden' ? null : { id: 'message', file_name: ({
+          'unicode-name': 'گزارش (۱۴۰۵).txt',
+          'unsafe-name': 'header.txt\r\nX-Evil: value.txt',
+          'mismatch-name': 'report.exe',
+          'quoted-name': 'report\".txt',
+          ok: 'report.txt',
+        })[mode] } };
       },
     };
     const admin = {
@@ -391,6 +400,7 @@ test('authenticated download rechecks policy, visible source and actual bytes be
       },
     };
     vm.runInNewContext(code, {
+      chatAttachmentQuery,
       URL,
       Response,
       Uint8Array,
@@ -411,10 +421,15 @@ test('authenticated download rechecks policy, visible source and actual bytes be
         body,
       }),
     );
-    assert.equal(result.status, mode === 'ok' ? 200 : mode === 'tampered' ? 415 : mode === 'revoked' ? 409 : 403, mode);
-    if (mode === 'ok') {
+    const successful = ['ok', 'unicode-name', 'unsafe-name', 'mismatch-name', 'quoted-name'].includes(mode);
+    assert.equal(result.status, successful ? 200 : mode === 'tampered' ? 415 : mode === 'revoked' ? 409 : 403, mode);
+    if (successful) {
       assert.equal(await result.text(), 'hello');
-      assert.equal(result.headers.get('content-disposition'), 'attachment');
+      const disposition = result.headers.get('content-disposition');
+      assert.match(disposition, /^attachment; filename="attachment\.txt"; filename\*=UTF-8''[\x21-\x7e]+$/);
+      const decoded = decodeURIComponent(disposition.split("filename*=UTF-8''")[1]);
+      assert.equal(decoded, mode === 'ok' ? 'report.txt' : mode === 'unicode-name' ? 'گزارش (۱۴۰۵).txt' : 'attachment.txt');
+      assert.equal(result.headers.get('x-evil'), null);
       assert.equal(result.headers.get('x-content-type-options'), 'nosniff');
       assert.match(result.headers.get('cache-control'), /no-store/);
     }
@@ -439,15 +454,29 @@ test('scanner client accepts historical CVDs but rejects malformed proofs and TL
     sha256: Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex'),
   };
   let reply = proof;
+  // The actual Edge worker receives only public TLS trust data via environment,
+  // not a sibling file. Exercise that interface with a synthetic CA and mock
+  // transport; no genuine certificate or network access is required here.
+  const fixtureCA = '-----BEGIN CERTIFICATE-----\nZml4dHVyZQ==\n-----END CERTIFICATE-----\n';
+  const env = {
+    SPARK_SCANNER_HOST: 'spark-scan-1',
+    SPARK_SCANNER_CA_B64: Buffer.from(fixtureCA).toString('base64'),
+  };
   vm.runInNewContext(code, {
     module,
     crypto,
     performance,
     Uint8Array,
+    ArrayBuffer,
+    atob,
     AbortSignal,
     Deno: {
-      readTextFile: async () => JSON.stringify({ host: 'spark-scan-1', ca: 'test' }),
-      createHttpClient: () => ({ close() {} }),
+      env: { get: (name) => env[name] },
+      createHttpClient: ({caCerts}) => {
+        assert.equal(caCerts.length, 1);
+        assert.equal(caCerts[0], fixtureCA);
+        return { close() {} };
+      },
     },
     fetch: async () => {
       if (!reply) throw new Error('test');
@@ -473,6 +502,9 @@ test('scanner client accepts historical CVDs but rejects malformed proofs and TL
     reply = result;
     assert.equal(await call(), 'unavailable');
   }
+  reply = proof;
+  delete env.SPARK_SCANNER_CA_B64;
+  assert.equal(await call(), 'unavailable');
 });
 
 test('effective settings and admin errors expose only allowlisted data', async () => {
@@ -480,6 +512,7 @@ test('effective settings and admin errors expose only allowlisted data', async (
   const logs = [];
   const privateData = {kinds:['document'],maxBytes:1024,encrypted:false,senders:['private-fixture'],revision:4};
   vm.runInNewContext(code, {
+    chatAttachmentQuery,
     URL, Response, crypto, canonical, accept, withCors,
     console:{error:(...args)=>logs.push(args)},
     scannerFormats:async()=>formats,
@@ -513,6 +546,7 @@ test('attachment changes need no typed reason and retain a server-generated audi
   let handler, permitted = true;
   const calls = [];
   vm.runInNewContext(code, {
+    chatAttachmentQuery,
     URL, Response, crypto, withCors,
     Deno: { serve: fn => handler = fn, env: {get: () => ''} },
     requireFullAuthAccess: async () => ({

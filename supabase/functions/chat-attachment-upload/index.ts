@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.112.3';
 import { requireFullAuthAccess } from '../_shared/requireFullAuthAccess.ts';
+import { chatAttachmentQuery } from '../_shared/operationQuery.ts';
 import { withCors } from '../_shared/cors.ts';
 import { scannerFormats, scanDocument, attachmentDigest } from '../_shared/localDocumentScan.ts';
 import { accept, canonical, metadata, contentMatches, type Failure } from '../_shared/chatPolicy.ts';
@@ -20,6 +21,30 @@ function attachmentAuditDescription(changes: Record<string, unknown>) {
   return 'ثبت خودکار: به‌روزرسانی سیاست پیوست‌ها';
 }
 
+// File metadata is still untrusted even after the caller's access is verified.
+// Use the scanner-bound object extension and a fixed ASCII fallback. Only a
+// validated original filename is encoded in RFC 5987/6266 filename*.
+function attachmentDisposition(path: string, original: unknown): string {
+  const match = /(?:\.((?:tar\.)?gz|[a-z0-9]{1,5}))$/i.exec(path);
+  const ext = match?.[1].toLowerCase() || 'bin';
+  const fallback = 'attachment.' + ext;
+  let name = typeof original === 'string' ? original : '';
+  const suffixMatches = name.toLowerCase().endsWith('.' + ext) ||
+    (ext === 'tgz' && name.toLowerCase().endsWith('.tar.gz'));
+  if (!name || name.length > 255 || name.trim() !== name || !suffixMatches ||
+      /[\x00-\x1f\x7f-\x9f/\\:"<>|?*\u202a-\u202e\u2066-\u2069]/u.test(name) ||
+      /\.(?:exe|com|bat|cmd|js|ps1|scr|html?|svg|msi|dll)\./i.test(name) ||
+      name.startsWith('.')) name = fallback;
+  let encoded: string;
+  try {
+    encoded = encodeURIComponent(name).replace(/['()*]/g, c =>
+      '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  } catch {
+    encoded = encodeURIComponent(fallback);
+  }
+  return 'attachment; filename="' + fallback + '"; filename*=UTF-8\'\'' + encoded;
+}
+
 function kindOf(ext: string, type: string) {
   return type.startsWith('image/')
     ? 'image'
@@ -31,6 +56,8 @@ Deno.serve(
   withCors(async (req) => {
     if (req.method === 'OPTIONS') return new Response(null);
     if (req.method !== 'POST') return fail('ACCESS', 405);
+    const query = chatAttachmentQuery(req.url);
+    if (!query) return fail('INVALID');
 
     function unavailable(code: Failure, cause?: string) {
       const trace = crypto.randomUUID();
@@ -86,7 +113,6 @@ Deno.serve(
         if (result.error) return false;
         return !(await receipts().delete().eq('path', data.path).eq('state', 'deleting')).error;
       }
-      const query = new URL(req.url).searchParams;
       const length = req.headers.get('content-length');
       if (query.has('effective')) {
         const room = query.has('channel');
@@ -137,13 +163,13 @@ Deno.serve(
           if (!r) return null;
           const { data: msg, error: denied } = await userClient
             .from(r.scope === 'direct' ? 'chat_messages' : 'channel_messages')
-            .select('id')
+            .select('id,file_name')
             .eq('id', r.message)
             .eq('file_url', path)
             .eq('deleted_for_all', false)
             .maybeSingle();
           if (denied) return rpcFailure(denied);
-          return !msg ? null : r;
+          return !msg ? null : { ...r, filename: msg.file_name };
         };
         const first = await permit();
         if (first instanceof Response) return first;
@@ -159,7 +185,7 @@ Deno.serve(
         return new Response(bytes, {
           headers: {
             'Content-Type': 'application/octet-stream',
-            'Content-Disposition': 'attachment',
+            'Content-Disposition': attachmentDisposition(path, last.filename),
             'X-Content-Type-Options': 'nosniff',
             'Cache-Control': 'private, no-store, max-age=0',
             Pragma: 'no-cache',

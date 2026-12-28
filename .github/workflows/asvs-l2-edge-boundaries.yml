@@ -17,6 +17,7 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci --ignore-scripts
-      - run: node --test tests/audit/edgeFailurePrivacy.test.ts tests/audit/edgeCredentialBoundary.test.ts tests/audit/edgeAuthorizationBoundaries.test.mjs tests/phase5/phase5EdgeGateCoverage.test.ts tests/notifications/smsLegacyModeAccess.test.ts tests/chat/attachments.test.mjs
+      - run: node --test tests/audit/edgeFailurePrivacy.test.ts tests/audit/edgeCredentialBoundary.test.ts tests/audit/edgeAuthorizationBoundaries.test.mjs tests/phase5/phase5EdgeGateCoverage.test.ts tests/notifications/smsLegacyModeAccess.test.ts tests/audit/operationQuery.test.ts tests/bale/safir.test.ts tests/audit/businessAttachmentAdmission.test.ts
+      - run: node --import tsx --test tests/chat/attachments.test.mjs
       - run: python3 deploy/security/check_edge_env_scope.py
       - run: npm run build
