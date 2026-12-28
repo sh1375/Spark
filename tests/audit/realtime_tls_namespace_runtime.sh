@@ -13,6 +13,16 @@ owner="$project-owner"; rt="$project-rt"; control="$project-control"; gateway="$
 work="/run/spark/realtime-tls/$project"
 att="$work/attestation"
 cleanup(){
+  rc=$?
+  if [[ "$rc" != 0 ]]; then
+    for c in "$owner" "$rt" "$gateway" "$wrong"; do
+      if docker container inspect "$c" >/dev/null 2>&1; then
+        echo "Fixture diagnostic: $c"
+        docker inspect --format '{{json .State}}' "$c" || true
+        docker logs --tail 20 "$c" 2>&1 || true
+      fi
+    done
+  fi
   docker rm -f -v "$wrong" "$gateway" "$rt" "$owner" "$control" >/dev/null 2>&1 || true
   if [[ "$work" == /run/spark/realtime-tls/spark-rt-tls-[0-9]* && ! -L "$work" ]]; then
     sudo rm -f "$att/ready" "$work/lock"
@@ -144,6 +154,10 @@ docker run -d --name "$rt" --network "container:$owner" --restart=no --cap-drop 
   -v "$gate:/spark-realtime-gate.sh:ro" -v "$att:/spark-realtime-attest:ro" \
   -v "$tmp/native-entrypoint.sh:/docker-entrypoint.sh:ro" -v "$tmp/server.py:/fixture/server.py:ro" \
   --entrypoint /bin/sh "$python" /spark-realtime-gate.sh >/dev/null
+for attempt in $(seq 1 10); do
+  if docker exec "$rt" python -B -c 'from urllib.request import urlopen; assert urlopen("http://127.0.0.1:4000/",timeout=1).read()==b"REALTIME_TLS_OK"' >/dev/null 2>&1; then echo REALTIME_LOOPBACK_READY; break; fi
+  sleep 1
+done
 read -r owner4 owner6 <<<"$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{.GlobalIPv6Address}}{{end}}' "$owner")"
 for fixture in gateway wrong; do
   n="$gateway"; if [[ "$fixture" == wrong ]]; then n="$wrong"; fi
@@ -154,13 +168,15 @@ from urllib.request import urlopen
 from urllib.error import HTTPError,URLError
 import os,ssl,time
 ctx=ssl.create_default_context(cafile="/ca.crt")
-for _ in range(40):
-    try:
-        assert urlopen("https://realtime-tls:5444/",context=ctx,timeout=2).read()==b"REALTIME_TLS_OK"
-        assert urlopen("http://gateway:8100/",timeout=2).read()==b"REALTIME_TLS_OK"
-        break
-    except Exception:time.sleep(1)
-else:raise SystemExit("TLS fixture unavailable")
+for url in ("https://realtime-tls:5444/","http://gateway:8100/"):
+    last=None
+    for _ in range(10):
+        try:
+            assert urlopen(url,context=ctx if url.startswith("https:") else None,timeout=2).read()==b"REALTIME_TLS_OK"
+            print("TLS positive fixture",url)
+            break
+        except Exception as exc:last=type(exc).__name__+": "+str(exc);time.sleep(1)
+    else:raise SystemExit("TLS fixture unavailable: "+url+" "+str(last))
 for host in (os.environ["TEST_IPV4"],"["+os.environ["TEST_IPV6"]+"]"):
     try:urlopen("http://"+host+":4000/",timeout=2)
     except HTTPError:raise SystemExit("Raw listener was reached")
