@@ -49,7 +49,7 @@ test('health checks return 503 on a broken dependency and never disclose its bod
     },
   });
   globalThis.fetch = async (url) =>
-    String(url).endsWith('/status') ? new Response('private diagnostic', { status: 500 }) : Response.json([]);
+    String(url).endsWith('/status') ? new Response('private diagnostic', { status: 500 }) : Response.json(true);
   try {
     await import('../../supabase/functions/spark-health/index.ts');
     const res = await handler!(new Request('https://test.invalid'));
