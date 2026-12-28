@@ -237,6 +237,7 @@ test_supabase_health() {
 install_step_10() {
   title
   new_log "install-10-supabase-start"
+  spark_transport_require_reviewed_runtime_update || return 1
   run_logged "Validate Docker Compose" bash -c "cd '$SUPABASE_ROOT' && docker compose config --quiet" || return 1
   local db_pull_mode db_start_pull=""
   db_pull_mode="$(spark_postgres_pull_mode)" || return 1

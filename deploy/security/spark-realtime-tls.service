@@ -1,0 +1,20 @@
+[Unit]
+Description=Spark managed Realtime TLS lifecycle
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+PartOf=docker.service
+ConditionPathIsRegular=/opt/spark-supabase/docker-compose.yml
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0077
+TimeoutStartSec=600
+TimeoutStopSec=300
+ExecStart=/usr/bin/python3 /usr/local/lib/spark-realtime-tls/realtime_tls_startup.py --runtime /opt/spark-supabase --guard spark-realtime-guard start
+ExecStop=/usr/bin/python3 /usr/local/lib/spark-realtime-tls/realtime_tls_startup.py --runtime /opt/spark-supabase --guard spark-realtime-guard stop
+ExecReload=/usr/bin/python3 /usr/local/lib/spark-realtime-tls/realtime_tls_startup.py --runtime /opt/spark-supabase --guard spark-realtime-guard restart
+
+[Install]
+WantedBy=multi-user.target

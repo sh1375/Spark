@@ -226,6 +226,7 @@ spark_database_update_supabase() {
   fi
 
   spark_database_require_automatic_update_safe "$current_ref" || return 1
+  spark_transport_require_reviewed_runtime_update || return 1
 
   backup_dir="/var/backups/spark/supabase-runtime-update-$(date +%Y%m%d-%H%M%S)"
   mkdir -p "$backup_dir"
