@@ -1,0 +1,36 @@
+# Candidate explicit override for pinned Supabase 0.8.7. Recreate Storage,
+# storage-tls, and gateway together. No published ports or new upstream image.
+services:
+  storage:
+    environment:
+      SERVER_HOST: "127.0.0.1"
+      HOST: "127.0.0.1"
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:5000/status"]
+  storage-tls:
+    image: "${SPARK_STORAGE_TLS_ENVOY_IMAGE:?approved local Envoy image required}"
+    pull_policy: never
+    network_mode: "service:storage"
+    depends_on:
+      storage:
+        condition: service_healthy
+        restart: true
+    restart: unless-stopped
+    user: "${SPARK_STORAGE_TLS_UID:?non-root file owner UID required}:${SPARK_STORAGE_TLS_GID:?non-root file owner GID required}"
+    entrypoint: ["envoy"]
+    command: ["-c", "/etc/envoy/storage-tls.yaml", "--log-level", "warning"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m"]
+    volumes:
+      - "${SPARK_STORAGE_TLS_CONFIG:?reviewed sidecar config required}:/etc/envoy/storage-tls.yaml:ro"
+      - "${SPARK_STORAGE_TLS_CERT:?issued service certificate required}:/etc/envoy/spark-storage-tls/service.crt:ro"
+      - "${SPARK_STORAGE_TLS_KEY:?owned service private key required}:/etc/envoy/spark-storage-tls/service.key:ro"
+  api-gw:
+    depends_on:
+      storage-tls:
+        condition: service_started
+    volumes:
+      - "${SPARK_STORAGE_TLS_CDS:?staged effective CDS required}:/etc/envoy/cds.yaml:ro"
+      - "${SPARK_STORAGE_TLS_CA:?trusted service CA required}:/etc/envoy/spark-storage-trust/ca.crt:ro"

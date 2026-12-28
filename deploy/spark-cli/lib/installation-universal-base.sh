@@ -545,6 +545,8 @@ server {
     ssl_certificate ${SPARK_STUDIO_CERT_DIR}/fullchain.pem;
     ssl_certificate_key ${SPARK_STUDIO_CERT_DIR}/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256;
+    ssl_prefer_server_ciphers on;
 
     client_max_body_size 50m;
 
