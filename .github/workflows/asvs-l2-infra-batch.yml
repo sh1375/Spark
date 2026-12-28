@@ -1,7 +1,7 @@
 name: ASVS L2 grouped infrastructure candidate
 on:
   push:
-    branches: ['fix/asvs-l2-infra-batch-20261228']
+    branches: ['fix/asvs-l2-infra-batch-20261228', 'fix/asvs-l2-infra-combined-20261228']
   workflow_dispatch:
 permissions:
   contents: read
@@ -126,3 +126,79 @@ jobs:
         run: PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2ScopedCspReport.sql
       - name: Verify direct anon API rejection and atomic admission in PostgREST v14.18
         run: bash tests/audit/csp_postgrest_runtime.sh
+
+  realtime-namespace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m unittest discover -s tests/audit -p test_realtime_tls_stage.py
+          python3 -m py_compile deploy/security/realtime_tls_attest.py deploy/security/realtime_tls_preflight.py
+          bash -n tests/audit/realtime_tls_namespace_runtime.sh
+          sh -n deploy/security/realtime_tls_entrypoint.sh
+      - run: |
+          tmp="$(mktemp -d)"
+          cat >"$tmp/base.yml" <<'YAML'
+          services:
+            realtime:
+              image: supabase/realtime:v2.190.20
+            api-gw:
+              image: envoyproxy/envoy:v1.39.6
+          YAML
+          export SPARK_REALTIME_TLS_ENVOY_IMAGE=envoyproxy/envoy:v1.39.6
+          export SPARK_REALTIME_TLS_UID=65532 SPARK_REALTIME_TLS_GID=65532
+          export SPARK_REALTIME_TLS_CONFIG=/test/sidecar.yaml SPARK_REALTIME_TLS_CERT=/test/service.crt SPARK_REALTIME_TLS_KEY=/test/service.key
+          export SPARK_REALTIME_TLS_CDS=/test/cds.yaml SPARK_REALTIME_TLS_CA=/test/ca.crt
+          export SPARK_REALTIME_GATE_SCRIPT=/test/gate.sh SPARK_REALTIME_ATTEST_DIR=/run/spark/realtime-tls/fixture/attestation
+          docker compose -p fixture -f "$tmp/base.yml" -f deploy/security/docker-compose.realtime-internal-tls.yml config --format json | python3 deploy/security/realtime_tls_preflight.py
+          docker compose -p fixture -f "$tmp/base.yml" -f deploy/security/docker-compose.realtime-internal-tls.yml config --format json | python3 -c 'import json,sys; x=json.load(sys.stdin);x["services"]["realtime"]["restart"]="always";json.dump(x,sys.stdout)' | (! python3 deploy/security/realtime_tls_preflight.py)
+      - run: |
+          command -v nft >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends nftables; }
+          docker pull envoyproxy/envoy:v1.39.6
+          docker pull python:3.13-slim
+          docker pull supabase/realtime:v2.190.20
+          docker pull supabase/postgres:17.6.1.136
+          bash tests/audit/realtime_tls_namespace_runtime.sh
+  combined-transport-config:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m unittest discover -s tests/audit -p test_storage_realtime_tls_combined.py
+          tmp="$(mktemp -d)"
+          source="$PWD/tests/audit/fixtures/internal_transports_combined_cds.yaml"
+          python3 deploy/security/stage_storage_realtime_tls.py "$source" "$tmp/combined.yaml"
+          cat >"$tmp/base.yml" <<'YAML'
+          services:
+            storage:
+              image: supabase/storage-api:v1.112.8
+            realtime:
+              image: supabase/realtime:v2.190.20
+            api-gw:
+              image: envoyproxy/envoy:v1.39.6
+              volumes:
+                - /test/auth-ca.crt:/etc/envoy/spark-auth-trust/ca.crt:ro
+                - /test/old-cds.yaml:/etc/envoy/cds.yaml:ro
+          YAML
+          export SPARK_STORAGE_TLS_ENVOY_IMAGE=envoyproxy/envoy:v1.39.6
+          export SPARK_STORAGE_TLS_UID=65532 SPARK_STORAGE_TLS_GID=65532
+          export SPARK_STORAGE_TLS_CONFIG=/test/storage.yaml SPARK_STORAGE_TLS_CERT=/test/storage.crt SPARK_STORAGE_TLS_KEY=/test/storage.key
+          export SPARK_STORAGE_TLS_CDS="$tmp/combined.yaml" SPARK_STORAGE_TLS_CA=/test/storage-ca.crt
+          export SPARK_REALTIME_TLS_ENVOY_IMAGE=envoyproxy/envoy:v1.39.6
+          export SPARK_REALTIME_TLS_UID=65532 SPARK_REALTIME_TLS_GID=65532
+          export SPARK_REALTIME_TLS_CONFIG=/test/realtime.yaml SPARK_REALTIME_TLS_CERT=/test/realtime.crt SPARK_REALTIME_TLS_KEY=/test/realtime.key
+          export SPARK_REALTIME_TLS_CDS="$tmp/combined.yaml" SPARK_REALTIME_TLS_CA=/test/realtime-ca.crt
+          export SPARK_REALTIME_GATE_SCRIPT=/test/gate.sh SPARK_REALTIME_ATTEST_DIR=/run/spark/realtime-tls/fixture/attestation
+          effective(){ docker compose -p fixture -f "$tmp/base.yml" -f deploy/security/docker-compose.storage-internal-tls.yml -f deploy/security/docker-compose.realtime-internal-tls.yml config --format json; }
+          effective | python3 deploy/security/storage_realtime_tls_preflight.py --source "$source" --cds "$tmp/combined.yaml"
+          # The last overlay must never silently erase the first staged TLS leg.
+          export SPARK_REALTIME_TLS_CDS=/test/realtime-only.yaml
+          effective | (! python3 deploy/security/storage_realtime_tls_preflight.py --source "$source" --cds "$tmp/combined.yaml")
+          export SPARK_REALTIME_TLS_CDS="$tmp/combined.yaml"
+          effective | python3 -c 'import json,sys;x=json.load(sys.stdin);x["services"]["api-gw"]["volumes"]=[v for v in x["services"]["api-gw"]["volumes"] if v["target"]!="/etc/envoy/spark-auth-trust/ca.crt"];json.dump(x,sys.stdout)' | (! python3 deploy/security/storage_realtime_tls_preflight.py --source "$source" --cds "$tmp/combined.yaml")

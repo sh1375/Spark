@@ -1,0 +1,45 @@
+# Candidate explicit override. Host attestation must precede Realtime creation.
+# Both services deliberately refuse automatic daemon restart; use the approved
+# host startup sequence after reboot and recreate.
+services:
+  realtime-tls:
+    image: "${SPARK_REALTIME_TLS_ENVOY_IMAGE:?approved local Envoy image required}"
+    pull_policy: never
+    restart: "no"
+    user: "${SPARK_REALTIME_TLS_UID:?non-root owner UID required}:${SPARK_REALTIME_TLS_GID:?non-root owner GID required}"
+    entrypoint: ["envoy"]
+    command: ["-c", "/etc/envoy/realtime-tls.yaml", "--log-level", "warning"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m"]
+    volumes:
+      - "${SPARK_REALTIME_TLS_CONFIG:?reviewed sidecar config required}:/etc/envoy/realtime-tls.yaml:ro"
+      - "${SPARK_REALTIME_TLS_CERT:?issued service certificate required}:/etc/envoy/spark-realtime-tls/service.crt:ro"
+      - "${SPARK_REALTIME_TLS_KEY:?owned service private key required}:/etc/envoy/spark-realtime-tls/service.key:ro"
+  realtime:
+    restart: "no"
+    network_mode: "service:realtime-tls"
+    depends_on:
+      realtime-tls:
+        condition: service_started
+    entrypoint: ["/bin/sh", "/spark-realtime-gate.sh"]
+    command: ["/app/bin/server"]
+    cap_drop: ["NET_ADMIN"]
+    environment:
+      PORT: 4000
+      # This candidate deliberately uses an IPv4 TLS/loopback listener. The
+      # inet firewall still denies raw IPv6 ingress in dual-stack networks.
+      REALTIME_IP_VERSION: "ipv4"
+      GEN_RPC_SOCKET_IP: "127.0.0.1"
+      CLUSTER_STRATEGIES: ""
+    volumes:
+      - "${SPARK_REALTIME_GATE_SCRIPT:?reviewed entrypoint required}:/spark-realtime-gate.sh:ro"
+      - "${SPARK_REALTIME_ATTEST_DIR:?host-created attestation directory required}:/spark-realtime-attest:ro"
+  api-gw:
+    depends_on:
+      realtime-tls:
+        condition: service_started
+    volumes:
+      - "${SPARK_REALTIME_TLS_CDS:?staged effective CDS required}:/etc/envoy/cds.yaml:ro"
+      - "${SPARK_REALTIME_TLS_CA:?trusted service CA required}:/etc/envoy/spark-realtime-trust/ca.crt:ro"

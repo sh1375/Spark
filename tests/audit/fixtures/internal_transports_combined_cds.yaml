@@ -1,0 +1,61 @@
+resources:
+  - '@type': type.googleapis.com/envoy.config.cluster.v3.Cluster
+    name: auth
+    transport_socket:
+      name: envoy.transport_sockets.tls
+      typed_config:
+        '@type': type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext
+        sni: auth
+        common_tls_context:
+          validation_context:
+            trusted_ca:
+              filename: /etc/envoy/spark-auth-trust/ca.crt
+            match_typed_subject_alt_names:
+              - san_type: DNS
+                matcher:
+                  exact: auth
+    connect_timeout: 5s
+    type: STRICT_DNS
+    load_assignment:
+      cluster_name: auth
+      endpoints:
+        - lb_endpoints:
+            - endpoint:
+                address:
+                  socket_address:
+                    address: auth
+                    port_value: 9999
+  - '@type': type.googleapis.com/envoy.config.cluster.v3.Cluster
+    name: realtime
+    type: STRICT_DNS
+    load_assignment:
+      cluster_name: realtime
+      endpoints:
+        - lb_endpoints:
+            - endpoint:
+                address:
+                  socket_address:
+                    address: realtime
+                    port_value: 4000
+    health_checks:
+      - http_health_check:
+          path: /
+  - '@type': type.googleapis.com/envoy.config.cluster.v3.Cluster
+    name: storage
+    type: STRICT_DNS
+    load_assignment:
+      cluster_name: storage
+      endpoints:
+        - lb_endpoints:
+            - endpoint:
+                address:
+                  socket_address:
+                    address: storage
+                    port_value: 5000
+    health_checks:
+      - http_health_check:
+          path: /status
+  - '@type': type.googleapis.com/envoy.config.cluster.v3.Cluster
+    name: rest
+    type: STRICT_DNS
+    connect_timeout: 5s

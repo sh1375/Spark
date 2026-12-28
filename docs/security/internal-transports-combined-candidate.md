@@ -1,0 +1,13 @@
+# Combined Storage and Realtime TLS candidate
+
+The two transport overlays both replace the same gateway mount /etc/envoy/cds.yaml. **Do not use separate, individually staged CDS files in the same Compose command.** The last overlay would otherwise overwrite the first transport definition.
+
+Use a single source snapshot of the actual effective current gateway CDS (retain the already deployed Auth TLS cluster and Spark route/security configuration). For the initial combined transition from raw Storage and Realtime endpoints:
+
+1. Stage only into a new file using `python3 deploy/security/stage_storage_realtime_tls.py SOURCE COMBINED_CDS`. It refuses unexpected endpoint layouts and existing TLS rather than silently rewriting existing control decisions.
+2. Set **both** `SPARK_STORAGE_TLS_CDS` and `SPARK_REALTIME_TLS_CDS` to that same reviewed absolute COMBINED_CDS path. Supply distinct Storage and Realtime certificates/keys/public CA mounts per their respective guides. Preserve all prior Auth/Gateway/DB overrides.
+3. Append the two explicit candidate overrides in the approved Compose invocation. Validate the final effective configuration with `docker compose ... config --format json | python3 deploy/security/storage_realtime_tls_preflight.py --source SOURCE --cds COMBINED_CDS`. This checks both component contracts, one exact combined mounted CDS, unchanged Auth TLS resource and preserved Auth public CA mount. Never print effective Compose JSON; it contains credentials.
+4. Use the existing offline internal PKI and reviewed local image IDs, validate the full actual gateway and separate sidecar configurations, and retain backups/rollback. Before every Realtime/owner recreation stop Realtime, start only the owner, apply/verify host attestation and only then launch native Realtime. No automatic production install, privileged container or unattended restart is added.
+5. The native synthetic Storage and Realtime acceptance suites plus previous Health/CSP regression jobs run together on the combined candidate. Existing Health/CSP migrations and their privilege boundaries are unchanged by this transport merge. Actual operational Realtime guard integration, host startup orchestration and full Mobinet workflow acceptance remain required before deployment; never claim all ASVS 12.3 from these two transport legs.
+
+If a service already uses its individually staged TLS transport, do not use the initial combined staging helper to rewrite it. Compose a reviewed current snapshot using the remaining single-leg stager and validate the full effective transport, CA mounts and routes before cutover.
