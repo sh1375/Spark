@@ -1,0 +1,45 @@
+name: ASVS L2 scoped CSP reporter
+on:
+  push:
+    branches: ['fix/asvs-l2-scoped-csp-20261228']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-edge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: |
+          node --test tests/audit/cspReportPrivacy.test.ts tests/audit/healthLeastPrivilege.test.ts
+          python3 deploy/security/check_edge_env_scope.py
+      - run: bash tests/audit/edge_worker_env_runtime.sh
+  database-and-postgrest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: synthetic-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify ACL, independent validation, shared budget and rollback
+        run: PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2ScopedCspReport.sql
+      - name: Verify direct anon API rejection and atomic admission in PostgREST v14.18
+        run: bash tests/audit/csp_postgrest_runtime.sh

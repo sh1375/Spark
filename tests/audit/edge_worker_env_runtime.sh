@@ -7,7 +7,7 @@ tmp="$(mktemp -d)"
 name="spark-edge-scope-$$"
 cleanup(){ docker rm -f "$name" >/dev/null 2>&1 || true; if [[ -d "$tmp" && "$tmp" == /tmp/* ]]; then rm -rf -- "$tmp"; fi; }
 trap cleanup EXIT
-mkdir -p "$tmp/main" "$tmp/password-login" "$tmp/admin-users" "$tmp/spark-health"
+mkdir -p "$tmp/main" "$tmp/password-login" "$tmp/admin-users" "$tmp/spark-health" "$tmp/csp-report"
 cp "$root/deploy/spark-cli/edge-main/index.ts" "$tmp/main/index.ts"
 printf '{}\n' >"$tmp/deno.jsonc"
 printf 'https://spark.example.invalid\n' >"$tmp/main/browser-origins"
@@ -43,6 +43,14 @@ Deno.serve(()=>Response.json({
   slug: Deno.env.get("SUPABASE_FUNCTION_SLUG"),
 }));
 TS
+cat >"$tmp/csp-report/index.ts" <<'TS'
+Deno.serve(()=>Response.json({
+  anon: Boolean(Deno.env.get("SUPABASE_ANON_KEY")),
+  service: Boolean(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")),
+  unrelated: Boolean(Deno.env.get("UNRELATED_SECRET")),
+  slug: Deno.env.get("SUPABASE_FUNCTION_SLUG"),
+}));
+TS
 chmod -R a+rX "$tmp"
 docker run -d --name "$name" --cap-drop ALL --security-opt no-new-privileges \
   -e VERIFY_JWT=false -e SUPABASE_DB_URL=synthetic-db-only -e SPARK_NATIVE_PASSWORD_CODE_KEY=synthetic-native-only -e SPARK_SCOPED_DB_REQUIRED=true \
@@ -64,6 +72,7 @@ def get(path):
 assert get('/password-login')==dict(db=False,passwordDb=True,accountDb=False,smsDb=False,native=True,service=False,unrelated=False,slug='password-login')
 assert get('/admin-users')==dict(db=False,passwordDb=False,accountDb=False,smsDb=False,native=False,service=True,unrelated=False,slug='admin-users')
 assert get('/spark-health')==dict(anon=True,service=False,unrelated=False,slug='spark-health')
+assert get('/csp-report')==dict(anon=True,service=False,unrelated=False,slug='csp-report')
 try: urllib.request.urlopen(base+'/unknown-function',timeout=5); raise AssertionError('Unknown function accepted')
 except urllib.error.HTTPError as error: assert error.code==404
 print('REAL_EDGE_ENV_SCOPE_PASS')
