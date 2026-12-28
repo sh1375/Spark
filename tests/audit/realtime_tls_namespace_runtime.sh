@@ -231,6 +231,15 @@ docker run -d --name "$pg" --network "$net" --network-alias db --memory 2g --shm
  supabase/postgres:17.6.1.136 postgres -c config_file=/etc/postgresql/postgresql.conf -c wal_level=logical -c log_min_messages=warning >/dev/null
 for i in $(seq 1 60); do docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break; sleep 2; done
 docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null
+read -r db4 db6 <<<"$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{.GlobalIPv6Address}}{{end}}' "$pg")"
+# Prove egress from the isolated owner namespace itself in both families.
+# The pinned tenant DB driver prefers AAAA when both A and AAAA resolve.
+docker run --rm -i --network "container:$owner" --cap-drop ALL -e "TEST_DB4=$db4" -e "TEST_DB6=$db6" "$python" python -B - <<'PY'
+import os,socket
+for host in (os.environ["TEST_DB4"],os.environ["TEST_DB6"]):
+    with socket.create_connection((host,5432),timeout=5):pass
+print("REALTIME_DUAL_STACK_DB_EGRESS_PASS")
+PY
 db_admin=postgres
 [[ "$(docker exec "$pg" psql -U postgres -d postgres -XAtc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" == t ]] || db_admin=supabase_admin
 docker exec -i "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 <<'SQL'

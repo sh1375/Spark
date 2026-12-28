@@ -23,6 +23,7 @@ RULES="""table inet spark_realtime_guard {
     type filter hook input priority -50; policy drop;
     iifname "lo" accept
     tcp dport 4000 drop
+    ip6 hoplimit 255 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
     ct state established,related accept
     tcp dport 5444 accept
   }
@@ -79,7 +80,7 @@ def verify_nft(pin):
     require((chain.get("family"),chain.get("table"),chain.get("name"),chain.get("type"),
              chain.get("hook"),chain.get("prio"),chain.get("policy"))==
             ("inet",TABLE,"input","filter","input",-50,"drop"))
-    require(len(rules)==4 and all((r.get("family"),r.get("table"),r.get("chain"))==
+    require(len(rules)==5 and all((r.get("family"),r.get("table"),r.get("chain"))==
                                  ("inet",TABLE,"input") for r in rules))
     exprs=[r["expr"] for r in rules]
     def match(left,right,action):
@@ -87,9 +88,19 @@ def verify_nft(pin):
     def port(n,action):
         return match({"payload":{"protocol":"tcp","field":"dport"}},n,action)
     require(exprs[0]==match({"meta":{"key":"iifname"}},"lo","accept"))
-    require(exprs[1]==port(4000,"drop") and exprs[3]==port(5444,"accept"))
-    require(len(exprs[2])==2 and exprs[2][1]=={"accept":None})
-    ct=exprs[2][0].get("match",{})
+    require(exprs[1]==port(4000,"drop") and exprs[4]==port(5444,"accept"))
+    # On-link NDP is required for outbound IPv6 DB connections. Authorize only
+    # these two control-plane types at the protocol-required hop limit 255.
+    ndp=exprs[2]
+    require(len(ndp)==3 and ndp[2]=={"accept":None})
+    require(ndp[0]=={"match":{"op":"==","left":{"payload":{"protocol":"ip6","field":"hoplimit"}},"right":255}})
+    icmp=ndp[1].get("match",{})
+    require(icmp.get("left")=={"payload":{"protocol":"icmpv6","field":"type"}} and icmp.get("op") in ("in","=="))
+    types=icmp.get("right")
+    if isinstance(types,dict):types=types.get("set")
+    require(isinstance(types,list) and set(types) in ({135,136},{"nd-neighbor-solicit","nd-neighbor-advert"}))
+    require(len(exprs[3])==2 and exprs[3][1]=={"accept":None})
+    ct=exprs[3][0].get("match",{})
     require(ct.get("left")=={"ct":{"key":"state"}} and ct.get("op") in ("in","=="))
     right=ct.get("right")
     if isinstance(right,dict):right=right.get("set")
