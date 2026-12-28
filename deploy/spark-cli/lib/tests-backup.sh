@@ -174,8 +174,7 @@ create_backup() {
       fail "Supabase runtime is not installed at ${SUPABASE_ROOT}."
       return 1
     }
-    spark_transport_require_legacy_restart || return 1
-  compose config --services | grep -Fxq db || {
+    compose config --services | grep -Fxq db || {
       rm -rf "$dest"
       fail "Supabase Compose does not contain the db service."
       return 1
@@ -372,6 +371,7 @@ restore_plain_database_from_file() {
     fail "Supabase runtime is not installed at ${SUPABASE_ROOT}."
     return 1
   }
+  spark_transport_require_legacy_restart || return 1
   compose config --services | grep -Fxq db || {
     fail "Supabase Compose does not contain the db service."
     return 1
