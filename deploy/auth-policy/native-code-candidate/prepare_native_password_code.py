@@ -46,11 +46,25 @@ gates=exact(middleware.read_text(),'\tif !a.config.OAuthServer.Enabled {\n','\ti
 logout=src/"internal/api/logout.go"
 logout_source=exact(logout.read_text(),'\ts := getSession(ctx)\n\tu := getUser(ctx)\n','''\ts := getSession(ctx)
 \tu := getUser(ctx)
-\t// Native Spark mode requires a dedicated fresh-login proof for other/all sessions.
-\t// Never allow the upstream default global scope or the nil-session fallback.
-\tif sparkPasswordCodeEnabled() && (scope != LogoutLocal || s == nil) {
+\t// Native Spark mode requires a dedicated fresh-login proof for remote sessions.
+\t// Old clients omit scope for normal logout: downgrade to local. An explicit
+\t// unproved global request also revokes this session, then returns 403 so
+\t// SDKs clearing local credentials cannot leave their current token valid.
+\tsparkRemoteDenied := false
+\tif sparkPasswordCodeEnabled() {
+\t\tif scope == LogoutOthers || s == nil {
+\t\t\treturn apierrors.NewForbiddenError(apierrors.ErrorCodeInvalidCredentials, "Remote session revocation requires reauthentication")
+\t\t}
+\t\tif scope == LogoutGlobal {
+\t\t\tsparkRemoteDenied = r.URL.Query().Get("scope") == "global"
+\t\t\tscope = LogoutLocal
+\t\t}
+\t}
+''')
+logout_source=exact(logout_source,'\tw.WriteHeader(http.StatusNoContent)\n','''\tif sparkRemoteDenied {
 \t\treturn apierrors.NewForbiddenError(apierrors.ErrorCodeInvalidCredentials, "Remote session revocation requires reauthentication")
 \t}
+\tw.WriteHeader(http.StatusNoContent)
 ''')
 targets={
     token:s,api:routes,helpers:parser,middleware:gates,logout:logout_source,

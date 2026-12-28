@@ -68,20 +68,21 @@ access,refresh=result["access_token"],result["refresh_token"]
 claim=claims(access)
 check("native password AMR and session",claim.get("session_id") and any(a.get("method")=="password" for a in claim.get("amr",[])))
 check("native user positive",req("/user",token=access)[0]==200)
-for path in ("/logout","/logout?scope=global","/logout?scope=others"):
-    check("direct remote logout scope rejected "+path,req(path,{},token=access)[0]==403)
-check("denied remote logout preserves current session",req("/user",token=access)[0]==200)
-# Create an independent native session and verify local sign-out remains possible
-# without terminating the first session.
-verifier_local=b64(secrets.token_bytes(32));state_local=b64(secrets.token_bytes(32))
-local_common={"client_id":CLIENT,"redirect_uri":REDIRECT,"state":state_local}
-status,local_code=req("/spark/native-password/authorize",{**account,**local_common,"code_challenge":b64(hashlib.sha256(verifier_local.encode()).digest()),"code_challenge_method":"S256"},KEY)
-check("local logout fixture authorize",status==200 and local_code.get("code"))
-status,local_session=redeem({**local_common,"code":local_code["code"],"code_verifier":verifier_local})
-check("local logout fixture exchange",status==200 and local_session.get("access_token"))
-check("local logout preserved",req("/logout?scope=local",{},token=local_session["access_token"])[0]==204)
-check("local logout revokes only local session",denied(req("/user",token=local_session["access_token"])[0]) and req("/user",token=access)[0]==200)
-
+check("direct others logout rejected",req("/logout?scope=others",{},token=access)[0]==403)
+check("denied others logout preserves current session",req("/user",token=access)[0]==200)
+# Older SDKs omit scope or use global for normal logout. Each must invalidate
+# its own token while preserving another device, never perform remote logout.
+for path,expected_status in (("/logout?scope=local",204),("/logout",204),("/logout?scope=global",403)):
+    verifier_local=b64(secrets.token_bytes(32));state_local=b64(secrets.token_bytes(32))
+    local_common={"client_id":CLIENT,"redirect_uri":REDIRECT,"state":state_local}
+    status,local_code=req("/spark/native-password/authorize",{**account,**local_common,"code_challenge":b64(hashlib.sha256(verifier_local.encode()).digest()),"code_challenge_method":"S256"},KEY)
+    check("compatible logout fixture authorize",status==200 and local_code.get("code"))
+    status,local_session=redeem({**local_common,"code":local_code["code"],"code_verifier":verifier_local})
+    check("compatible logout fixture exchange",status==200 and local_session.get("access_token"))
+    check("compatible logout response "+path,req(path,{},token=local_session["access_token"])[0]==expected_status)
+    check("compatible logout invalidates current access "+path,denied(req("/user",token=local_session["access_token"])[0]))
+    check("compatible logout invalidates current refresh "+path,denied(req("/token?grant_type=refresh_token",{"refresh_token":local_session["refresh_token"]})[0]))
+    check("compatible logout preserves other session "+path,req("/user",token=access)[0]==200)
 check("wrong replay verifier denied",denied(redeem({**p,"code_verifier":b64(secrets.token_bytes(32))})[0]))
 check("wrong replay doesn't revoke",req("/user",token=access)[0]==200)
 check("verified replay denied",denied(redeem(p)[0]))

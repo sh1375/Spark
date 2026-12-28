@@ -23,8 +23,9 @@ async function devices() {
         assert.equal(url.pathname, '/auth/v1/logout');
         const scope = url.searchParams.get('scope');
         requests.push(scope!);
-        if (scope !== 'local') return new Response(JSON.stringify({msg:'Remote session revocation requires reauthentication'}), { status: 403, headers: {'Content-Type':'application/json'} });
+        if (scope === 'others') return new Response(JSON.stringify({msg:'Remote session revocation requires reauthentication'}), { status: 403, headers: {'Content-Type':'application/json'} });
         active.delete(id);
+        if (scope === 'global') return new Response(JSON.stringify({msg:'Remote session revocation requires reauthentication'}), { status: 403, headers: {'Content-Type':'application/json'} });
         return new Response(null, { status: 204 });
       } },
     });
@@ -42,13 +43,13 @@ test('local logout clears only this device and preserves the second device sessi
   assert.equal((await b.auth.getSession()).data.session?.user.id, 'same-user');
 });
 
-test('unproved direct global logout is denied without revoking either device', async () => {
+test('unproved global logout revokes only the current device while preserving the other', async () => {
   const { active, requests, clients: [a] } = await devices();
   // The SDK treats some 403 logout responses as successful local cleanup.
-  // The authoritative assertion is that the simulated server retained both sessions.
+  // The authoritative assertion is that the simulated server revoked only the current session.
   await a.auth.signOut({ scope: 'global' });
   assert.deepEqual(requests, ['global']);
-  assert.equal(active.size, 2);
+  assert.deepEqual([...active], ['device-b']);
 });
 
 test('all frontend logout calls use local scope; remote revocation uses dedicated proof', () => {
