@@ -3,6 +3,10 @@ import { withCors } from "../_shared/cors.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { requireFullAuthAccess, deniedResponse } from "../_shared/requireFullAuthAccess.ts";
+import { normalizeIranPhone } from "../_shared/phone.ts";
+import { activePhoneSecurityAdmin,canAdminMutatePhone } from "../_shared/adminPhonePolicy.ts";
+import { decodeJwtClaims } from "../_shared/securityPrimitives.ts";
+import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -39,13 +43,15 @@ Deno.serve(withCors(async (req: Request) => {
 
     // Check admin (FULL access already verified by gate)
     const { data: callerProfile } = await supabase
-      .from("profiles").select("is_admin, is_active").eq("user_id", callerUserId).maybeSingle();
-    if (!callerProfile?.is_admin || !callerProfile?.is_active) {
+      .from("profiles").select("is_admin,is_security_admin,is_active,account_status").eq("user_id", callerUserId).maybeSingle();
+    if (callerProfile?.is_active!==true || callerProfile.account_status!=="ACTIVE" || (callerProfile.is_admin!==true && callerProfile.is_security_admin!==true)) {
       return json({ ok: false, error: "NOT_ADMIN" }, 403);
     }
 
-    const body = await req.json();
-    const action: string = body.action || "diagnose";
+    const parsed=await boundedBusinessJson(req,4096);
+    if(!parsed.ok)return json({ok:false,error:'INVALID_REQUEST'},parsed.status);
+    const body=parsed.value;
+    const action=body.action??'diagnose';
 
     // ── Diagnose: list all phone-only orphans ──────────────────────────────
     if (action === "diagnose") {
@@ -57,8 +63,13 @@ Deno.serve(withCors(async (req: Request) => {
 
     // ── Repair: delete a phone-only orphan and sync phone to primary user ───
     if (action === "repair") {
-      const orphanUserId: string | undefined = body.orphan_user_id;
-      if (!orphanUserId) return json({ ok: false, error: "ORPHAN_USER_ID_REQUIRED" }, 400);
+      if(!activePhoneSecurityAdmin(callerProfile))return json({ok:false,error:"NOT_SECURITY_ADMIN"},403);
+      const claims=decodeJwtClaims((req.headers.get("Authorization")??"").replace(/^Bearer\s+/i,""));
+      if(claims?.sub!==callerUserId||claims.aal!=="aal2"||!claims.session_id)return json({ok:false,error:"MFA_STEP_UP_REQUIRED"},403);
+      const {data:recent,error:recentError}=await supabase.rpc("has_recent_totp_stepup_grant",{p_user_id:callerUserId,p_session_id:claims.session_id});
+      if(recentError||recent!==true)return json({ok:false,error:"MFA_STEP_UP_REQUIRED"},403);
+      const orphanUserId = body.orphan_user_id;
+      if (typeof orphanUserId!=="string"||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orphanUserId)) return json({ ok: false, error: "ORPHAN_USER_ID_REQUIRED" }, 400);
 
       // 1. Fetch the orphan auth user
       const { data: orphanUser, error: orphanErr } = await supabase.auth.admin.getUserById(orphanUserId);
@@ -76,31 +87,35 @@ Deno.serve(withCors(async (req: Request) => {
         return json({ ok: false, error: "ORPHAN_NO_PHONE" }, 400);
       }
 
-      const { data: orphanProfile } = await supabase
+      const { data: orphanProfile, error: orphanProfileError } = await supabase
         .from("profiles").select("user_id").eq("user_id", orphanUserId).maybeSingle();
+      if (orphanProfileError) return json({ok:false,error:"ORPHAN_VERIFY_UNAVAILABLE"},503);
       if (orphanProfile) {
         return json({ ok: false, error: "ORPHAN_HAS_PROFILE", detail: "This auth user has a profile and is not an orphan" }, 400);
       }
 
       // 3. Check for dependent records
-      const { data: depCheck } = await supabase.rpc("diagnose_phone_only_orphans");
+      const { data: depCheck,error:depError } = await supabase.rpc("diagnose_phone_only_orphans");
+      if(depError||!Array.isArray(depCheck))return json({ok:false,error:"ORPHAN_VERIFY_UNAVAILABLE"},503);
       const orphanRow = (depCheck || []).find((r: { auth_user_id: string }) => r.auth_user_id === orphanUserId);
-      if (orphanRow?.has_dependent_records) {
+      if (orphanRow?.has_dependent_records !== false) {
         return json({ ok: false, error: "ORPHAN_HAS_DEPENDENT_RECORDS", detail: "Cannot delete: user has meetings, minutes, tasks, or messages" }, 400);
       }
 
       // 4. Find primary profile with same phone
-      const normalizedOrphanPhone = orphanPhone.replace(/^\+/, "");
-      const { data: primaryProfile } = await supabase
+      const normalizedOrphanPhone=normalizeIranPhone(orphanPhone);
+      if(!normalizedOrphanPhone)return json({ok:false,error:"INVALID_PHONE"},400);
+      const { data: primaryProfile,error:primaryProfileError } = await supabase
         .from("profiles")
-        .select("user_id, phone, is_active, full_name")
-        .eq("is_active", true)
-        .filter("phone", "ilike", `%${normalizedOrphanPhone.slice(-10)}%`)
+        .select("user_id,phone,is_admin,is_security_admin,is_active,account_status")
+        .eq("normalized_phone",normalizedOrphanPhone)
         .maybeSingle();
 
-      if (!primaryProfile) {
+      if (primaryProfileError || !primaryProfile) {
         return json({ ok: false, error: "NO_PRIMARY_PROFILE", detail: "No active profile found with matching phone" }, 404);
       }
+
+      if(!canAdminMutatePhone(callerUserId,primaryProfile.user_id,callerProfile,primaryProfile)||normalizeIranPhone(primaryProfile.phone)!==normalizedOrphanPhone)return json({ok:false,error:"PHONE_CHANGE_ACCESS"},403);
 
       // 5. Confirm primary auth user exists
       const { data: primaryAuth, error: primaryAuthErr } = await supabase.auth.admin.getUserById(primaryProfile.user_id);
@@ -108,10 +123,32 @@ Deno.serve(withCors(async (req: Request) => {
         return json({ ok: false, error: "PRIMARY_AUTH_NOT_FOUND" }, 404);
       }
 
+      const currentPrimaryPhone=normalizeIranPhone(primaryAuth.user.phone);
+      if(currentPrimaryPhone&&currentPrimaryPhone!==normalizedOrphanPhone)return json({ok:false,error:"AUTH_PHONE_CONFLICT"},409);
+
+      // Repeat the exact role and target checks before the destructive call.
+      const {data:latestCaller,error:latestCallerError}=await supabase.from("profiles").select("is_security_admin,is_active,account_status").eq("user_id",callerUserId).maybeSingle();
+      const {data:latestTarget,error:latestTargetError}=await supabase.from("profiles").select("phone,is_admin,is_security_admin,is_active,account_status").eq("user_id",primaryProfile.user_id).maybeSingle();
+      const {data:latestOrphan,error:latestOrphanError}=await supabase.rpc("diagnose_phone_only_orphans");
+      if(latestCallerError||latestTargetError||latestOrphanError||!canAdminMutatePhone(callerUserId,primaryProfile.user_id,latestCaller,latestTarget)||
+        normalizeIranPhone(latestTarget?.phone)!==normalizedOrphanPhone||!Array.isArray(latestOrphan)||!latestOrphan.some((r:{auth_user_id:string;has_dependent_records:boolean})=>r.auth_user_id===orphanUserId&&r.has_dependent_records===false)){
+        return json({ok:false,error:"ORPHAN_VERIFY_UNAVAILABLE"},403);
+      }
+
       // 6. Delete the orphan auth user via Admin API
       const { error: deleteErr } = await supabase.auth.admin.deleteUser(orphanUserId);
       if (deleteErr) {
         return json({ ok: false, error: "DELETE_FAILED", incidentId: reportEdgeFailure("phone-orphan-repair","DELETE_FAILED") }, 500);
+      }
+
+      // The destructive repair spans Auth and profile services; recheck after
+      // orphan deletion as well, and record a partial outcome instead of
+      // mutating a target whose privilege/phone changed while deletion ran.
+      const {data:postDeleteActor,error:postDeleteActorError}=await supabase.from("profiles").select("is_security_admin,is_active,account_status").eq("user_id",callerUserId).maybeSingle();
+      const {data:postDeleteTarget,error:postDeleteTargetError}=await supabase.from("profiles").select("phone,is_admin,is_security_admin,is_active,account_status").eq("user_id",primaryProfile.user_id).maybeSingle();
+      if(postDeleteActorError||postDeleteTargetError||!canAdminMutatePhone(callerUserId,primaryProfile.user_id,postDeleteActor,postDeleteTarget)||normalizeIranPhone(postDeleteTarget?.phone)!==normalizedOrphanPhone) {
+        try{await supabase.from("phone_auth_sync_repairs").insert({user_id:primaryProfile.user_id,related_auth_user_id:orphanUserId,operation_type:"repair_phone_orphan",masked_phone:maskPhone(normalizedOrphanPhone),status:"NEEDS_ADMIN_REVIEW",last_error_code:"TARGET_CHANGED"});}catch{}
+        return json({ok:false,orphan_deleted:true,phone_synced:false,error:"TARGET_CHANGED"},409);
       }
 
       // 7. Sync phone to primary auth user via raw fetch
@@ -147,6 +184,11 @@ Deno.serve(withCors(async (req: Request) => {
         syncIncidentId = reportEdgeFailure("phone-orphan-repair","SYNC_FAILED");
       }
 
+      // A transport response alone is not proof of confirmed phone state.
+      const {data:verifiedPrimary,error:verifyError}=await supabase.auth.admin.getUserById(primaryProfile.user_id);
+      syncSuccess=!verifyError&&normalizeIranPhone(verifiedPrimary?.user?.phone)===normalizedOrphanPhone&&Boolean(verifiedPrimary?.user?.phone_confirmed_at);
+      if(!syncSuccess&&!syncIncidentId)syncIncidentId=reportEdgeFailure("phone-orphan-repair","SYNC_FAILED");
+
       // 8. Audit
       try {
         await supabase.from("audit_log").insert({
@@ -171,13 +213,13 @@ Deno.serve(withCors(async (req: Request) => {
       } catch { /* best-effort */ }
 
       return json({
-        ok: true,
+        ok: syncSuccess,
         orphan_deleted: true,
         primary_user_id: primaryProfile.user_id,
         phone_synced: syncSuccess,
         sync_status: syncStatus,
         incidentId: syncIncidentId,
-      });
+      },syncSuccess?200:502);
     }
 
     return json({ ok: false, error: "INVALID_ACTION" }, 400);

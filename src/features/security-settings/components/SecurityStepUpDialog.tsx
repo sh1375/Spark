@@ -3,6 +3,7 @@ import { KeyRound, Loader as Loader2, Check, X } from 'lucide-react';
 import {
   listCurrentUserTotpFactors,
   performTotpStepUp,
+  verifyTotpFactor,
   validateTotpCode,
   type TotpFactor,
   type StepUpPurpose,
@@ -11,6 +12,8 @@ import {
 export interface SecurityStepUpDialogProps {
   open: boolean;
   purpose: StepUpPurpose;
+  /** A dedicated server-side challenge consumes the fresh native generation instead of a generic grant. */
+  nativeProofOnly?: boolean;
   title: string;
   description: string;
   confirmLabel: string;
@@ -21,6 +24,7 @@ export interface SecurityStepUpDialogProps {
 export function SecurityStepUpDialog({
   open,
   purpose,
+  nativeProofOnly = false,
   title,
   description,
   confirmLabel,
@@ -78,15 +82,18 @@ export function SecurityStepUpDialog({
     setError(null);
     setBusy(true);
     try {
-      const result = await performTotpStepUp({
-        factorId: selectedFactorId,
-        code: validCode,
-        purpose,
-      });
-
-      if (!result.ok) {
-        setError('احراز هویت دومرحله‌ای ناموفق بود. دوباره تلاش کنید.');
-        return;
+      if (nativeProofOnly) {
+        await verifyTotpFactor(selectedFactorId, validCode);
+      } else {
+        const result = await performTotpStepUp({
+          factorId: selectedFactorId,
+          code: validCode,
+          purpose,
+        });
+        if (!result.ok) {
+          setError('احراز هویت دومرحله‌ای ناموفق بود. دوباره تلاش کنید.');
+          return;
+        }
       }
 
       setCode('');
@@ -96,7 +103,7 @@ export function SecurityStepUpDialog({
     } finally {
       setBusy(false);
     }
-  }, [code, selectedFactorId, purpose, onSuccess]);
+  }, [code, selectedFactorId, purpose, nativeProofOnly, onSuccess]);
 
   const handleClose = useCallback(() => {
     if (busy) return;

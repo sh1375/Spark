@@ -7,6 +7,7 @@ import type { AdminProfile } from './types';
 import { inp } from './utils';
 import { Field } from './Field';
 import { DetailPanel } from './DetailPanel';
+import { SecurityStepUpDialog } from '../../features/security-settings/components/SecurityStepUpDialog';
 
 function PasswordPanel({ user, onBack }: { user: AdminProfile; onBack: () => void }) {
   const [pass, setPass] = useState('');
@@ -14,8 +15,9 @@ function PasswordPanel({ user, onBack }: { user: AdminProfile; onBack: () => voi
   const [show, setShow] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [proofId,setProofId]=useState<string|null>(null);
 
-  const handleSave = async () => {
+  const handleSave = async (proof?:string) => {
     if (!validPassword(pass)) { toast.error('رمز باید حداقل ۸ کاراکتر، حداکثر ۲۵۶ کاراکتر و غیررایج باشد'); return; }
     if (pass !== confirm) { toast.error('رمز و تکرار آن یکسان نیست'); return; }
 
@@ -37,15 +39,21 @@ function PasswordPanel({ user, onBack }: { user: AdminProfile; onBack: () => voi
             'Authorization': `Bearer ${token}`,
             'Apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
           },
-          body: JSON.stringify({ user_id: user.user_id, password: pass }),
+          body: JSON.stringify(proof ? {mode:'complete',user_id:user.user_id,password:pass,proof_id:proof} : {mode:'begin',user_id:user.user_id}),
         }
       );
       const result = await res.json().catch(() => ({}));
       if (!res.ok || result.error) {
-        toast.error(result.error || 'خطا در تغییر رمز');
+        const messages:Record<string,string>={PASSWORD_RESET_ACCESS:'تغییر رمز فقط برای حساب عادی و توسط مدیر امنیت مجاز است.',STEP_UP_REQUIRED:'تأیید امنیتی معتبر نیست؛ دوباره تلاش کنید.',PASSWORD_RESET_UNAVAILABLE:'سرویس تأیید امنیتی موقتاً در دسترس نیست.',PASSWORD_RESET_RATE_LIMITED:'تعداد درخواست‌ها بیش از حد مجاز است؛ کمی صبر کنید.'};
+        toast.error(messages[result.error] || result.error || 'خطا در تغییر رمز');
         return;
       }
 
+      if(!proof){
+        if(typeof result.proof_id!=='string'){toast.error('تأیید امنیتی آماده نیست.');return;}
+        setProofId(result.proof_id);
+        return;
+      }
       toast.success('رمز عبور با موفقیت تغییر یافت');
       setPass('');
       setConfirm('');
@@ -64,6 +72,9 @@ function PasswordPanel({ user, onBack }: { user: AdminProfile; onBack: () => voi
 
   return (
     <DetailPanel title="تغییر رمز عبور" icon={KeyRound} iconColor="text-amber-500" user={user} onBack={onBack}>
+      <SecurityStepUpDialog open={proofId!==null} purpose="account_security_change" nativeProofOnly
+        title="تأیید تغییر رمز کاربر" description="تغییر رمز این حساب و خاتمه نشست‌های قبلی نیازمند تأیید مجدد TOTP مدیر امنیت است."
+        confirmLabel="تأیید و تغییر رمز" onClose={()=>{setProofId(null);setPass('');setConfirm('');}} onSuccess={async()=>{const proof=proofId;setProofId(null);if(proof) await handleSave(proof);}} />
       <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-4 sm:p-6 space-y-4 min-w-0">
         <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-xl p-3 flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
           <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
@@ -77,6 +88,7 @@ function PasswordPanel({ user, onBack }: { user: AdminProfile; onBack: () => voi
               type={show ? 'text' : 'password'}
               value={pass}
               onChange={e => setPass(e.target.value)}
+              disabled={saving||proofId!==null}
               placeholder="••••••••"
               dir="ltr"
               data-password-input="true"
@@ -104,6 +116,7 @@ function PasswordPanel({ user, onBack }: { user: AdminProfile; onBack: () => voi
               type={showConfirm ? 'text' : 'password'}
               value={confirm}
               onChange={e => setConfirm(e.target.value)}
+              disabled={saving||proofId!==null}
               placeholder="••••••••"
               dir="ltr"
               data-password-input="true"
@@ -123,8 +136,8 @@ function PasswordPanel({ user, onBack }: { user: AdminProfile; onBack: () => voi
 
         <div className="flex flex-col sm:flex-row gap-3 pt-2">
           <button
-            onClick={handleSave}
-            disabled={saving}
+            onClick={()=>void handleSave()}
+            disabled={saving||proofId!==null}
             className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-2.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white rounded-xl text-sm font-medium transition"
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}

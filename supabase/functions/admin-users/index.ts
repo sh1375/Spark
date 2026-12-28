@@ -5,6 +5,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { requireFullAuthAccess, deniedResponse } from "../_shared/requireFullAuthAccess.ts";
 import { recordAccessDenial } from "../_shared/accessDenialAudit.ts";
 import { normalizeIranPhone } from "../_shared/phone.ts";
+import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
@@ -36,7 +37,7 @@ Deno.serve(withCors(async (req: Request) => {
   }
 
   const json = (data: unknown, status = 200) =>
-    new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control":"no-store" } });
 
   try {
     const supabase = adminClient();
@@ -52,10 +53,12 @@ Deno.serve(withCors(async (req: Request) => {
     const callerUserId = authResult.userId!;
 
     const { data: callerProfile, error: callerError } = await supabase
-      .from("profiles").select("is_admin, is_active").eq("user_id", callerUserId).maybeSingle();
-    if (callerError || callerProfile?.is_admin !== true || callerProfile.is_active !== true) {
+      .from("profiles").select("is_admin,is_security_admin,is_active,account_status").eq("user_id", callerUserId).maybeSingle();
+    const passwordAction=req.method==="PUT"&&action==="password";
+    if (callerError || callerProfile?.is_active !== true ||
+        (passwordAction ? callerProfile.is_security_admin !== true || callerProfile.account_status !== "ACTIVE" : callerProfile.is_admin !== true)) {
       await recordAccessDenial(req, callerUserId, "ADMIN_REQUIRED");
-      return json({ error: "Admin access required" }, 403);
+      return json({ error: passwordAction ? "PASSWORD_RESET_ACCESS" : "Admin access required" }, 403);
     }
 
     if (req.method === "POST" && action === "create") {
@@ -74,7 +77,7 @@ Deno.serve(withCors(async (req: Request) => {
       if (typeof email !== "string" || typeof password !== "string" || !email.trim() || !password) {
         return json({ error: "ایمیل و رمز عبور الزامی است" }, 400);
       }
-      if (!validPassword(password)) return json({ error: "رمز باید حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج باشد" }, 400);
+      if (!validPassword(password)) return json({ error: "رمز باید حداقل ۸ کاراکتر، حداکثر ۲۵۶ کاراکتر (۱۰۲۴ بایت UTF-8) و غیررایج باشد" }, 400);
 
       const trimmedEmail = email.trim().toLowerCase();
       const username = typeof profile?.username === "string" ? profile.username.trim() : "";
@@ -210,13 +213,39 @@ Deno.serve(withCors(async (req: Request) => {
       return json({ success: true, user_id: userId });
     }
 
-    if (req.method === "PUT" && action === "password") {
-      const { user_id, password } = await req.json();
-      if (!user_id || typeof password !== "string") {
-        return json({ error: "اطلاعات ناقص است" }, 400);
+    if (passwordAction) {
+      const parsed=await boundedBusinessJson(req,4096);
+      if(!parsed.ok)return json({error:"INVALID_REQUEST"},parsed.status);
+      const body=parsed.value;
+      const user_id=body.user_id;
+      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if(typeof user_id!=="string"||!uuid.test(user_id))return json({error:"INVALID_REQUEST"},400);
+      const userClient=authResult.userClient!;
+      // Begin never accepts, stores or hashes the proposed password. The
+      // challenge binds exactly this password-reset action and target account.
+      if(body.mode==="begin"){
+        if("password" in body)return json({error:"INVALID_REQUEST"},400);
+        const {data,error}=await userClient.rpc("spark_begin_admin_password_reset_v1",{p_target:user_id});
+        if(error)return json({error:"PASSWORD_RESET_UNAVAILABLE"},503);
+        if(data?.ok!==true)return json({error:data?.error==="PASSWORD_RESET_RATE_LIMITED"?"PASSWORD_RESET_RATE_LIMITED":"PASSWORD_RESET_ACCESS"},data?.error==="PASSWORD_RESET_RATE_LIMITED"?429:403);
+        return json({success:true,proof_id:data.proof_id});
       }
-      if (!validPassword(password)) {
-        return json({ error: "رمز باید حداقل ۸ کاراکتر، حداکثر ۷۲ بایت و غیررایج باشد" }, 400);
+      if(body.mode!=="complete"||typeof body.proof_id!=="string"||!uuid.test(body.proof_id))return json({error:"STEP_UP_REQUIRED"},403);
+      const password=body.password;
+      if(!validPassword(password))return json({error:"رمز باید حداقل ۸ کاراکتر، حداکثر ۲۵۶ کاراکتر و غیررایج باشد"},400);
+      const {data:approval,error:approvalError}=await userClient.rpc("spark_consume_admin_password_reset_v1",{p_target:user_id,p_proof:body.proof_id});
+      if(approvalError)return json({error:"PASSWORD_RESET_UNAVAILABLE"},503);
+      if(approval?.ok!==true)return json({error:approval?.error==="PASSWORD_RESET_ACCESS"?"PASSWORD_RESET_ACCESS":"STEP_UP_REQUIRED"},403);
+
+      // Verify privilege hierarchy once more immediately before the Auth write.
+      // GoTrue v2.200.0 adminUserUpdate invokes UpdatePassword(tx,nil), clearing
+      // recovery tokens and all target sessions in the Auth transaction.
+      const {data:latestCaller,error:latestCallerError}=await supabase.from("profiles").select("is_security_admin,is_active,account_status").eq("user_id",callerUserId).maybeSingle();
+      const {data:targetProfile,error:targetError}=await supabase.from("profiles").select("is_admin,is_security_admin,is_active,account_status").eq("user_id",user_id).maybeSingle();
+      if(latestCallerError||targetError||callerUserId===user_id||
+         latestCaller?.is_security_admin!==true||latestCaller.is_active!==true||latestCaller.account_status!=="ACTIVE"||
+         targetProfile?.is_admin!==false||targetProfile.is_security_admin!==false||targetProfile.is_active!==true||targetProfile.account_status!=="ACTIVE"){
+        return json({error:"PASSWORD_RESET_ACCESS"},403);
       }
 
       const { error } = await supabase.auth.admin.updateUserById(user_id, { password });

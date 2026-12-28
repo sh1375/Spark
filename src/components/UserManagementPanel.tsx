@@ -10,6 +10,7 @@ import { profileDateForExport } from './UserManagement/profileDateTransfer';
 import { handleImportFile } from './UserManagement/importHandler';
 import { AdminUserDeleteAction } from './AdminUserDeleteAction';
 import { AdminOverviewCards } from './UserManagement/AdminOverviewCards';
+import { SecurityStepUpDialog } from '../features/security-settings/components/SecurityStepUpDialog';
 const ImportResultModal = lazy(() => import('./UserManagement/ImportResultModal').then((m) => ({ default: m.ImportResultModal })));
 const UserPreviewPanel = lazy(() => import('./UserManagement/UserPreviewPanel').then((m) => ({ default: m.UserPreviewPanel })));
 const UserProfileForm = lazy(() => import('./UserManagement/UserProfileForm').then((m) => ({ default: m.UserProfileForm })));
@@ -50,6 +51,7 @@ export function UserManagementPanel({ currentUserId }: Props) {
   const [profiles, setProfiles] = useState<AdminProfile[]>([]);
   const [panel, setPanel] = useState<Panel>('list');
   const [selectedUser, setSelectedUser] = useState<AdminProfile | null>(null);
+  const [phoneChange, setPhoneChange] = useState<{ updated: AdminProfile; proofId: string } | null>(null);
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [importing, setImporting] = useState(false);
@@ -74,9 +76,9 @@ export function UserManagementPanel({ currentUserId }: Props) {
     setMenuOpen(null);
   };
 
-  const goBack = () => { setPanel('list'); setSelectedUser(null); };
+  const goBack = () => { setPhoneChange(null); setPanel('list'); setSelectedUser(null); };
 
-  const handleSaveUser = async (updated: AdminProfile, password?: string) => {
+  const handleSaveUser = async (updated: AdminProfile, password?: string, phoneProof?: string) => {
     if (password) {
       const { data: { session } } = await supabase.auth.getSession();
       const token = session?.access_token;
@@ -137,22 +139,47 @@ export function UserManagementPanel({ currentUserId }: Props) {
       const token = session?.access_token;
 
       if (updated.phone !== selectedUser?.phone) {
-        if (!token) { toast.error('جلسه منقضی شده'); return; }
-        const phoneRes = await fetch(
-          `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/change-user-phone`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${token}`,
-              'Apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+        if (!token) { toast.error('نشست منقضی شده است'); return; }
+        const caller = profiles.find(p => p.user_id === currentUserId);
+        if (caller?.is_security_admin !== true || updated.user_id === currentUserId || selectedUser?.is_admin !== false || selectedUser?.is_security_admin !== false) {
+          toast.error('تغییر شماره ورود فقط برای حساب عادی و توسط مدیر امنیت امکان‌پذیر است.');
+          return;
+        }
+        try {
+          const phoneRes = await fetch(
+            `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/change-user-phone`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`,
+                'Apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+              },
+              body: JSON.stringify({
+                mode: phoneProof ? 'complete' : 'begin',
+                user_id: updated.user_id, new_phone: updated.phone || '', proof_id: phoneProof,
+              }),
             },
-            body: JSON.stringify({ user_id: updated.user_id, new_phone: updated.phone || '' }),
-          },
-        );
-        const phoneResult = await phoneRes.json();
-        if (!phoneRes.ok || phoneResult.error) {
-          toast.error(phoneResult.error || 'خطا در همگام‌سازی شماره موبایل');
+          );
+          const phoneResult = await phoneRes.json();
+          if (!phoneRes.ok || !phoneResult?.ok) {
+            const issues: Record<string, string> = {
+              STEP_UP_REQUIRED: 'تأیید امنیتی معتبر نیست؛ دوباره تلاش کنید.',
+              PHONE_CHANGE_ACCESS: 'مجوز تغییر شماره ورود این حساب وجود ندارد.',
+              PHONE_CHANGE_RATE_LIMITED: 'تعداد درخواست‌ها بیش از حد مجاز است. کمی صبر کنید.',
+              PHONE_CHANGE_UNAVAILABLE: 'سرویس تأیید امنیتی موقتاً در دسترس نیست.',
+              INVALID_PHONE: 'شماره موبایل معتبر نیست.',
+            };
+            toast.error(issues[phoneResult?.error] ?? 'تغییر امن شماره موبایل انجام نشد.');
+            return;
+          }
+          if (!phoneProof) {
+            if (typeof phoneResult.proof_id !== 'string') { toast.error('تأیید امنیتی در دسترس نیست.'); return; }
+            setPhoneChange({ updated: { ...updated }, proofId: phoneResult.proof_id });
+            return;
+          }
+        } catch {
+          toast.error('ارتباط با سرویس تغییر امن شماره برقرار نشد.');
           return;
         }
       }
@@ -246,7 +273,18 @@ export function UserManagementPanel({ currentUserId }: Props) {
     return <Suspense fallback={panelFallback}><UserProfileForm title="افزودن کاربر جدید" profile={emptyNew} isNew onSave={handleSaveUser} onBack={goBack} /></Suspense>;
   }
   if (panel === 'edit' && selectedUser) {
-    return <Suspense fallback={panelFallback}><UserProfileForm title="ویرایش اطلاعات کاربر" profile={selectedUser} isNew={false} onSave={handleSaveUser} onBack={goBack} /></Suspense>;
+    return <>
+      <Suspense fallback={panelFallback}><UserProfileForm title="ویرایش اطلاعات کاربر" profile={selectedUser} isNew={false} onSave={handleSaveUser} onBack={goBack} /></Suspense>
+      <SecurityStepUpDialog open={phoneChange !== null} purpose="account_security_change" nativeProofOnly
+        title="تأیید تغییر شماره ورود" description={phoneChange ? `تغییر شماره ورود ${phoneChange.updated.full_name || 'کاربر'} به ${phoneChange.updated.phone || ''} نیازمند تأیید مجدد TOTP است.` : ''}
+        confirmLabel="تأیید و ذخیره" onClose={() => setPhoneChange(null)}
+        onSuccess={async () => {
+          const pending = phoneChange;
+          setPhoneChange(null);
+          if (pending) await handleSaveUser(pending.updated, undefined, pending.proofId);
+        }}
+      />
+    </>;
   }
   if (panel === 'password' && selectedUser) return <Suspense fallback={panelFallback}><PasswordPanel user={selectedUser} onBack={goBack} /></Suspense>;
   if (panel === 'deactivate' && selectedUser) return <Suspense fallback={panelFallback}><DeactivatePanel user={selectedUser} onBack={goBack} onDone={() => { load(); goBack(); }} /></Suspense>;

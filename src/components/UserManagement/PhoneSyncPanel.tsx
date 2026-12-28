@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { ArrowRight, User, Shield, Loader as Loader2, RefreshCw, TriangleAlert as AlertTriangle } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { SecurityStepUpDialog } from '../../features/security-settings/components/SecurityStepUpDialog';
 import type { AdminProfile } from './types';
 
 function PhoneSyncPanel({ user, onBack }: { user: AdminProfile; onBack: () => void }) {
@@ -10,6 +11,7 @@ function PhoneSyncPanel({ user, onBack }: { user: AdminProfile; onBack: () => vo
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [result, setResult] = useState('');
+  const [proofId,setProofId]=useState<string|null>(null);
   const [error, setError] = useState('');
 
   const checkStatus = async () => {
@@ -35,7 +37,7 @@ function PhoneSyncPanel({ user, onBack }: { user: AdminProfile; onBack: () => vo
     setLoading(false);
   };
 
-  const doSync = async () => {
+  const doSync = async (proof?:string) => {
     setSyncing(true);
     setResult('');
     setError('');
@@ -45,11 +47,17 @@ function PhoneSyncPanel({ user, onBack }: { user: AdminProfile; onBack: () => vo
       const resp = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/sync-profile-phone-to-auth`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-        body: JSON.stringify({ user_id: user.user_id, action: 'sync' }),
+        body: JSON.stringify({ user_id: user.user_id, action: proof ? 'sync' : 'begin_sync', proof_id: proof }),
       });
       const data = await resp.json();
-      if (resp.ok && data.ok) { setResult('همگام‌سازی موفق بود'); await checkStatus(); }
-      else setError(data.auth_error_message || data.error || 'همگام‌سازی ناموفق بود');
+      if (resp.ok && data.ok) {
+        if (!proof && typeof data.proof_id==='string') setProofId(data.proof_id);
+        else if (proof) { setResult('همگام‌سازی موفق بود'); await checkStatus(); }
+        else setError('تأیید امنیتی در دسترس نیست.');
+      } else {
+        const messages:Record<string,string>={PHONE_CHANGE_ACCESS:'همگام‌سازی فقط برای حساب عادی و توسط مدیر امنیت مجاز است.',STEP_UP_REQUIRED:'تأیید امنیتی معتبر نیست؛ دوباره تلاش کنید.',PHONE_CHANGE_UNAVAILABLE:'سرویس تأیید امنیتی در دسترس نیست.'};
+        setError(messages[data.error] || data.auth_error_message || 'همگام‌سازی ناموفق بود');
+      }
     } catch { setError('خطای شبکه'); }
     setSyncing(false);
   };
@@ -72,6 +80,9 @@ function PhoneSyncPanel({ user, onBack }: { user: AdminProfile; onBack: () => vo
 
   return (
     <div className="p-6 max-w-2xl mx-auto">
+      <SecurityStepUpDialog open={proofId!==null} purpose="account_security_change" nativeProofOnly
+        title="تأیید همگام‌سازی شماره" description="برای همگام‌سازی شماره ورود این کاربر، تأیید مجدد TOTP لازم است."
+        confirmLabel="تأیید و همگام‌سازی" onClose={()=>setProofId(null)} onSuccess={async()=>{const proof=proofId;setProofId(null);if(proof) await doSync(proof);}} />
       <div className="flex items-center gap-3 mb-6">
         <button onClick={onBack} className="p-2 hover:bg-slate-100 rounded-lg transition-colors">
           <ArrowRight className="w-5 h-5" />
@@ -115,7 +126,7 @@ function PhoneSyncPanel({ user, onBack }: { user: AdminProfile; onBack: () => vo
             {status !== 'SYNCED' && (
               <div className="pt-4 border-t border-slate-100">
                 <button
-                  onClick={doSync}
+                  onClick={()=>void doSync()}
                   disabled={syncing}
                   className="flex items-center gap-2 px-4 py-2 bg-teal-500 hover:bg-teal-600 disabled:opacity-50 text-white rounded-xl text-sm font-medium transition-colors"
                 >
