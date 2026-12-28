@@ -344,14 +344,15 @@ export async function handleDispatchMode({ supabase, body, caller, json, sendReq
   }
 
   const providerErrorCode = result.errorCode || "PROVIDER_ERROR";
+  const uncertainProviderOutcome = providerErrorCode === "DELIVERY_OUTCOME_UNKNOWN";
   await finishLog(supabase, claimed.id, {
-    status: "failed",
+    status: uncertainProviderOutcome ? "pending" : "failed",
     error_text: `${providerErrorCode}: ${result.error ?? "خطای ناشناخته از سرویس پیامک"}`,
     raw_response: result.response ?? null,
   });
   return json({
     ok: false,
-    status: "failed",
+    status: uncertainProviderOutcome ? "pending" : "failed",
     errorCode: providerErrorCode,
     error: result.error ?? "خطای ناشناخته از سرویس پیامک",
   });

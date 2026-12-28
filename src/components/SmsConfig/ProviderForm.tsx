@@ -5,7 +5,8 @@ import { Globe, Save, Loader as Loader2, Eye, EyeOff, Info, ChevronDown } from '
 import { supabase } from '../../lib/supabase';
 import toast from 'react-hot-toast';
 import type { SmsProvider } from './types';
-import { inp, PROVIDER_TYPES } from './types';
+import { inp } from './types';
+import { SMS_VENDORS,SMS_CONNECTIONS,getSmsConnection,isNewSmsConnection } from './connectionCatalog';
 import { SmsToggle as Toggle } from '../ConfigToggle';
 
 export function ProviderForm({ provider, initialVendor, onSave, onCancel }: {
@@ -30,8 +31,16 @@ export function ProviderForm({ provider, initialVendor, onSave, onCancel }: {
     sender_number: '', is_active: false, username: '', password: '', token: '', is_default: false,
   };
 
-  const [form, setForm] = useState<Partial<SmsProvider>>(provider ? { ...provider, api_key: '', username: '', password: '', token: '' } : initialVendor === 'rahyab' ? blankRahyab : blankRest);
-  const [selectedVendor, setSelectedVendor] = useState(initialVendor || (provider?.provider_type === 'rahyab' || provider?.provider_type === 'rahyab_rest' ? 'rahyab' : 'sms.ir'));
+  const blankFor=(type:string):Partial<SmsProvider>=>{
+    if(type==='rest')return blankRest;
+    if(type==='rahyab')return {...blankRahyab,api_url:'https://rahyabbulk.ir:8443/WebService/SMS.asmx'};
+    if(type==='rahyab_rest')return blankRahyabRest;
+    const c=getSmsConnection(type);
+    return c?{...blankRest,provider_name:c.vendor,provider_type:c.type,api_url:c.origin}:blankRest;
+  };
+  const initialType=SMS_CONNECTIONS.find(c=>c.vendor===initialVendor)?.type||'rest';
+  const [form, setForm] = useState<Partial<SmsProvider>>(provider ? { ...provider, api_key: '', username: '', password: '', token: '' } : blankFor(initialType));
+  const [selectedVendor, setSelectedVendor] = useState(initialVendor || getSmsConnection(provider?.provider_type)?.vendor || 'sms.ir');
   const [saving, setSaving] = useState(false);
   const [showPass, setShowPass] = useState(false);
   const [clearFields, setClearFields] = useState<Set<SmsCredentialField>>(new Set());
@@ -44,12 +53,9 @@ export function ProviderForm({ provider, initialVendor, onSave, onCancel }: {
   };
   const isRahyab = form.provider_type === 'rahyab';
   const isRahyabRest = form.provider_type === 'rahyab_rest';
-
-  const switchType = (type: string) => {
-    if (type === 'rahyab') setForm(f => ({ ...blankRahyab, title: f.title || '' }));
-    else if (type === 'rahyab_rest') setForm(f => ({ ...blankRahyabRest, title: f.title || '' }));
-    else setForm(f => ({ ...blankRest, title: f.title || '' }));
-  };
+  const expanded=isNewSmsConnection(form.provider_type);
+  const method=getSmsConnection(form.provider_type);
+  const switchType = (type: string) => setForm(f => ({...blankFor(type),title:f.title||''}));
 
   const handleSave = async () => {
     if (!secureEndpoint(form.api_url || '')) {
@@ -57,6 +63,9 @@ export function ProviderForm({ provider, initialVendor, onSave, onCancel }: {
       return;
     }
     if (!form.title?.trim()) { toast.error('عنوان الزامی است'); return; }
+    if(expanded&&(!method||!credentialPresent('api_key')||(method.username&&!credentialPresent('username'))||!/^\d{3,32}$/.test(form.line_number||''))){
+      toast.error('کلید API، شماره خط و در صورت نیاز نام کاربری را وارد کنید');return;
+    }
     if ((isRahyab || isRahyabRest) && !credentialPresent('username') && !credentialPresent('token')) {
       toast.error('نام کاربری یا توکن الزامی است'); return;
     }
@@ -69,12 +78,12 @@ export function ProviderForm({ provider, initialVendor, onSave, onCancel }: {
       title: form.title,
       provider_name: form.provider_name || '',
       provider_type: form.provider_type || 'rest',
-      api_url: form.api_url || '',
+      api_url: expanded ? method!.origin : form.api_url || '',
       line_number: form.line_number || '',
       sender_number: form.sender_number || '',
       is_active: form.is_active ?? false,
-      is_public_gateway: form.is_public_gateway ?? false,
-      is_default: form.is_default ?? false,
+      is_public_gateway: expanded ? false : form.is_public_gateway ?? false,
+      is_default: expanded ? false : form.is_default ?? false,
       ...writeOnlyCredentialPatch(SMS_CREDENTIAL_FIELDS, form, clearFields, Boolean(form.id)),
     };
 
@@ -104,11 +113,11 @@ export function ProviderForm({ provider, initialVendor, onSave, onCancel }: {
       <div>
         <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-2">سرویس‌دهنده *</label>
         <div className="flex flex-wrap gap-2 mb-4">
-          {[{key:'sms.ir',label:'SMS.ir'},{key:'rahyab',label:'رهیاب رایان'}].map(vendor => <button key={vendor.key} type="button" aria-pressed={selectedVendor===vendor.key} disabled={!!form.id || !!initialVendor} onClick={() => {setSelectedVendor(vendor.key); switchType(vendor.key==='rahyab'?'rahyab':'rest');}} className={`px-4 py-2 rounded-xl border text-sm ${selectedVendor===vendor.key?'border-green-500 text-green-600 dark:text-green-400':'border-gray-200 dark:border-gray-600'}`}>{vendor.label}</button>)}
+          {SMS_VENDORS.map(vendor => <button key={vendor.key} type="button" aria-pressed={selectedVendor===vendor.key} disabled={!!form.id || !!initialVendor} onClick={() => {setSelectedVendor(vendor.key); switchType(SMS_CONNECTIONS.find(c=>c.vendor===vendor.key)?.type||'rest');}} className={`px-4 py-2 rounded-xl border text-sm ${selectedVendor===vendor.key?'border-green-500 text-green-600 dark:text-green-400':'border-gray-200 dark:border-gray-600'}`}>{vendor.label}</button>)}
         </div>
         <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-2">روش اتصال *</label>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {PROVIDER_TYPES.filter(pt => form.id ? pt.key === form.provider_type : selectedVendor === 'rahyab' ? pt.key === 'rahyab' || pt.key === 'rahyab_rest' : pt.key === 'rest').map(pt => (
+          {SMS_CONNECTIONS.filter(c=>form.id?c.type===form.provider_type:c.vendor===selectedVendor).map(c=>({key:c.type,label:c.method,desc:c.origin})).map(pt => (
             <button key={pt.key} type="button"
               onClick={() => !form.id && switchType(pt.key)}
               disabled={!!form.id}
@@ -131,7 +140,7 @@ export function ProviderForm({ provider, initialVendor, onSave, onCancel }: {
       </div>
 
       {/* REST fields (sms.ir only — not shown for rahyab SOAP or rahyab REST) */}
-      {!isRahyab && !isRahyabRest && (
+      {!isRahyab && !isRahyabRest && !expanded && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="md:col-span-2">
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">کلید API (X-API-KEY) *</label>
@@ -167,6 +176,23 @@ export function ProviderForm({ provider, initialVendor, onSave, onCancel }: {
         </div>
       )}
 
+      {expanded && method && <div className="space-y-4 rounded-xl border border-gray-200 dark:border-gray-600 p-4">
+        <p className="text-xs text-gray-500 dark:text-gray-400">هر اتصال اعتبارنامه مستقل دارد؛ ابتدا ذخیره و در «تست سامانه» آزمایش کنید. فعال‌سازی فقط برای گروه‌بندی اعلان‌های عادی است؛ ورود پیامکی و درگاه پیش‌فرض فعلاً از اتصال فعلی استفاده می‌کنند.</p>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label className="block text-xs text-gray-600 dark:text-gray-300">کلید API *
+            <input className={inp} type="password" autoComplete="new-password" dir="ltr" disabled={clearFields.has('api_key')} value={form.api_key||''} onChange={e=>set('api_key',e.target.value)} placeholder={form.api_key_configured?'کلید موجود است':'کلید جدید'} />{clearControl('api_key')}
+          </label>
+          {method.username&&<label className="block text-xs text-gray-600 dark:text-gray-300">نام کاربری *
+            <input className={inp} type="password" autoComplete="off" dir="ltr" disabled={clearFields.has('username')} value={form.username||''} onChange={e=>set('username',e.target.value)} placeholder={form.username_configured?'نام کاربری موجود است':'نام کاربری'} />{clearControl('username')}
+          </label>}
+          <label className="block text-xs text-gray-600 dark:text-gray-300">شماره خط ارسال *
+            <input className={inp} dir="ltr" inputMode="numeric" value={form.line_number||''} onChange={e=>set('line_number',e.target.value)} />
+          </label>
+          <label className="block text-xs text-gray-600 dark:text-gray-300">آدرس رسمی (ثابت)
+            <input className={inp} dir="ltr" readOnly value={method.origin} />
+          </label>
+        </div>
+      </div>}
       {/* Rahyab SOAP fields */}
       {isRahyab && (
         <div className="space-y-4">
@@ -273,7 +299,7 @@ export function ProviderForm({ provider, initialVendor, onSave, onCancel }: {
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-4">
+      {!expanded&&<div className="flex flex-wrap gap-4">
         <div className="flex items-center gap-3 bg-gray-50 dark:bg-gray-700 rounded-xl px-4 py-2.5">
           <span className="text-sm text-gray-600 dark:text-gray-300">درگاه عمومی</span>
           <Toggle value={!!form.is_public_gateway} onChange={v => set('is_public_gateway', v)} color="bg-blue-500" />
@@ -282,7 +308,7 @@ export function ProviderForm({ provider, initialVendor, onSave, onCancel }: {
           <span className="text-sm text-gray-600 dark:text-gray-300">سرویس‌دهنده پیش‌فرض</span>
           <Toggle value={!!form.is_default} onChange={v => set('is_default', v)} color="bg-amber-500" />
         </div>
-      </div>
+      </div>}
 
       <div className="flex gap-3 pt-1">
         <button onClick={handleSave} disabled={saving}

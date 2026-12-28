@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 import type { SmsProvider } from './types';
 import { ProviderForm } from './ProviderForm';
 import { groupSmsConnections, smsMethod } from './providerCatalog';
+import { SMS_VENDORS,isNewSmsConnection } from './connectionCatalog';
 
 function PhoneLoginProviderCard({ providers }: { providers: SmsProvider[] }) {
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
@@ -32,7 +33,7 @@ function PhoneLoginProviderCard({ providers }: { providers: SmsProvider[] }) {
 
   useEffect(() => { load(); }, [load]);
 
-  const activeProviders = providers.filter(p => p.is_active);
+  const activeProviders = providers.filter(p => p.is_active && !isNewSmsConnection(p.provider_type));
   const selectedProvider = providers.find(p => p.id === selectedProviderId);
   const selectedIsActive = selectedProvider?.is_active === true;
 
@@ -180,7 +181,7 @@ export function ProvidersTab() {
           <section key={group.key} className="rounded-2xl border border-gray-200 dark:border-gray-700 p-3 sm:p-5 space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h4 className="font-semibold text-gray-800 dark:text-white">{group.label} <span className="text-xs font-normal text-gray-500">({group.connections.length} اتصال)</span></h4>
-              {(group.key === 'rahyab' || group.key === 'sms.ir') && <button type="button" onClick={() => { setNewVendor(group.key); setEditing('new'); }} className="text-sm text-green-600 dark:text-green-400 flex items-center gap-1"><Plus className="w-4 h-4" />افزودن روش اتصال</button>}
+              {SMS_VENDORS.some(v=>v.key===group.key) && <button type="button" onClick={() => { setNewVendor(group.key); setEditing('new'); }} className="text-sm text-green-600 dark:text-green-400 flex items-center gap-1"><Plus className="w-4 h-4" />افزودن روش اتصال</button>}
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {group.connections.map(p => (
@@ -225,7 +226,7 @@ export function ProvidersTab() {
 
             <div className="flex flex-wrap gap-2 mt-3">
               <span className={`text-xs px-2.5 py-1 rounded-full font-medium ${p.provider_type === 'rahyab' ? 'bg-teal-100 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300' : p.provider_type === 'rahyab_rest' ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300' : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400'}`}>
-                {p.provider_type === 'rahyab' ? 'رهیاب رایان SOAP' : p.provider_type === 'rahyab_rest' ? 'رهیاب رایان REST' : 'REST API'}
+                {smsMethod(p)}
               </span>
               <span className={`text-xs px-2.5 py-1 rounded-full font-medium ${p.is_active ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400' : 'bg-gray-100 dark:bg-gray-700 text-gray-500'}`}>
                 {p.is_active ? 'فعال' : 'غیرفعال'}

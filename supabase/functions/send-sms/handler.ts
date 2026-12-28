@@ -7,6 +7,9 @@ import { requireFullAuthAccess, deniedResponse } from "../_shared/requireFullAut
 import { isValidPhone, normalizePhone } from "./phone.ts";
 import { handleDispatchMode, handleExternalMode } from "./requestModes.ts";
 import { evaluateSmsDeliveryPolicy, loadSmsDeliveryPolicy, queueDeferredSms } from "../_shared/smsDeliveryPolicy.ts";
+import { handleProviderTest } from "./providerTest.ts";
+import { invokeCoreSms,type RuntimeConnection } from "../_shared/smsProviders/providerRuntime.ts";
+import { isSupportedSmsVendorType,isNewSmsVendorType } from "../_shared/smsProviders/providerHttp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -99,6 +102,11 @@ export async function handleSendSms(req: Request): Promise<Response> {
     receiptClient = fullAuth.userClient;
   }
 
+  // A separate bounded, admin-only operation path. Legacy OTP/dispatch behavior is unchanged.
+  if(new URL(req.url).searchParams.get("provider_test")==="1"){
+    if(schedulerCaller||caller.userId==="service"||!caller.isAdmin||!receiptClient)return deniedResponse();
+    return handleProviderTest(req,adminClient(),receiptClient,caller.userId);
+  }
   // Internal dispatch/external modes re-enter the same authorized send handler.
   // The Database gateway may not host Functions in split deployments.
   const sendRequest = (_url: string, init: RequestInit) =>
@@ -319,9 +327,32 @@ export async function handleSendSms(req: Request): Promise<Response> {
     if ((p.api_url || p.provider_type === "rahyab") && !secureEndpoint(p.api_url)) {
       return json({ ok: false, error: "SMS_HTTPS_REQUIRED" }, 400);
     }
+
     if (deliveryLookupCtx && p.provider_type !== "rahyab_rest") {
-      return json({ ok: false, errorCode: "DELIVERY_LOOKUP_UNSUPPORTED" }, 400);
+      if(!isSupportedSmsVendorType(p.provider_type))return json({ok:false,errorCode:"DELIVERY_LOOKUP_UNSUPPORTED"},400);
+      const result=await invokeCoreSms(p as RuntimeConnection,"delivery",{messageId:deliveryLookupCtx.providerMessageId},req.signal);
+      const state=result.status;
+      const deliveryStatus= !result.ok?"unknown":state==="delivered"?"delivered":["failed","undelivered","delivery-failure","send-failure","not_delivered","carrier_failed","system-error","rejected"].includes(state)?"not_delivered":state==="blocked"||state==="blacklist"?"blocked":["queued","scheduled","pending","processing","carrier","operator-sent","sent","in-queue"].includes(state)?"pending":"unknown";
+      const now=new Date().toISOString();
+      const code=typeof result.code==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(result.code)?result.code:null;
+      const {error}=await supabase.from("sms_dispatch_logs").update({delivery_status:deliveryStatus,delivery_code:code,delivery_checked_at:now}).eq("id",deliveryLookupCtx.logId);
+      if(error)return json({ok:false,errorCode:"DELIVERY_SAVE_FAILED"},503);
+      return json({ok:deliveryStatus==="delivered",deliveryStatus,deliveryCode:code,deliveryCheckedAt:now});
     }
+    // New vendor profiles are opt-in only for ordinary per-recipient group routing;
+    // no OTP, default/public gateway or automatic fallback is introduced.
+    if(isNewSmsVendorType(p.provider_type)){
+      if(isAuthOtp||caller.userId!=="service"||mode!=="send")return json({ok:false,errorCode:"SMS_PROVIDER_ROUTE_NOT_ENABLED"},403);
+      if(!providerId||!Array.isArray(body.mobiles)||body.mobiles.length!==1||typeof body.mobiles[0]!=="string"||!isValidPhone(body.mobiles[0])||typeof body.message!=="string"||body.messageTexts!==undefined||body.sendDateTime!=null)
+        return json({ok:false,errorCode:"SMS_PROVIDER_SINGLE_SEND_REQUIRED"},400);
+      const mobile=normalizePhone(body.mobiles[0]);
+      const result=await invokeCoreSms(p as RuntimeConnection,"send",{phone:"0"+mobile.slice(2),message:body.message,requestId:crypto.randomUUID()},req.signal);
+      if(result.ok&&result.status==="accepted"&&result.messageId)return json({ok:true,sent:1,messageIds:[result.messageId],returnIds:[result.messageId]});
+      // A transport or application ambiguity must never become a retryable failure.
+      const definiteRejection=result.status==="rejected";
+      return json({ok:false,status:definiteRejection?"failed":"unknown",errorCode:definiteRejection?"SMS_PROVIDER_REJECTED":"DELIVERY_OUTCOME_UNKNOWN"},definiteRejection?400:503);
+    }
+    if(!isSupportedSmsVendorType(p.provider_type))return json({ok:false,errorCode:"SMS_PROVIDER_TYPE_UNSUPPORTED"},400);
 
     // ── Route to Rahyab REST if provider_type === 'rahyab_rest' ─────────
     if (p.provider_type === "rahyab_rest") {

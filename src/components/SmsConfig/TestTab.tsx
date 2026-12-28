@@ -6,9 +6,11 @@ import { DebugLog, RequestLogPanel } from '../RahyabConfigPanel';
 import type { SmsProvider, TestStatus, RahyabTestCard } from './types';
 import { inp, RAHYAB_TESTS, RAHYAB_REST_TESTS, DELIVERY_STATUS } from './types';
 import { groupSmsConnections, smsMethod } from './providerCatalog';
+import { ProviderTools } from './ProviderTools';
+import { isNewSmsConnection } from './connectionCatalog';
 
 export function TestTab() {
-  const [providers, setProviders] = useState<Pick<SmsProvider, 'id' | 'title' | 'provider_type' | 'provider_name' | 'is_default' | 'line_number'>[]>([]);
+  const [providers, setProviders] = useState<Pick<SmsProvider, 'id' | 'title' | 'provider_type' | 'provider_name' | 'is_default' | 'line_number' | 'is_active'>[]>([]);
   const [selectedProvider, setSelectedProvider] = useState<string>('');
   const [testPhone, setTestPhone] = useState('');
   const [testMessage, setTestMessage] = useState('این یک پیامک آزمایشی از سامانه است.');
@@ -38,9 +40,9 @@ export function TestTab() {
   const isRahyabRestProvider = selectedProviderObj?.provider_type === 'rahyab_rest';
 
   useEffect(() => {
-    supabase.from('sms_providers').select('id,title,provider_type,provider_name,is_default,line_number').eq('is_active', true).order('created_at')
+    supabase.from('sms_providers').select('id,title,provider_type,provider_name,is_default,line_number,is_active').order('created_at')
       .then(({ data }) => {
-        const list = data || [];
+        const list = (data || []).filter(p=>p.is_active||isNewSmsConnection(p.provider_type));
         setProviders(list);
         const def = list.find(p => p.is_default) || list[0];
         if (def) setSelectedProvider(def.id);
@@ -342,6 +344,7 @@ export function TestTab() {
         )}
       </div>
 
+      {selectedProviderObj&&<ProviderTools key={selectedProviderObj.id} provider={selectedProviderObj} />}
       {isRahyabProvider && (
         <>
           <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-5 space-y-3">
@@ -576,7 +579,7 @@ export function TestTab() {
         </>
       )}
 
-      {!isRahyabProvider && !isRahyabRestProvider && (
+      {!isRahyabProvider && !isRahyabRestProvider && !isNewSmsConnection(selectedProviderObj?.provider_type) && (
         <>
           <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-5 space-y-3">
             <div className="flex items-center justify-between">
