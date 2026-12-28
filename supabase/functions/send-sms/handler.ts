@@ -1,3 +1,6 @@
+import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
+import { recordAccessDenial } from "../_shared/accessDenialAudit.ts";
+import { authorizeSmsMode, matchesSmsModeProvider } from "./modeAccess.ts";
 import { handleRahyab } from "../rahyab-sms/handler.ts";
 import { dispatchLocalSms } from "../_shared/localSms.ts";
 import { smsFetch, secureEndpoint } from "../_shared/smsTransport.ts";
@@ -117,14 +120,20 @@ export async function handleSendSms(req: Request): Promise<Response> {
   try {
     const supabase = adminClient();
 
-    const body = await req.json();
+    const parsedBody = await boundedBusinessJson(req, 256 * 1024);
+    if (!parsedBody.ok) return json({ ok: false, errorCode: "INVALID_REQUEST" }, parsedBody.status);
+    const body = parsedBody.value as Record<string, any>;
+    const modeAccess = authorizeSmsMode(body.mode, caller, schedulerCaller);
+    if (!modeAccess.ok) {
+      if (modeAccess.status === 403 && caller.userId !== "service") await recordAccessDenial(req,caller.userId,"SMS_MODE_DENIED");
+      return json({ ok: false, errorCode: modeAccess.code }, modeAccess.status);
+    }
     // Deferred-delivery markers are created by trusted server workers, never a browser caller.
     if (caller.userId !== "service" &&
         (body.bypassDeliveryPolicy === true || body.context?.sms_policy_deferred_delivery === true)) {
       return json({ ok: false, errorCode: "SERVER_MANAGED_DELIVERY_POLICY" }, 403);
     }
-    let mode: string = body.mode || "send";
-    if (schedulerCaller && mode !== 'recurring_delivery') return json({ ok: false, errorCode: 'SCHEDULER_MODE_ONLY' }, 403);
+    let mode: string = modeAccess.mode;
     if (mode === "retry_meeting_sms") {
       if (caller.userId === "service" || typeof body.logId !== "string" || typeof body.meetingId !== "string") return deniedResponse();
       const { data: retry, error } = await supabase.rpc("resolve_failed_meeting_sms_v1", {
@@ -324,6 +333,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
     }
 
     const p = providers[0];
+    if (!matchesSmsModeProvider(mode, p.provider_type)) return json({ ok: false, errorCode: "SMS_PROVIDER_MODE_MISMATCH" }, 400);
     if ((p.api_url || p.provider_type === "rahyab") && !secureEndpoint(p.api_url)) {
       return json({ ok: false, error: "SMS_HTTPS_REQUIRED" }, 400);
     }
