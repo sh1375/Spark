@@ -443,15 +443,29 @@ test('scanner client accepts historical CVDs but rejects malformed proofs and TL
     sha256: Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex'),
   };
   let reply = proof;
+  // The actual Edge worker receives only public TLS trust data via environment,
+  // not a sibling file. Exercise that interface with a synthetic CA and mock
+  // transport; no genuine certificate or network access is required here.
+  const fixtureCA = '-----BEGIN CERTIFICATE-----\nZml4dHVyZQ==\n-----END CERTIFICATE-----\n';
+  const env = {
+    SPARK_SCANNER_HOST: 'spark-scan-1',
+    SPARK_SCANNER_CA_B64: Buffer.from(fixtureCA).toString('base64'),
+  };
   vm.runInNewContext(code, {
     module,
     crypto,
     performance,
     Uint8Array,
+    ArrayBuffer,
+    atob,
     AbortSignal,
     Deno: {
-      readTextFile: async () => JSON.stringify({ host: 'spark-scan-1', ca: 'test' }),
-      createHttpClient: () => ({ close() {} }),
+      env: { get: (name) => env[name] },
+      createHttpClient: ({caCerts}) => {
+        assert.equal(caCerts.length, 1);
+        assert.equal(caCerts[0], fixtureCA);
+        return { close() {} };
+      },
     },
     fetch: async () => {
       if (!reply) throw new Error('test');
@@ -477,6 +491,9 @@ test('scanner client accepts historical CVDs but rejects malformed proofs and TL
     reply = result;
     assert.equal(await call(), 'unavailable');
   }
+  reply = proof;
+  delete env.SPARK_SCANNER_CA_B64;
+  assert.equal(await call(), 'unavailable');
 });
 
 test('effective settings and admin errors expose only allowlisted data', async () => {
