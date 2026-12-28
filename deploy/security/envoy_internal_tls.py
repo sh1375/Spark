@@ -74,16 +74,59 @@ def stage_auth_cluster(text):
         raise ValueError("Unexpected or already encrypted Auth cluster")
     return pattern.sub(lambda m: once(m.group(),"    name: auth\n","    name: auth\n"+AUTH_CLUSTER_TLS),text,count=1)
 
+# Storage has no native HTTPS listener in the pinned Storage image. The
+# staged TLS proxy shares its network namespace; the raw HTTP listener is
+# bound to 127.0.0.1 and never reached across the Docker network.
+STORAGE_CLUSTER_TLS="""    transport_socket:
+      name: envoy.transport_sockets.tls
+      typed_config:
+        '@type': type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext
+        sni: storage
+        common_tls_context:
+          tls_params:
+            tls_minimum_protocol_version: TLSv1_2
+            tls_maximum_protocol_version: TLSv1_3
+            cipher_suites:
+              - ECDHE-ECDSA-AES128-GCM-SHA256
+              - ECDHE-ECDSA-AES256-GCM-SHA384
+              - ECDHE-RSA-AES128-GCM-SHA256
+              - ECDHE-RSA-AES256-GCM-SHA384
+          validation_context:
+            trusted_ca:
+              filename: /etc/envoy/spark-storage-trust/ca.crt
+            match_typed_subject_alt_names:
+              - san_type: DNS
+                matcher:
+                  exact: storage
+"""
+
+def stage_storage_cluster(text):
+    pattern=re.compile(r"(?ms)^  - '@type': type\.googleapis\.com/envoy\.config\.cluster\.v3\.Cluster\n    name: storage\n.*?(?=^  - |\Z)")
+    found=list(pattern.finditer(text))
+    if len(found)!=1 or any(x in found[0].group() for x in ("transport_socket:","transport_socket_matches:")):
+        raise ValueError("Unexpected or already encrypted Storage cluster")
+    def replace(match):
+        cluster=match.group()
+        if cluster.count("socket_address:")!=1:
+            raise ValueError("Unexpected Storage cluster destination count")
+        cluster=once(cluster,"                    address: storage\n                    port_value: 5000\n",
+                     "                    address: storage\n                    port_value: 5443\n")
+        return once(cluster,"    name: storage\n","    name: storage\n"+STORAGE_CLUSTER_TLS)
+    return pattern.sub(replace,text,count=1)
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('source',type=pathlib.Path)
     parser.add_argument('destination',type=pathlib.Path)
-    parser.add_argument('--auth-upstream',action='store_true')
+    modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--auth-upstream',action='store_true')
+    modes.add_argument('--storage-upstream',action='store_true')
     args=parser.parse_args()
     try:
         # Never silently overwrite or follow a destination link.
         source=args.source.read_text(encoding='utf-8')
-        result=stage_auth_cluster(source) if args.auth_upstream else stage(source)
+        result=(stage_auth_cluster(source) if args.auth_upstream else
+                stage_storage_cluster(source) if args.storage_upstream else stage(source))
         with args.destination.open('x',encoding='utf-8') as stream: stream.write(result)
     except (OSError,ValueError) as err:
         print('REFUSED: '+str(err),file=sys.stderr)

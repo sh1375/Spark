@@ -54,3 +54,38 @@ class TlsStageTest(unittest.TestCase):
         self.assertEqual(out.count("transport_socket:"),1)
         self.assertTrue(out.endswith(raw[raw.index("  - '@type'",raw.index("name: auth")):]))
         with self.assertRaises(ValueError):tls.stage_auth_cluster(out)
+
+    def test_storage_upstream_preserves_other_clusters_and_health_check(self):
+        raw="""resources:
+  - '@type': type.googleapis.com/envoy.config.cluster.v3.Cluster
+    name: storage
+    load_assignment:
+      cluster_name: storage
+      endpoints:
+        - lb_endpoints:
+            - endpoint:
+                address:
+                  socket_address:
+                    address: storage
+                    port_value: 5000
+    health_checks:
+      - http_health_check:
+          path: /status
+  - '@type': type.googleapis.com/envoy.config.cluster.v3.Cluster
+    name: realtime
+    connect_timeout: 5s
+"""
+        out=tls.stage_storage_cluster(raw)
+        self.assertIn("port_value: 5443",out)
+        self.assertIn("sni: storage",out)
+        self.assertIn("exact: storage",out)
+        self.assertIn("/etc/envoy/spark-storage-trust/ca.crt",out)
+        self.assertIn("path: /status",out)
+        self.assertTrue(out.endswith(raw[raw.index("  - '@type'",raw.index("name: storage")):]))
+        self.assertNotIn("port_value: 5000",out)
+        for bad in [out,raw.replace("port_value: 5000","port_value: 5001"),
+                    raw.replace("address: storage","address: elsewhere"),
+                    raw.replace("load_assignment:", "transport_socket_matches: []\n    load_assignment:"),
+                    raw.replace("path: /status","path: /status\n                  socket_address: {}")]:
+            with self.assertRaises(ValueError):
+                tls.stage_storage_cluster(bad)

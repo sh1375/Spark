@@ -1,0 +1,91 @@
+name: ASVS L2 grouped infrastructure candidate
+on:
+  push:
+    branches: ['fix/asvs-l2-infra-batch-20261228']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  storage-transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m unittest discover -s tests/audit -p test_envoy_internal_tls.py
+          bash -n tests/audit/storage_tls_runtime.sh
+      - run: |
+          tmp="$(mktemp -d)"
+          cat >"$tmp/base.yml" <<'YAML'
+          services:
+            storage:
+              image: supabase/storage-api:v1.112.8
+            api-gw:
+              image: envoyproxy/envoy:v1.39.6
+          YAML
+          export SPARK_STORAGE_TLS_ENVOY_IMAGE=envoyproxy/envoy:v1.39.6
+          export SPARK_STORAGE_TLS_UID=65532 SPARK_STORAGE_TLS_GID=65532
+          export SPARK_STORAGE_TLS_CONFIG=/test/sidecar.yaml SPARK_STORAGE_TLS_CERT=/test/service.crt SPARK_STORAGE_TLS_KEY=/test/service.key
+          export SPARK_STORAGE_TLS_CDS=/test/cds.yaml SPARK_STORAGE_TLS_CA=/test/ca.crt
+          docker compose -f "$tmp/base.yml" -f deploy/security/docker-compose.storage-internal-tls.yml config --format json | python3 deploy/security/storage_tls_preflight.py
+          docker compose -f "$tmp/base.yml" -f deploy/security/docker-compose.storage-internal-tls.yml config --format json | python3 -c 'import json,sys; x=json.load(sys.stdin);x["services"]["storage"]["ports"]=[{"published":"5000","target":5000}];json.dump(x,sys.stdout)' | (! python3 deploy/security/storage_tls_preflight.py)
+      - run: |
+          docker pull envoyproxy/envoy:v1.39.6
+          docker pull python:3.13-slim
+          bash tests/audit/storage_tls_runtime.sh
+      - run: |
+          docker pull supabase/postgres:17.6.1.136
+          docker pull supabase/storage-api:v1.112.8
+          bash -n tests/audit/storage_tls_native_runtime.sh
+          bash tests/audit/storage_tls_native_runtime.sh
+  source-and-edge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: |
+          node --test tests/audit/healthLeastPrivilege.test.ts tests/spark/aiPolicy.test.ts
+          python3 deploy/security/check_edge_env_scope.py
+      - run: bash tests/audit/edge_worker_env_runtime.sh
+  database-and-postgrest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: synthetic-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify fixed schema probe and grants on PostgreSQL
+        run: PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2HealthProbe.sql
+      - name: Verify exact anon JWT GET and denial in PostgREST v14.18
+        run: bash tests/audit/health_postgrest_runtime.sh
+  source-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          bash -n deploy/spark-cli/lib/airgap-runtime.sh
+          bash -n deploy/spark-cli/lib/installation-universal-base.sh
+          python3 tests/audit/test_nginx_tls_policy.py
+          PYTHONPATH=deploy/spark-cli python3 deploy/spark-cli/tests/test_reverse_proxy_frontend_headers.py
