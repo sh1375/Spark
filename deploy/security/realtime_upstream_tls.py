@@ -37,8 +37,9 @@ def stage(text):
         if any(s in c for s in ("transport_socket:","transport_socket_matches:")) or c.count("socket_address:")!=1:
             raise ValueError("Unexpected existing Realtime transport")
         raw="                    address: realtime\n                    port_value: 4000\n"
-        if c.count(raw)!=1:
-            raise ValueError("Unexpected Realtime upstream endpoint")
+        if c.count(raw)!=1 or c.count("    type: STRICT_DNS\n")!=1 or "dns_lookup_family:" in c:
+            raise ValueError("Unexpected Realtime upstream endpoint/DNS policy")
+        c=c.replace("    type: STRICT_DNS\n","    type: STRICT_DNS\n    dns_lookup_family: V4_ONLY\n",1)
         return c.replace(raw,"                    address: realtime-tls\n                    port_value: 5444\n",1).replace("    name: realtime\n","    name: realtime\n"+TLS,1)
     return pattern.sub(replace,text,count=1)
 if __name__=="__main__":

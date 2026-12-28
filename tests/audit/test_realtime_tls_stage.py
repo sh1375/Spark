@@ -29,6 +29,7 @@ class RealtimeStage(unittest.TestCase):
         out=rt.stage(raw)
         self.assertIn("address: realtime-tls\n                    port_value: 5444",out)
         self.assertIn("exact: realtime-tls",out)
+        self.assertIn("dns_lookup_family: V4_ONLY",out)
         self.assertIn("/etc/envoy/spark-realtime-trust/ca.crt",out)
         self.assertIn("path: /health",out)
         self.assertTrue(out.endswith(raw[raw.index("  - '@type'",raw.index("name: realtime")):]))
@@ -36,6 +37,6 @@ class RealtimeStage(unittest.TestCase):
     def test_refuse_unsupported_shapes(self):
         for bad in (rt.stage(raw),raw.replace("port_value: 4000","port_value: 4001"),
                     raw.replace("load_assignment:", "transport_socket_matches: []\n    load_assignment:"),
-                    raw.replace("address: realtime","address: elsewhere")):
+                    raw.replace("address: realtime","address: elsewhere"),raw.replace("type: STRICT_DNS","type: STRICT_DNS\n    dns_lookup_family: ALL")):
             with self.assertRaises(ValueError):rt.stage(bad)
 if __name__=="__main__":unittest.main()

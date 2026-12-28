@@ -18,7 +18,7 @@ def check(c):
     require(rt.get("restart")=="no" and owner.get("restart")=="no")
     require(rt["entrypoint"]==["/bin/sh","/spark-realtime-gate.sh"] and rt["command"]==["/app/bin/server"])
     require(rt["depends_on"]["realtime-tls"]["condition"]=="service_started")
-    require(str(rt["environment"]["PORT"])=="4000")
+    require(str(rt["environment"]["PORT"])=="4000" and rt["environment"]["REALTIME_IP_VERSION"]=="ipv4")
     require(rt["environment"]["GEN_RPC_SOCKET_IP"]=="127.0.0.1" and rt["environment"]["CLUSTER_STRATEGIES"]=="")
     require(owner.get("pull_policy")=="never" and owner.get("read_only") is True)
     require(re.fullmatch(r"[1-9][0-9]*:[1-9][0-9]*",owner.get("user","")))

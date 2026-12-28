@@ -28,6 +28,9 @@ services:
     cap_drop: ["NET_ADMIN"]
     environment:
       PORT: 4000
+      # This candidate deliberately uses an IPv4 TLS/loopback listener. The
+      # inet firewall still denies raw IPv6 ingress in dual-stack networks.
+      REALTIME_IP_VERSION: "ipv4"
       GEN_RPC_SOCKET_IP: "127.0.0.1"
       CLUSTER_STRATEGIES: ""
     volumes:
