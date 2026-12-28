@@ -1,3 +1,7 @@
+import { diagnosticUrl, diagnosticForm, readProviderText, providerError, receiptId, providerCost } from "./legacyRestDiagnostics.ts";
+import { parseRahyabRestResult } from "../_shared/smsProviders/rahyab.ts";
+import { parseSmsIrResult } from "../_shared/smsProviders/smsir.ts";
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import { authorizeBrowserSms } from "./browserScope.ts";
 import { smsQuery } from "../_shared/operationQuery.ts";
 import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
@@ -204,7 +208,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
         return json({
           ok: false,
           errorCode: "SMS_LOG_CLEAR_FAILED",
-          error: clearError.message,
+          error: "پاک‌سازی گزارش پیامک ممکن نشد", incidentId: reportEdgeFailure("send-sms","RPC_FAILED"),
         }, 500);
       }
 
@@ -290,12 +294,12 @@ export async function handleSendSms(req: Request): Promise<Response> {
             deliveryMode: policy.mode,
           });
         }
-      } catch (policyError) {
+      } catch {
         return json({
           ok: false,
           status: "failed",
           errorCode: "SMS_DELIVERY_POLICY_ERROR",
-          error: policyError instanceof Error ? policyError.message : String(policyError),
+          error: "سیاست ارسال پیامک قابل بررسی نیست", incidentId: reportEdgeFailure("send-sms","RPC_FAILED"),
         }, 500);
       }
     }
@@ -395,14 +399,12 @@ export async function handleSendSms(req: Request): Promise<Response> {
 
       const fromNumber = p.line_number?.trim() || "";
 
-      const maskVal = (v: string) => (!v || v.length <= 4) ? "***" : "***" + v.slice(-4);
-      const maskPhone = (v: string) => (!v || v.length <= 4) ? "***" : v.slice(0, 3) + "****" + v.slice(-4);
 
       type DebugEntry = {
         soapAction: string; url: string;
         requestHeaders: Record<string, string>; requestBody: string;
         requestTimestamp: string; durationMs: number;
-        responseStatus?: number; responseBody?: string;
+        responseStatus?: number;
         parsedResult?: string; error?: string;
       };
 
@@ -419,7 +421,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
         try {
           let fetchUrl = url;
           const fetchOpts: RequestInit = {
-            method, signal: AbortSignal.any([controller.signal, req.signal]),
+            method, cache:"no-store", signal: AbortSignal.any([controller.signal, req.signal]),
             headers: { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" },
           };
           if (method === "GET" && Object.keys(params).length) {
@@ -428,47 +430,40 @@ export async function handleSendSms(req: Request): Promise<Response> {
             fetchOpts.body = new URLSearchParams(params).toString();
           }
           const res = await smsFetch(fetchUrl, fetchOpts);
-          clearTimeout(timer);
-          const text = await res.text();
+          const text = await readProviderText(res);
+          if(text===null) return {ok:false,status:res.status,body:"",durationMs:Date.now()-t0,t0,error:providerError("")};
           return { ok: res.ok, status: res.status, body: text, durationMs: Date.now() - t0, t0 };
-        } catch (e: unknown) {
-          clearTimeout(timer);
-          const msg = (e instanceof Error && (e as Error & { name?: string }).name === "AbortError")
-            ? `اتصال timeout شد (${restTimeoutMs}ms)`
-            : (e instanceof Error ? e.message : String(e));
+        } catch {
+          reportEdgeFailure("send-sms","UNEXPECTED_FAILURE");
+          const msg=providerError(controller.signal.aborted||req.signal.aborted?"timeout":"");
           return { ok: false, status: 0, body: "", durationMs: Date.now() - t0, t0, error: msg };
-        }
+        } finally {clearTimeout(timer);}
       };
 
       const buildEntry = (
         label: string, url: string, method: string,
-        maskedParams: Record<string, string>,
+        params: Record<string, string>,
         r: { ok: boolean; status: number; body: string; durationMs: number; t0: number; error?: string },
       ): DebugEntry => ({
         soapAction: `${method} ${label}`,
-        url,
+        url: diagnosticUrl(url,label),
         requestHeaders: method === "POST" ? { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" } : {},
-        requestBody: new URLSearchParams(maskedParams).toString(),
+        requestBody: diagnosticForm(params),
         requestTimestamp: new Date(r.t0).toISOString(),
         durationMs: r.durationMs,
         responseStatus: r.status || undefined,
-        responseBody: r.body || undefined,
-        parsedResult: r.body?.trim().slice(0, 500) || undefined,
-        error: r.error,
+        parsedResult: JSON.stringify({httpStatus:r.status||null,transportOk:r.ok}),
+        error: r.error || (!r.ok ? providerError("",r.status) : undefined),
       });
 
       // Masked creds for debug log (never expose password/token)
-      const maskedCredsParams = (extra: Record<string, string> = {}): Record<string, string> => ({
-        username: creds.usesToken ? "***token***" : creds.username,
-        password: maskVal(creds.password),
-        ...extra,
-      });
+      const diagnosticCredsParams = (extra: Record<string, string> = {}): Record<string, string> => ({ username:"[redacted]",password:"[redacted]",...extra });
 
       // ── Application-level error detection ─────────────────────────────
       // Rahyab returns "Error! ..." or "!Error ..." for application errors.
       function extractRahyabError(body: string): string | null {
         const t = body.trim();
-        if (/^\s*!?Error\b/i.test(t)) return t;
+        if (/^\s*!?Error\b/i.test(t)) return providerError(t);
         return null;
       }
 
@@ -476,10 +471,9 @@ export async function handleSendSms(req: Request): Promise<Response> {
       // Valid Return ID: all-digit string representing a positive integer.
       // Kept as string to avoid JS number overflow for large IDs.
       function isValidRahyabReturnId(value: string): boolean {
-        if (!/^\d+$/.test(value)) return false;
-        if (value === "0") return false;
-        // Strip leading zeros for comparison; any remaining non-zero digit is valid
-        return value.replace(/^0+/, "").length > 0;
+        if (!/^\d{1,19}$/.test(value)) return false;
+        const normalized=value.replace(/^0+/,"");
+        return normalized.length>0&&(normalized.length<19||normalized<="9223372036854775807");
       }
 
       // ── Send response parser ───────────────────────────────────────────
@@ -493,7 +487,6 @@ export async function handleSendSms(req: Request): Promise<Response> {
         returnIds: string[];
         validReturnIds: string[];
         failedReturnIds: string[];
-        rawResponse: string;
         errorMessage: string | null;
       }
 
@@ -503,11 +496,11 @@ export async function handleSendSms(req: Request): Promise<Response> {
 
         const appError = extractRahyabError(rawResponse);
         if (appError) {
-          return { success: false, status: "error", returnIds: [], validReturnIds: [], failedReturnIds: [], rawResponse, errorMessage: appError };
+          return { success: false, status: "error", returnIds: [], validReturnIds: [], failedReturnIds: [], errorMessage: appError };
         }
 
-        const hasSendOk = /Send\s+OK\.?/i.test(rawResponse);
-        const idsMatch = rawResponse.match(/<ReturnIDs>\s*([\s\S]*?)\s*<\/ReturnIDs>/i);
+        const idsMatch = rawResponse.match(/^Send\s+OK\.?\s*<ReturnIDs>\s*([\s\S]*?)\s*<\/ReturnIDs>\s*$/i);
+        const hasSendOk = !!idsMatch;
         let allIds: string[] = [];
 
         if (idsMatch?.[1]) {
@@ -519,23 +512,24 @@ export async function handleSendSms(req: Request): Promise<Response> {
         const isLegacyNumeric = !hasSendOk && /^\d+$/.test(rawResponse) && rawResponse !== "0";
         if (isLegacyNumeric) allIds = [rawResponse];
 
+        if(allIds.length!==1||allIds.some(id=>id!=="-1"&&!isValidRahyabReturnId(id)))return {success:false,status:"error",returnIds:[],validReturnIds:[],failedReturnIds:[],errorMessage:"پاسخ معتبری از سرویس رهیاب دریافت نشد"};
         const validReturnIds = allIds.filter(isValidRahyabReturnId);
-        const failedReturnIds = allIds.filter(id => !isValidRahyabReturnId(id));
+        const failedReturnIds = allIds.filter(id => id==="-1");
 
         if (!(hasSendOk || isLegacyNumeric)) {
-          return { success: false, status: "error", returnIds: allIds, validReturnIds: [], failedReturnIds: allIds, rawResponse, errorMessage: rawResponse || "پاسخ معتبری از سرویس رهیاب دریافت نشد" };
+          return { success: false, status: "error", returnIds: allIds, validReturnIds: [], failedReturnIds: allIds, errorMessage: "پاسخ معتبری از سرویس رهیاب دریافت نشد" };
         }
 
         if (validReturnIds.length === 0) {
-          return { success: false, status: "error", returnIds: allIds, validReturnIds: [], failedReturnIds: allIds, rawResponse, errorMessage: "Rahyab returned no valid message ID" };
+          return { success: false, status: "error", returnIds: allIds, validReturnIds: [], failedReturnIds: allIds, errorMessage: "Rahyab returned no valid message ID" };
         }
 
         if (failedReturnIds.length > 0) {
           // Some valid, some failed → partial success
-          return { success: true, status: "partial_success", returnIds: allIds, validReturnIds, failedReturnIds, rawResponse, errorMessage: null };
+          return { success: true, status: "partial_success", returnIds: allIds, validReturnIds, failedReturnIds, errorMessage: null };
         }
 
-        return { success: true, status: "success", returnIds: allIds, validReturnIds, failedReturnIds: [], rawResponse, errorMessage: null };
+        return { success: true, status: "success", returnIds: allIds, validReturnIds, failedReturnIds: [], errorMessage: null };
       }
 
       // ── Delivery response parser ───────────────────────────────────────
@@ -571,21 +565,22 @@ export async function handleSendSms(req: Request): Promise<Response> {
 
       function parseRahyabDeliveryResponse(rawBody: string, requestedIds: string[]): {
         ok: boolean; status: RahyabDeliveryOverallStatus; items: RahyabDeliveryItem[];
-        rawResponse: string; errorMessage: string | null;
+        errorMessage: string | null;
       } {
         const raw = rawBody.trim();
         const appError = extractRahyabError(raw);
-        if (appError) return { ok: false, status: "error", items: [], rawResponse: raw, errorMessage: appError };
-        if (!raw) return { ok: false, status: "error", items: [], rawResponse: raw, errorMessage: "پاسخ خالی از سرویس رهیاب" };
+        if (appError) return { ok: false, status: "error", items: [], errorMessage: appError };
+        if (!raw) return { ok: false, status: "error", items: [], errorMessage: "پاسخ خالی از سرویس رهیاب" };
 
         const codes = raw.split(/[;,\s]+/).map(c => c.trim()).filter(Boolean);
+        if(codes.length!==requestedIds.length||codes.some(code=>!["0","2","5","9","-1"].includes(code)))return {ok:false,status:"error",items:[],errorMessage:"پاسخ وضعیت تحویل نامعتبر است"};
         const items: RahyabDeliveryItem[] = codes.map((code, i) => {
           const returnId = requestedIds[i] || `#${i + 1}`;
-          const mapping = DELIVERY_CODE_MAP[code] || { key: "unrecognized", label: `کد ناشناخته: ${code}` };
+          const mapping = DELIVERY_CODE_MAP[code] || { key: "unrecognized", label: "کد ناشناخته" };
           return { returnId, code, statusKey: mapping.key, statusLabel: mapping.label };
         });
         const overallStatus = getRahyabDeliveryOverallStatus(items);
-        return { ok: overallStatus === "delivered", status: overallStatus, items, rawResponse: raw, errorMessage: null };
+        return { ok: overallStatus === "delivered", status: overallStatus, items, errorMessage: null };
       }
 
       // ── Compare large integer strings safely (no Number conversion) ────
@@ -602,21 +597,20 @@ export async function handleSendSms(req: Request): Promise<Response> {
       }
 
       function parseRahyabReceiveXml(rawBody: string, currentLastRowId: string): {
-        ok: boolean; messages: RahyabReceivedSms[]; nextLastRowId: string; rawResponse: string; errorMessage: string | null;
+        ok: boolean; messages: RahyabReceivedSms[]; nextLastRowId: string; errorMessage: string | null;
       } {
         const raw = rawBody.trim();
         const appError = extractRahyabError(raw);
-        if (appError) return { ok: false, messages: [], nextLastRowId: currentLastRowId, rawResponse: raw, errorMessage: appError };
+        if (appError) return { ok: false, messages: [], nextLastRowId: currentLastRowId, errorMessage: appError };
 
         // Truly empty response = no new messages
-        if (!raw) return { ok: true, messages: [], nextLastRowId: currentLastRowId, rawResponse: raw, errorMessage: null };
+        if (!raw) return { ok: true, messages: [], nextLastRowId: currentLastRowId, errorMessage: null };
 
         // Non-empty response must have valid smsBatch root
-        const hasSmsBatchRoot = /<smsBatch(?:\s|>)[\s\S]*<\/smsBatch>/i.test(raw);
+        const hasSmsBatchRoot = parseRahyabRestResult("receive",200,raw,{lastRowId:currentLastRowId}).ok;
         if (!hasSmsBatchRoot) {
           return {
-            ok: false, messages: [], nextLastRowId: currentLastRowId, rawResponse: raw,
-            errorMessage: "پاسخ Receive رهیاب ساختار معتبر smsBatch ندارد",
+            ok: false, messages: [], nextLastRowId: currentLastRowId, errorMessage: "پاسخ Receive رهیاب ساختار معتبر smsBatch ندارد",
           };
         }
 
@@ -636,7 +630,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
           ? validRowIds.reduce((max, id) => comparePositiveIntegerStrings(id, max) > 0 ? id : max, validRowIds[0])
           : currentLastRowId;
 
-        return { ok: true, messages, nextLastRowId, rawResponse: raw, errorMessage: null };
+        return { ok: true, messages, nextLastRowId, errorMessage: null };
       }
 
       // ── GetInfoXML parser ──────────────────────────────────────────────
@@ -647,17 +641,17 @@ export async function handleSendSms(req: Request): Promise<Response> {
       }
 
       function parseRahyabAccountInfoXml(rawBody: string): {
-        ok: boolean; accountInfo: RahyabAccountInfo | null; rawResponse: string; errorMessage: string | null;
+        ok: boolean; accountInfo: RahyabAccountInfo | null; errorMessage: string | null;
       } {
         const raw = rawBody.trim();
         const appError = extractRahyabError(raw);
-        if (appError) return { ok: false, accountInfo: null, rawResponse: raw, errorMessage: appError };
-        if (!raw) return { ok: false, accountInfo: null, rawResponse: raw, errorMessage: "پاسخ معتبری از سرویس رهیاب دریافت نشد" };
+        if (appError) return { ok: false, accountInfo: null, errorMessage: appError };
+        if (!raw) return { ok: false, accountInfo: null, errorMessage: "پاسخ معتبری از سرویس رهیاب دریافت نشد" };
 
         // Must have UserAllInformation root — rejects HTML error pages and partial responses
-        const hasValidRoot = /<UserAllInformation(?:\s|>)[\s\S]*<\/UserAllInformation>/i.test(raw);
+        const hasValidRoot = parseRahyabRestResult("account-info",200,raw).ok;
         if (!hasValidRoot) {
-          return { ok: false, accountInfo: null, rawResponse: raw, errorMessage: "پاسخ GetInfoXML رهیاب ساختار معتبر UserAllInformation ندارد" };
+          return { ok: false, accountInfo: null, errorMessage: "پاسخ GetInfoXML رهیاب ساختار معتبر UserAllInformation ندارد" };
         }
 
         const getTag = (xml: string, tag: string): string => {
@@ -691,7 +685,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
           shortCodes,
         };
 
-        return { ok: true, accountInfo, rawResponse: raw, errorMessage: null };
+        return { ok: true, accountInfo, errorMessage: null };
       }
 
       // ── Shared send execution (used by both production and test) ──────
@@ -700,7 +694,6 @@ export async function handleSendSms(req: Request): Promise<Response> {
         status: "success" | "partial_success" | "error";
         validReturnIds: string[];
         failedReturnIds: string[];
-        rawResponse: string;
         error: string | null;
         errorCode: string | null;
         requestResult: { ok: boolean; status: number; body: string; durationMs: number; t0: number; error?: string };
@@ -718,7 +711,8 @@ export async function handleSendSms(req: Request): Promise<Response> {
           from: fromNumber, to: rahyabTo, farsi: "true", message,
         };
         const r = await callRest(url, params, "POST");
-        const parsed = parseRahyabSendResponse(r.body || "");
+        const parsed = parseRahyabSendResponse(r.ok&&!r.error?r.body:"");
+        const definitive= r.ok&&!r.error&&parseRahyabRestResult("send",r.status,r.body,{expectedRecipients:1}).status==="rejected";
         const ok = !r.error && r.ok && parsed.success;
         const transportError = r.error
           ? (r.error.includes("timeout") ? "PROVIDER_TIMEOUT" : "PROVIDER_TRANSPORT_ERROR")
@@ -728,11 +722,10 @@ export async function handleSendSms(req: Request): Promise<Response> {
           status: ok ? parsed.status : "error",
           validReturnIds: parsed.validReturnIds,
           failedReturnIds: parsed.failedReturnIds,
-          rawResponse: parsed.rawResponse,
           error: ok
             ? null
             : (r.error || (!r.ok && r.status ? `HTTP ${r.status}` : null) || parsed.errorMessage || "ارسال ناموفق"),
-          errorCode: ok ? null : (transportError || (!r.ok && r.status ? "PROVIDER_HTTP_ERROR" : "PROVIDER_REJECTED")),
+          errorCode: ok ? null : (transportError || (!r.ok && r.status>=500 ? "DELIVERY_OUTCOME_UNKNOWN" : !r.ok&&r.status ? "PROVIDER_HTTP_ERROR" : (definitive||parsed.failedReturnIds.length) ? "PROVIDER_REJECTED" : "DELIVERY_OUTCOME_UNKNOWN")),
           requestResult: r,
         };
       }
@@ -745,7 +738,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
         if (r.error || !r.ok) return json({ ok: false, error: r.error || `HTTP ${r.status}`, debug: dbg });
         const ipText = r.body?.trim() || "";
         const appErr = extractRahyabError(ipText);
-        if (appErr) return json({ ok: false, error: appErr, debug: dbg });
+        if (appErr || !parseRahyabRestResult("ip",r.status,ipText).ok) return json({ ok: false, error: appErr || "پاسخ IP سرویس نامعتبر است", debug: dbg });
         return json({ ok: true, ip: ipText, debug: dbg });
       }
 
@@ -758,37 +751,38 @@ export async function handleSendSms(req: Request): Promise<Response> {
         if (!fromNumber) return json({ ok: false, error: "شماره فرستنده پیکربندی نشده است" }, 400);
 
         const allValidIds: string[] = [];
+        const positionalIds: Array<string|null> = [];
         const errors: string[] = [];
         const failures: Array<{
-          phone: string;
+          position: number;
           errorCode: string | null;
           error: string;
           httpStatus: number;
           durationMs: number;
           transportError: string | null;
-          responseBody: string | null;
         }> = [];
 
-        for (const to of rawMobiles) {
+        for (const [position,to] of rawMobiles.entries()) {
           const sent = await sendRahyabRestSms(to, message);
           if (sent.ok) {
             allValidIds.push(...sent.validReturnIds);
+            positionalIds.push(sent.validReturnIds[0]??null);
           } else {
             const errorText = sent.error || "ارسال ناموفق";
-            errors.push(`${maskPhone(to)}: ${errorText}`);
+            positionalIds.push(null);
+            errors.push(`گیرنده ${position+1}: ${errorText}`);
             failures.push({
-              phone: maskPhone(to),
+              position,
               errorCode: sent.errorCode,
               error: errorText,
               httpStatus: sent.requestResult.status,
               durationMs: sent.requestResult.durationMs,
               transportError: sent.requestResult.error ?? null,
-              responseBody: sent.requestResult.body ? sent.requestResult.body.slice(0, 1000) : null,
             });
           }
         }
 
-        const dominantErrorCode = failures.find(f => f.errorCode === "PROVIDER_TIMEOUT")?.errorCode
+        const dominantErrorCode = failures.find(f => ["PROVIDER_TIMEOUT","PROVIDER_TRANSPORT_ERROR","DELIVERY_OUTCOME_UNKNOWN"].includes(f.errorCode??""))?.errorCode
           || failures.find(f => f.errorCode)?.errorCode
           || null;
 
@@ -796,7 +790,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
           return json({
             ok: errors.length === 0,
             errorCode: errors.length === 0 ? null : (dominantErrorCode || "SMS_PROVIDER_REJECTED"),
-            returnIds: allValidIds,
+            returnIds: positionalIds,
             packId: null,
             cost: null,
           });
@@ -804,7 +798,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
         return json({
           ok: errors.length === 0,
           sent: allValidIds.length,
-          returnIds: allValidIds,
+          returnIds: positionalIds,
           errors,
           errorCode: errors.length > 0 ? (dominantErrorCode || "PROVIDER_ERROR") : undefined,
           error: errors.length > 0 ? errors.join("; ") : undefined,
@@ -821,19 +815,20 @@ export async function handleSendSms(req: Request): Promise<Response> {
           const r = await callRest(url, {}, "GET");
           const ipText = r.body?.trim() || "";
           const appErr = extractRahyabError(ipText);
-          return json({ ok: !r.error && r.ok && !appErr, ip: appErr ? undefined : ipText, error: appErr || r.error || undefined, debug: [buildEntry("/ip.ashx", url, "GET", {}, r)] });
+          const valid=!r.error&&r.ok&&!appErr&&parseRahyabRestResult("ip",r.status,ipText).ok;
+          return json({ ok: valid, ip: valid ? ipText : undefined, error: valid ? undefined : (appErr||r.error||"پاسخ IP سرویس نامعتبر است"), debug: [buildEntry("/ip.ashx", url, "GET", {}, r)] });
         }
 
         if (action === "get_info") {
           const url = `${apiBase}/url/GetInfoXML.ashx`;
           const params = { username: creds.username, password: creds.password };
           const r = await callRest(url, params, "POST");
-          const parsed = parseRahyabAccountInfoXml(r.body || "");
+          const parsed = parseRahyabAccountInfoXml(r.ok&&!r.error?r.body:"");
           const dbg: DebugEntry[] = [{
-            ...buildEntry("/url/GetInfoXML.ashx", url, "POST", maskedCredsParams(), r),
-            parsedResult: JSON.stringify({ validRoot: parsed.ok, accountInfo: parsed.accountInfo }),
+            ...buildEntry("/url/GetInfoXML.ashx", url, "POST", diagnosticCredsParams(), r),
+            parsedResult: JSON.stringify({ validRoot: parsed.ok, priceCount: parsed.accountInfo?.prices.length??0, shortCodeCount: parsed.accountInfo?.shortCodes.length??0 }),
           }];
-          return json({ ok: !r.error && r.ok && parsed.ok, accountInfo: parsed.accountInfo, rawResult: parsed.rawResponse, error: parsed.errorMessage || r.error || undefined, debug: dbg });
+          return json({ ok: !r.error && r.ok && parsed.ok, accountInfo: parsed.accountInfo, error: parsed.errorMessage || r.error || undefined, debug: dbg });
         }
 
         if (action === "send") {
@@ -844,14 +839,13 @@ export async function handleSendSms(req: Request): Promise<Response> {
           if (!fromNumber) return json({ ok: false, error: "شماره فرستنده پیکربندی نشده است" });
 
           const sent = await sendRahyabRestSms(to, message);
-          const maskedP = maskedCredsParams({ from: fromNumber, to: maskPhone(to), farsi: "true", message: message.slice(0, 20) + (message.length > 20 ? "…" : "") });
+          const maskedP = diagnosticCredsParams({ from: "", to: "", farsi: "true", message: "" });
           return json({
             ok: sent.ok,
             status: sent.status,
             returnId: sent.validReturnIds[0] ?? null,
             returnIds: sent.validReturnIds,
             failedReturnIds: sent.failedReturnIds,
-            rawResult: sent.rawResponse,
             error: sent.error,
             debug: [buildEntry("/url/send.ashx", `${apiBase}/url/send.ashx`, "POST", maskedP, sent.requestResult)],
           });
@@ -861,21 +855,21 @@ export async function handleSendSms(req: Request): Promise<Response> {
           const returnIdsInput: string = body.returnIds || "";
           if (!returnIdsInput.trim()) return json({ ok: false, error: "شناسه بازگشتی وارد نشده" });
           const requestedIds = returnIdsInput.split(/[;,\s]+/).map(s => s.trim()).filter(Boolean);
+          if(requestedIds.length>100||requestedIds.some(id=>!isValidRahyabReturnId(id))||new Set(requestedIds).size!==requestedIds.length)return json({ok:false,error:"شناسه بازگشتی نامعتبر است"},400);
           const rahyabReturnIds = requestedIds.join(";");
 
           const url = `${apiBase}/url/delivery.ashx`;
           const params: Record<string, string> = { username: creds.username, ReturnIDs: rahyabReturnIds };
-          const r = await callRest(url, params, "GET");
-          const parsed = parseRahyabDeliveryResponse(r.body || "", requestedIds);
+          const r = await callRest(url, params, "POST");
+          const parsed = parseRahyabDeliveryResponse(r.ok&&!r.error?r.body:"", requestedIds);
           const dbg: DebugEntry[] = [{
-            ...buildEntry("/url/delivery.ashx", url, "GET", { username: "***", ReturnIDs: rahyabReturnIds }, r),
-            parsedResult: JSON.stringify({ overallStatus: parsed.status, items: parsed.items }),
+            ...buildEntry("/url/delivery.ashx", url, "POST", { username: "***", ReturnIDs: rahyabReturnIds }, r),
+            parsedResult: JSON.stringify({ overallStatus: parsed.status, count: parsed.items.length }),
           }];
           return json({
             ok: parsed.ok,
             status: parsed.status,
             delivery: parsed.items,
-            rawResult: parsed.rawResponse,
             error: parsed.errorMessage || r.error || undefined,
             debug: dbg,
           });
@@ -883,28 +877,28 @@ export async function handleSendSms(req: Request): Promise<Response> {
 
         if (action === "receive") {
           const lastRowIdRaw = String(body.lastRowId ?? "0").trim();
-          const lastRowId = /^\d+$/.test(lastRowIdRaw) ? lastRowIdRaw : "0";
+          if(lastRowIdRaw!=="0"&&!isValidRahyabReturnId(lastRowIdRaw))return json({ok:false,error:"شناسه آخرین پیام نامعتبر است"},400);
+          const lastRowId=lastRowIdRaw;
 
           const url = `${apiBase}/url/receive.ashx`;
           const params: Record<string, string> = { username: creds.username, password: creds.password, LastRowID: lastRowId };
-          const r = await callRest(url, params, "GET");
-          const parsed = parseRahyabReceiveXml(r.body || "", lastRowId);
+          const r = await callRest(url, params, "POST");
+          const parsed = r.ok&&!r.error?parseRahyabReceiveXml(r.body,lastRowId):{ok:false,messages:[],nextLastRowId:lastRowId,errorMessage:r.error||providerError("",r.status)};
           const dbg: DebugEntry[] = [{
-            ...buildEntry("/url/receive.ashx", url, "GET", maskedCredsParams({ LastRowID: lastRowId }), r),
-            parsedResult: JSON.stringify({ messageCount: parsed.messages.length, nextLastRowId: parsed.nextLastRowId, messages: parsed.messages }),
+            ...buildEntry("/url/receive.ashx", url, "POST", diagnosticCredsParams({ LastRowID: lastRowId }), r),
+            parsedResult: JSON.stringify({ messageCount: parsed.messages.length }),
           }];
           return json({
             ok: !r.error && r.ok && parsed.ok,
             messages: parsed.messages,
             messageCount: parsed.messages.length,
             nextLastRowId: parsed.nextLastRowId,
-            rawResult: parsed.rawResponse,
             error: parsed.errorMessage || r.error || undefined,
             debug: dbg,
           });
         }
 
-        return json({ ok: false, error: `عملیات ناشناخته: ${action}` }, 400);
+        return json({ ok: false, error: "عملیات نامعتبر" }, 400);
       }
 
       // ── rahyab_rest_delivery_lookup ────────────────────────────────────
@@ -913,14 +907,14 @@ export async function handleSendSms(req: Request): Promise<Response> {
 
         // Validate provider_message_id is a positive integer string
         if (!isValidRahyabReturnId(providerMessageId)) {
-          return json({ ok: false, error: `provider_message_id نامعتبر: ${providerMessageId}` }, 400);
+          return json({ ok: false, error: "شناسه پیام نامعتبر است" }, 400);
         }
 
         const url = `${apiBase}/url/delivery.ashx`;
         const params: Record<string, string> = { username: creds.username, ReturnIDs: providerMessageId };
-        const r = await callRest(url, params, "GET");
+        const r = await callRest(url, params, "POST");
 
-        const parsed = parseRahyabDeliveryResponse(r.body || "", [providerMessageId]);
+        const parsed = parseRahyabDeliveryResponse(r.ok&&!r.error?r.body:"", [providerMessageId]);
         const now = new Date().toISOString();
 
         // Map overall status to delivery_status column value
@@ -952,7 +946,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
         if (meetingLookup) return json({ deliveryStatus: dbDeliveryStatus, deliveryCheckedAt: now });
 
         const dbg: DebugEntry[] = [{
-          ...buildEntry("/url/delivery.ashx", url, "GET", { username: "***", ReturnIDs: providerMessageId }, r),
+          ...buildEntry("/url/delivery.ashx", url, "POST", { username: "***", ReturnIDs: providerMessageId }, r),
           parsedResult: JSON.stringify({ overallStatus: parsed.status, code: rawCode, deliveryStatus: dbDeliveryStatus }),
         }];
 
@@ -975,7 +969,6 @@ export async function handleSendSms(req: Request): Promise<Response> {
           deliveryCheckedAt: now,
           providerMessageId,
           message: statusMessages[dbDeliveryStatus] ?? "وضعیت نامشخص",
-          rawResult: parsed.rawResponse,
           error: parsed.errorMessage || r.error || undefined,
           debug: dbg,
         });
@@ -1025,12 +1018,12 @@ export async function handleSendSms(req: Request): Promise<Response> {
           cost: data.cost ?? null,
         }), {
           status: resp.status,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control":"no-store" },
         });
       }
       return new Response(JSON.stringify(data), {
         status: resp.status,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control":"no-store" },
       });
     }
 
@@ -1047,60 +1040,26 @@ export async function handleSendSms(req: Request): Promise<Response> {
     // ── MODE: test_connection ─────────────────────────────────────────
     if (mode === "test_connection") {
       const reqUrl = `${baseUrl}/v1/credit`;
-      const reqHeaders = { "Accept": "application/json", "X-API-KEY": `***${apiKey.slice(-4)}` };
-      const reqTimestamp = new Date().toISOString();
       const t0 = Date.now();
-
-      let creditRaw: Response;
+      const debugEntry = (status?:number,error?:string)=>({
+        soapAction:"GET /v1/credit",url:diagnosticUrl(reqUrl,"/v1/credit"),
+        requestHeaders:{"Accept":"application/json","X-API-KEY":"[redacted]"},requestBody:"",
+        requestTimestamp:new Date(t0).toISOString(),durationMs:Date.now()-t0,responseStatus:status,error,
+      });
       try {
-        creditRaw = await smsFetch(reqUrl, {
-          headers: { "Accept": "application/json", "X-API-KEY": apiKey },
-        });
-      } catch (e: any) {
-        const durationMs = Date.now() - t0;
-        const debugEntry = {
-          soapAction: "GET /v1/credit",
-          url: reqUrl,
-          requestHeaders: reqHeaders,
-          requestBody: "",
-          requestTimestamp: reqTimestamp,
-          durationMs,
-          error: e.message,
-        };
-        return json({ ok: false, error: `خطای اتصال: ${e.message}`, debug: [debugEntry] });
+        const creditRaw=await smsFetch(reqUrl,{headers:{"Accept":"application/json","X-API-KEY":apiKey},
+          cache:"no-store",signal:AbortSignal.any([req.signal,AbortSignal.timeout(13000)])});
+        const text=await readProviderText(creditRaw);
+        let data:unknown=null;try{if(text!==null)data=JSON.parse(text);}catch{/* malformed */}
+        const parsed=parseSmsIrResult("balance",creditRaw.status,data);
+        if(!parsed.ok)return json({ok:false,httpStatus:creditRaw.status,response:{status:parsed.status},error:providerError("",creditRaw.status),debug:[debugEntry(creditRaw.status,providerError("",creditRaw.status))]});
+        const credit=(parsed.entries as {balance:string}).balance;
+        return json({ok:true,credit,response:{status:1,data:credit},debug:[debugEntry(creditRaw.status)]});
+      } catch {
+        reportEdgeFailure("send-sms","UNEXPECTED_FAILURE");
+        const error=providerError("");
+        return json({ok:false,error,debug:[debugEntry(undefined,error)]});
       }
-
-      const durationMs = Date.now() - t0;
-      const text = await creditRaw.text();
-      const responseHeaders: Record<string, string> = {};
-      creditRaw.headers.forEach((v, k) => { responseHeaders[k] = v; });
-
-      let data: any;
-      try { data = JSON.parse(text); } catch { data = { rawText: text }; }
-
-      const debugEntry = {
-        soapAction: "GET /v1/credit",
-        url: reqUrl,
-        requestHeaders: reqHeaders,
-        requestBody: "",
-        requestTimestamp: reqTimestamp,
-        durationMs,
-        responseStatus: creditRaw.status,
-        responseHeaders,
-        responseBody: text,
-        parsedResult: JSON.stringify(data),
-        error: !creditRaw.ok ? (data?.message || `HTTP ${creditRaw.status}`) : (data?.status !== 1 ? (data?.message || "پاسخ غیرمنتظره") : undefined),
-      };
-
-      if (!creditRaw.ok) {
-        return json({ ok: false, httpStatus: creditRaw.status, response: data,
-          error: data?.message || `HTTP ${creditRaw.status}`, debug: [debugEntry] });
-      }
-      if (data?.status !== 1) {
-        return json({ ok: false, response: data,
-          error: data?.message || "پاسخ غیرمنتظره از سرور", debug: [debugEntry] });
-      }
-      return json({ ok: true, credit: data.data, response: data, debug: [debugEntry] });
     }
 
     // ── MODE: send (likeToLike) ───────────────────────────────────────
@@ -1121,7 +1080,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
     // Validate each destination number before any external call
     const invalidNumbers = rawMobiles.filter(m => !isValidPhone(m.replace(/\s/g, "")));
     if (invalidNumbers.length > 0) {
-      return json({ ok: false, error: `شماره موبایل نامعتبر: ${invalidNumbers.slice(0, 3).join(", ")}` }, 400);
+      return json({ ok: false, error: "یک یا چند شماره موبایل نامعتبر است" }, 400);
     }
 
     const pairs: { mobile: string; text: string }[] = rawMobiles
@@ -1148,111 +1107,57 @@ export async function handleSendSms(req: Request): Promise<Response> {
     };
 
     const sendReqUrl = `${baseUrl}/v1/send/likeToLike`;
-    const sendReqHeaders = {
-      "Content-Type": "application/json",
-      "Accept": "application/json",
-      "X-API-KEY": `***${apiKey.slice(-4)}`,
-    };
     const sendReqBody = JSON.stringify(payload);
-    const sendReqTimestamp = new Date().toISOString();
     const sendT0 = Date.now();
-
-    const restProviderTimeoutMs = isAuthOtp ? 7000 : 13000;
-    const restController = new AbortController();
-    const restTimer = setTimeout(() => restController.abort(), restProviderTimeoutMs);
-    let smsRaw: Response;
-    try {
-      smsRaw = await smsFetch(sendReqUrl, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Accept": "application/json",
-          "X-API-KEY": apiKey,
-        },
-        body: sendReqBody,
-        signal: AbortSignal.any([restController.signal, req.signal]),
-      });
-      clearTimeout(restTimer);
-    } catch (e: any) {
-      clearTimeout(restTimer);
-      if (isAuthOtp) {
-        const isTimeout = e instanceof Error && e.name === "AbortError";
-        return json({ ok: false, errorCode: isTimeout ? "SMS_PROVIDER_TIMEOUT" : "SMS_PROVIDER_CONNECTION_FAILED" });
-      }
-      const durationMs = Date.now() - sendT0;
-      const debugEntry = {
-        soapAction: "POST /v1/send/likeToLike",
-        url: sendReqUrl,
-        requestHeaders: sendReqHeaders,
-        requestBody: sendReqBody,
-        requestTimestamp: sendReqTimestamp,
-        durationMs,
-        error: e.message,
-      };
-      return json({ ok: false, errorCode: "PROVIDER_TRANSPORT_ERROR", error: `خطای اتصال به سرور: ${e.message}`, debug: [debugEntry] });
-    }
-
-    const sendDurationMs = Date.now() - sendT0;
-    const text = await smsRaw.text();
-    const sendResponseHeaders: Record<string, string> = {};
-    smsRaw.headers.forEach((v, k) => { sendResponseHeaders[k] = v; });
-
-    let smsData: any;
-    try { smsData = JSON.parse(text); } catch { smsData = { rawText: text }; }
-
-    const sendDebugEntry = {
-      soapAction: "POST /v1/send/likeToLike",
-      url: sendReqUrl,
-      requestHeaders: sendReqHeaders,
-      requestBody: sendReqBody,
-      requestTimestamp: sendReqTimestamp,
-      durationMs: sendDurationMs,
-      responseStatus: smsRaw.status,
-      responseHeaders: sendResponseHeaders,
-      responseBody: text,
-      parsedResult: JSON.stringify(smsData),
-      error: !smsRaw.ok ? (smsData?.message || `HTTP ${smsRaw.status}`) : (smsData?.status !== 1 ? (smsData?.message || "ارسال ناموفق") : undefined),
-    };
-
-    if (!smsRaw.ok) {
-      if (isAuthOtp) {
-        return json({ ok: false, errorCode: "SMS_PROVIDER_REJECTED" });
-      }
-      return json({ ok: false, httpStatus: smsRaw.status, response: smsData,
-        error: smsData?.message || `HTTP ${smsRaw.status}`, debug: [sendDebugEntry] });
-    }
-
-    if (smsData?.status !== 1) {
-      if (isAuthOtp) {
-        return json({ ok: false, errorCode: "SMS_PROVIDER_REJECTED" });
-      }
-      return json({ ok: false, response: smsData,
-        error: smsData?.message || "ارسال ناموفق", debug: [sendDebugEntry] });
-    }
-
-    if (isAuthOtp) {
-      return json({
-        ok: true,
-        packId: smsData.data?.packId ?? null,
-        messageIds: smsData.data?.messageIds ?? null,
-        returnIds: smsData.data?.messageIds ?? null,
-        cost: smsData.data?.cost ?? null,
-      });
-    }
-    return json({
-      ok: true,
-      sent: normalized.length,
-      packId: smsData.data?.packId,
-      messageIds: smsData.data?.messageIds,
-      cost: smsData.data?.cost,
-      response: smsData,
-      debug: [sendDebugEntry],
+    const debugEntry=(status?:number,error?:string)=>({
+      soapAction:"POST /v1/send/likeToLike",url:diagnosticUrl(sendReqUrl,"/v1/send/likeToLike"),
+      requestHeaders:{"Content-Type":"application/json","Accept":"application/json","X-API-KEY":"[redacted]"},
+      requestBody:JSON.stringify({lineNumber:"[redacted]",mobiles:"[redacted]",messageTexts:"[redacted]",recipientCount:normalized.length,scheduled:sendDateTime!==null}),
+      requestTimestamp:new Date(sendT0).toISOString(),durationMs:Date.now()-sendT0,responseStatus:status,error,
     });
+    const restProviderTimeoutMs = isAuthOtp ? 7000 : 13000;
+    const timeout=AbortSignal.timeout(restProviderTimeoutMs);
+    let status=0;
+    try {
+      const smsRaw=await smsFetch(sendReqUrl,{method:"POST",
+        headers:{"Content-Type":"application/json","Accept":"application/json","X-API-KEY":apiKey},
+        body:sendReqBody,cache:"no-store",signal:AbortSignal.any([timeout,req.signal])});
+      status=smsRaw.status;
+      const text=await readProviderText(smsRaw);
+      let incoming:unknown=null;try{if(text!==null)incoming=JSON.parse(text);}catch{/* malformed */}
+      const parsed=parseSmsIrResult("p2p",status,incoming);
+      const entries=parsed.entries as {packId?:string;results?:Array<{messageId?:string;status:string}>}|undefined;
+      const ids=entries?.results?.map(row=>receiptId(row.messageId))??[];
+      const validCount=ids.filter(Boolean).length;
+      const cardinality=ids.length===normalized.length;
+      const rawData=incoming&&typeof incoming==="object"&&!Array.isArray(incoming)?(incoming as Record<string,unknown>).data:null;
+      const cost=rawData&&typeof rawData==="object"&&!Array.isArray(rawData)?providerCost((rawData as Record<string,unknown>).cost):null;
+      const packId=cardinality?receiptId(entries?.packId):null;
+      const returnIds=cardinality?ids:[];
+      const accepted=parsed.ok&&cardinality&&validCount===normalized.length;
+      const unknown=(!cardinality&&parsed.status!=="rejected")||parsed.status==="unknown";
+      const errorCode=accepted?null:unknown?"DELIVERY_OUTCOME_UNKNOWN":"SMS_PROVIDER_REJECTED";
+      const result={ok:accepted,packId,messageIds:returnIds,returnIds,cost,
+        status:accepted?"sent":unknown?"unknown":validCount&&cardinality?"partial_success":"failed",
+        errorCode};
+      if(isAuthOtp)return json(result);
+      const error=accepted?undefined:providerError("",status);
+      return json({...result,sent:cardinality?validCount:0,httpStatus:status,
+        response:{status:result.status,acceptedCount:cardinality?validCount:0,recipientCount:normalized.length},
+        error,debug:[debugEntry(status,error)]});
+    } catch {
+      reportEdgeFailure("send-sms","UNEXPECTED_FAILURE");
+      const errorCode=timeout.aborted?"SMS_PROVIDER_TIMEOUT":"PROVIDER_TRANSPORT_ERROR";
+      if(isAuthOtp)return json({ok:false,errorCode});
+      const error=providerError(timeout.aborted?"timeout":"",status||undefined);
+      return json({ok:false,status:"unknown",errorCode,error,debug:[debugEntry(status||undefined,error)]});
+    }
 
-  } catch (err: any) {
+  } catch {
+    const incidentId=reportEdgeFailure("send-sms","UNHANDLED_EXCEPTION");
     if (isAuthOtp) {
       return json({ ok: false, errorCode: "SMS_DISPATCH_FAILED" });
     }
-    return json({ ok: false, error: err?.message || "خطای داخلی سرور" }, 500);
+    return json({ ok: false, error: "خطای داخلی سرور", incidentId }, 500);
   }
 }
