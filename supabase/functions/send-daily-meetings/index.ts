@@ -1,3 +1,5 @@
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
+import { dailySmsDiagnostic, dailyProviderId, dailyProviderCost } from "./dailyReportPrivacy.ts";
 import { baleBotApiUrl } from "../_shared/baleUrls.ts";
 import { handleSendSms } from "../send-sms/handler.ts";
 import { dispatchLocalSms } from "../_shared/localSms.ts";
@@ -76,7 +78,8 @@ Deno.serve(withCors(async (req: Request) => {
       .select("id,is_enabled,send_time,send_days,send_empty_report,send_via_notification,send_via_sms,send_via_bale,notification_title_tpl,notification_body_tpl,sms_tpl,recipient_user_ids,recipient_group_ids")
       .maybeSingle();
 
-    if (cfgErr || !config) return json({ ok: false, reason: "no_config" });
+    if (cfgErr) return json({ ok: false, reason: "config_unavailable", error: "DAILY_REPORT_CONFIG_FAILED", incidentId: reportEdgeFailure("send-daily-meetings", "CONFIG_FAILED") }, 503);
+    if (!config) return json({ ok: false, reason: "no_config" });
     if (!config.is_enabled && !force) return json({ ok: false, reason: "disabled" });
 
     // ── Tehran time ──
@@ -228,7 +231,9 @@ Deno.serve(withCors(async (req: Request) => {
       });
 
       if (insertErr) {
-        // run_key collision — another concurrent run with same key exists
+        // Only a unique violation is an already-processed result. Other DB
+        // failures are not mislabeled as a successful idempotency decision.
+        if(insertErr.code !== "23505") return json({ok:false,reason:"run_insert_failed",error:"DAILY_REPORT_RUN_FAILED",incidentId:reportEdgeFailure("send-daily-meetings","RPC_FAILED")},503);
         return json({
           ok: false,
           trigger_type: triggerType,
@@ -240,7 +245,7 @@ Deno.serve(withCors(async (req: Request) => {
           within_grace_period: withinGracePeriod,
           already_processed: true,
           reason: "already_processed",
-          error: insertErr.message,
+          error: "ALREADY_PROCESSED",
         });
       }
     }
@@ -293,9 +298,10 @@ Deno.serve(withCors(async (req: Request) => {
       .order("start_time", { ascending: true, nullsFirst: false });
 
     if (meetingsErr) {
+      const incidentId = reportEdgeFailure("send-daily-meetings", "RPC_FAILED");
       if (!dryRun) {
         await supabase.from("daily_report_runs")
-          .update({ status: "failed", completed_at: new Date().toISOString(), error_text: meetingsErr.message })
+          .update({ status: "failed", completed_at: new Date().toISOString(), error_text: "MEETINGS_QUERY_FAILED:" + incidentId })
           .eq("run_key", runKey);
       }
       return json({
@@ -305,7 +311,7 @@ Deno.serve(withCors(async (req: Request) => {
         tehran_date: tehranNow.date,
         tehran_time: tehranNow.time,
         reason: "meetings_query_error",
-        error: meetingsErr.message,
+        error: "MEETINGS_QUERY_FAILED", incidentId,
       });
     }
 
@@ -316,9 +322,10 @@ Deno.serve(withCors(async (req: Request) => {
       .in("user_id", recipientIds);
 
     if (inboxErr) {
+      const incidentId = reportEdgeFailure("send-daily-meetings", "RPC_FAILED");
       if (!dryRun) {
         await supabase.from("daily_report_runs")
-          .update({ status: "failed", completed_at: new Date().toISOString(), error_text: inboxErr.message })
+          .update({ status: "failed", completed_at: new Date().toISOString(), error_text: "INBOX_QUERY_FAILED:" + incidentId })
           .eq("run_key", runKey);
       }
       return json({
@@ -328,7 +335,7 @@ Deno.serve(withCors(async (req: Request) => {
         tehran_date: tehranNow.date,
         tehran_time: tehranNow.time,
         reason: "inbox_query_error",
-        error: inboxErr.message,
+        error: "INBOX_QUERY_FAILED", incidentId,
       });
     }
 
@@ -452,32 +459,16 @@ Deno.serve(withCors(async (req: Request) => {
     const jalaaliShort = formatJalaaliShort(tehranYear, tehranMonth, tehranDay);
     const weekday = JALAALI_WEEKDAYS[tehranNow.weekdayIndex];
 
-    // ── Diagnostic logging (no sensitive data) ──
-    console.info("[daily-report]", {
-      trigger: triggerType,
-      timezone: TEHRAN_TIMEZONE,
-      tehranDate: tehranNow.date,
-      tehranTime: tehranNow.time,
-      configuredTime: config.send_time,
-      configuredDays: config.send_days,
-      tehranWeekdayIndex: tehranNow.weekdayIndex,
+    // Operational log contains aggregate counts only. Recipient and meeting
+    // details remain in their access-controlled business records, not stdout.
+    console.info(JSON.stringify({
+      timestamp: new Date().toISOString(), severity: "info", component: "send-daily-meetings",
+      event: "DAILY_REPORT_SUMMARY", trigger: triggerType, dryRun,
       directRecipientCount: resolved.directRecipientCount,
       selectedGroupCount: resolved.selectedGroupCount,
-      rawGroupMembersCount: resolved.rawGroupMembersCount,
-      uniqueGroupMembersCount: resolved.uniqueGroupMembersCount,
       deduplicatedRecipientCount: resolved.deduplicatedRecipientCount,
-      duplicateCount: resolved.duplicateCount,
-      totalMeetings,
-      skippedRecipients,
-      sentRecipients,
-      dryRun,
-      recipientReports: recipientReports.map(r => ({
-        user_id: r.user_id,
-        calendar_meeting_count: r.meeting_count,
-        meeting_ids: r.meeting_ids,
-        skipped: r.skipped,
-      })),
-    });
+      totalMeetings, skippedRecipients, sentRecipients,
+    }));
 
     // ── Dry run: return without sending ──
     if (dryRun) {
@@ -661,14 +652,15 @@ Deno.serve(withCors(async (req: Request) => {
           });
 
           const smsData = await smsResp.json().catch(() => ({}));
+          const diagnostic = dailySmsDiagnostic(smsData);
 
-          if (smsData?.ok && smsData?.reason === "DEFERRED_BY_SMS_POLICY") {
+          if (diagnostic.ok && diagnostic.errorCode === "DEFERRED_BY_SMS_POLICY") {
             // Deferred queue owns the lifecycle. A dispatch log is written only
             // when the queued SMS is actually sent, avoiding orphan "pending" logs.
-          } else if (smsData?.ok) {
+          } else if (diagnostic.ok) {
             smsSent++;
             const returnIds: string[] = Array.isArray(smsData.returnIds) ? smsData.returnIds : [];
-            const providerMessageId = returnIds[0] ?? null;
+            const providerMessageId = dailyProviderId(returnIds[0]);
             await supabase.from("sms_dispatch_logs").insert({
               target_phone: phone,
               category: "daily_report",
@@ -677,14 +669,14 @@ Deno.serve(withCors(async (req: Request) => {
               provider_id: provider?.id ?? null,
               provider_name: provider?.title || provider?.provider_name || null,
               status: "sent",
-              pack_id: smsData.packId ? String(smsData.packId) : null,
-              cost: smsData.cost ?? null,
-              raw_response: smsData,
+              pack_id: dailyProviderId(smsData.packId),
+              cost: dailyProviderCost(smsData.cost),
+              raw_response: diagnostic,
               provider_message_id: providerMessageId,
               delivery_status: providerMessageId ? "pending" : null,
             });
           } else {
-            smsError = smsData?.error || "ارسال ناموفق";
+            smsError = diagnostic.errorCode ?? "SMS_DISPATCH_FAILED";
             await supabase.from("sms_dispatch_logs").insert({
               target_phone: phone,
               category: "daily_report",
@@ -694,11 +686,12 @@ Deno.serve(withCors(async (req: Request) => {
               provider_name: provider?.title || provider?.provider_name || null,
               status: "failed",
               error_text: smsError,
-              raw_response: smsData,
+              raw_response: diagnostic,
             });
           }
-        } catch (e: any) {
-          smsError = e.message;
+        } catch {
+          reportEdgeFailure("send-daily-meetings", "UNEXPECTED_FAILURE");
+          smsError = "SMS_DISPATCH_FAILED";
         }
       }
     }
@@ -762,17 +755,19 @@ Deno.serve(withCors(async (req: Request) => {
 
             try {
               const res = await fetch(upstreamUrl, {
-                method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000),
+                method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10_000),
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ chat_id: chatId, text: baleMessage }),
               });
+              await res.body?.cancel().catch(() => undefined);
               if (res.ok) baleSent++;
               else {
-                await res.body?.cancel().catch(() => undefined);
-                console.warn("[daily-meetings] Bale send failed: HTTP %s", res.status);
+                reportEdgeFailure("send-daily-meetings", "UNEXPECTED_FAILURE");
+                baleError = "BALE_DELIVERY_FAILED";
               }
-            } catch (e: any) {
-              console.warn("[daily-meetings] Bale network error");
+            } catch {
+              reportEdgeFailure("send-daily-meetings", "UNEXPECTED_FAILURE");
+              baleError = "BALE_DELIVERY_FAILED";
             }
           }
         }
@@ -827,7 +822,7 @@ Deno.serve(withCors(async (req: Request) => {
         skip_reason: r.skip_reason,
       })),
     });
-  } catch (err: any) {
-    return json({ ok: false, error: err.message }, 500);
+  } catch {
+    return json({ ok: false, error: "DAILY_REPORT_FAILED", incidentId: reportEdgeFailure("send-daily-meetings", "UNHANDLED_EXCEPTION") }, 500);
   }
 }));

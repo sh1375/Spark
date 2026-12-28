@@ -295,7 +295,7 @@ export async function resolveDailyReportRecipients(
       .in("id", groupIds);
 
     if (groupErr) {
-      throw new Error(`group_validation_query_failed: ${groupErr.message}`);
+      throw new Error("GROUP_VALIDATION_QUERY_FAILED");
     }
 
     const validGroupIds = (validGroups || []).map((g: any) => g.id);
@@ -308,7 +308,7 @@ export async function resolveDailyReportRecipients(
         .in("group_id", validGroupIds);
 
       if (error) {
-        throw new Error(`group_members_query_failed: ${error.message}`);
+        throw new Error("GROUP_MEMBERS_QUERY_FAILED");
       }
 
       for (const m of (members || [])) {

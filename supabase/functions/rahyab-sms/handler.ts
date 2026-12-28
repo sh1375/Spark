@@ -1,4 +1,6 @@
-import { publicRahyabSettings, rahyabSecretsPatch, redactProviderText } from "./settingsPolicy.ts";
+import { publicRahyabSettings, rahyabSecretsPatch } from "./settingsPolicy.ts";
+import { legacyRahyabError, legacySoapDiagnosticFields, legacySoapDiagnosticUrl, publicLegacyAccountXml } from "./legacyDiagnostics.ts";
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import { smsFetch, secureEndpoint } from "../_shared/smsTransport.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
@@ -15,7 +17,7 @@ const corsHeaders = {
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
 
 // ── SOAP helpers ──────────────────────────────────────────────────────────────
@@ -49,19 +51,6 @@ function extractResult(xml: string, action: string): string {
     .trim();
 }
 
-function maskSensitive(_value: string): string { return "[redacted]"; }
-
-function maskXml(xml: string, keysToMask: string[]): string {
-  let result = xml;
-  for (const key of keysToMask) {
-    result = result.replace(
-      new RegExp(`(<${key}[^>]*>)([\\s\\S]*?)(</${key}>)`, 'gi'),
-      (_, open, val, close) => `${open}${maskSensitive(val.trim())}${close}`,
-    );
-  }
-  return result;
-}
-
 async function callSoap(
   callerSignal: AbortSignal,
   url: string,
@@ -74,7 +63,6 @@ async function callSoap(
   rawXml?: string;
   error?: string;
   responseStatus?: number;
-  responseHeaders?: Record<string, string>;
   durationMs?: number;
   requestTimestamp?: string;
 }> {
@@ -96,22 +84,25 @@ async function callSoap(
       body,
       signal: AbortSignal.any([controller.signal, callerSignal]),
     });
-    clearTimeout(timer);
-    const durationMs = Date.now() - t0;
-    const rawXml = await res.text();
-    const responseHeaders: Record<string, string> = {};
-    res.headers.forEach((v, k) => { responseHeaders[k] = v; });
     if (!res.ok) {
-      return { ok: false, result: "", rawXml, error: `HTTP ${res.status}`, responseStatus: res.status, responseHeaders, durationMs, requestTimestamp };
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: false, result: "", error: legacyRahyabError(undefined, res.status), responseStatus: res.status, durationMs: Date.now()-t0, requestTimestamp };
     }
+    const reader=res.body?.getReader();
+    if(!reader)return {ok:false,result:"",error:legacyRahyabError(""),responseStatus:res.status,durationMs:Date.now()-t0,requestTimestamp};
+    const bytes=new Uint8Array(512*1024);let used=0;
+    try {
+      for(;;){const {done,value}=await reader.read();if(done)break;if(value.byteLength>bytes.length-used){void reader.cancel().catch(()=>undefined);throw new Error("PROVIDER_RESPONSE_LIMIT");}bytes.set(value,used);used+=value.byteLength;}
+    } finally {reader.releaseLock();}
+    const rawXml=new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(0,used));
     const result = extractResult(rawXml, action);
-    return { ok: true, result, rawXml, responseStatus: res.status, responseHeaders, durationMs, requestTimestamp };
-  } catch (e: any) {
-    clearTimeout(timer);
+    return { ok: true, result, rawXml, responseStatus: res.status, durationMs: Date.now()-t0, requestTimestamp };
+  } catch {
     const durationMs = Date.now() - t0;
-    const msg = e?.name === "AbortError" ? "اتصال به وب‌سرویس زمان‌بر شد (timeout)" : e.message;
+    const msg = legacyRahyabError(controller.signal.aborted || callerSignal.aborted ? "timeout" : "");
+    reportEdgeFailure("rahyab-sms", "UNEXPECTED_FAILURE");
     return { ok: false, result: "", error: msg, durationMs, requestTimestamp };
-  }
+  } finally {clearTimeout(timer);}
 }
 
 // ── Parse helpers ─────────────────────────────────────────────────────────────
@@ -119,7 +110,9 @@ async function callSoap(
 function parseGetInfo(result: string): { ok: boolean; credit: string; expireDate: string; error?: string } {
   if (!result.startsWith("OK")) return { ok: false, credit: "", expireDate: "", error: result };
   const parts = result.split(";");
-  return { ok: true, credit: parts[1] ?? "", expireDate: parts[2] ?? "" };
+  const credit=parts[1]?.trim()??"",expireDate=parts[2]?.trim()??"";
+  if(!/^\d{1,20}(?:\.\d{1,8})?$/.test(credit)||(expireDate!==""&&!/^\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[ T]\d{2}:\d{2}:\d{2})?$/.test(expireDate)))return {ok:false,credit:"",expireDate:"",error:"INVALID_ACCOUNT_INFO"};
+  return { ok: true, credit, expireDate };
 }
 
 function parseSendOk(result: string): { ok: boolean; returnIds: string[]; error?: string } {
@@ -127,7 +120,8 @@ function parseSendOk(result: string): { ok: boolean; returnIds: string[]; error?
     return { ok: false, returnIds: [], error: result };
   }
   const m = result.match(/<ReturnIDs>(.*?)<\/ReturnIDs>/s);
-  const ids = m ? m[1].split(";").filter(id => id && id !== "-1") : [];
+  const ids = m ? m[1].split(";").map(id=>id.trim()).filter(id => id && id !== "-1") : [];
+  if(!ids.length||ids.some(id=>!/^\d{1,20}$/.test(id)))return {ok:false,returnIds:[],error:"INVALID_SEND_RESULT"};
   return { ok: true, returnIds: ids };
 }
 
@@ -159,10 +153,10 @@ function parseReceiveXml(xml: string): { rowId: string; dateTime: string; sender
 
 function parseDelivery(returnIds: string[], result: string): Record<string, number> {
   const statuses = result.split(";");
-  const map: Record<string, number> = {};
+  const map: Record<string, number> = Object.create(null);
   returnIds.forEach((id, i) => {
     const s = statuses[i];
-    if (id && s !== undefined && s.trim() !== "") {
+    if (typeof id==="string" && /^\d{1,20}$/.test(id.trim()) && s !== undefined && /^-?\d{1,3}$/.test(s.trim())) {
       map[id.trim()] = parseInt(s.trim(), 10);
     }
   });
@@ -314,7 +308,6 @@ export async function handleRahyab(req: Request): Promise<Response> {
     if (action === "get_info" || action === "test") {
       const debugMode: boolean = body.debug === true;
       const soapParams = { uUsername, uPassword };
-      const soapBody = soapEnvelope("doGetInfo", soapParams);
       const requestHeaders = {
         "Content-Type": "text/xml; charset=utf-8",
         "SOAPAction": `"http://tempuri.org/doGetInfo"`,
@@ -322,18 +315,18 @@ export async function handleRahyab(req: Request): Promise<Response> {
       const soap = await callSoap(req.signal, soapUrl, "doGetInfo", soapParams);
       const debugEntry = debugMode ? {
         soapAction: "doGetInfo",
-        url: soapUrl.split(/[?#]/, 1)[0],
+        url: legacySoapDiagnosticUrl(soapUrl),
         requestHeaders,
-        requestBody: maskXml(soapBody, ["uUsername", "uPassword"]),
+        requestBody: soapEnvelope("doGetInfo", legacySoapDiagnosticFields(soapParams)),
         requestTimestamp: soap.requestTimestamp,
         durationMs: soap.durationMs,
         responseStatus: soap.responseStatus,
-        error: redactProviderText(soap.error, [uUsername, uPassword]),
+        error: soap.error,
       } : null;
       const dbg = debugEntry ? { debug: [debugEntry] } : {};
-      if (!soap.ok) return json({ ok: false, error: redactProviderText(soap.error, [uUsername, uPassword]) ?? "خطای SOAP", ...dbg });
+      if (!soap.ok) return json({ ok: false, error: soap.error ?? "خطای SOAP", ...dbg });
       const info = parseGetInfo(soap.result);
-      if (!info.ok) return json({ ok: false, error: redactProviderText(info.error, [uUsername, uPassword]) ?? "احراز هویت ناموفق", ...dbg });
+      if (!info.ok) return json({ ok: false, error: legacyRahyabError(info.error) ?? "احراز هویت ناموفق", ...dbg });
       return json({ ok: true, credit: info.credit, expireDate: info.expireDate, ...dbg });
     }
 
@@ -377,7 +370,6 @@ export async function handleRahyab(req: Request): Promise<Response> {
           uFlash: isFlash ? "true" : "false",
           uUDH: "",
         };
-        const soapBody = soapEnvelope("doSendSMS", soapParams);
         const soapActionHeader = `"http://tempuri.org/doSendSMS"`;
         const requestHeaders = {
           "Content-Type": "text/xml; charset=utf-8",
@@ -389,19 +381,19 @@ export async function handleRahyab(req: Request): Promise<Response> {
         if (debugMode) {
           debugLogs.push({
             soapAction: "doSendSMS",
-            url: soapUrl.split(/[?#]/, 1)[0],
+            url: legacySoapDiagnosticUrl(soapUrl),
             requestHeaders,
-            requestBody: maskXml(soapBody, ["uUsername", "uPassword"]),
+            requestBody: soapEnvelope("doSendSMS", legacySoapDiagnosticFields(soapParams)),
             requestTimestamp: soap.requestTimestamp,
             durationMs: soap.durationMs,
             responseStatus: soap.responseStatus,
-            error: redactProviderText(soap.error, [uUsername, uPassword]),
+            error: soap.error,
           });
         }
 
-        if (!soap.ok) { errors.push(redactProviderText(soap.error, [uUsername, uPassword]) ?? "خطای SOAP"); continue; }
+        if (!soap.ok) { errors.push(soap.error ?? "خطای SOAP"); continue; }
         const parsed = parseSendOk(soap.result);
-        if (!parsed.ok) { errors.push(redactProviderText(parsed.error, [uUsername, uPassword]) ?? "ارسال ناموفق"); continue; }
+        if (!parsed.ok) { errors.push(legacyRahyabError(parsed.error) ?? "ارسال ناموفق"); continue; }
         allIds.push(...parsed.returnIds);
 
         if (i + CHUNK < mobiles.length) {
@@ -425,7 +417,7 @@ export async function handleRahyab(req: Request): Promise<Response> {
       const soap = await callSoap(req.signal, soapUrl, "doReceiveSMS", {
         uUsername, uPassword, uLastRowID: String(lastRowId),
       });
-      if (!soap.ok) return json({ ok: false, error: redactProviderText(soap.error, [uUsername, uPassword]) });
+      if (!soap.ok) return json({ ok: false, error: soap.error });
 
       const messages = parseReceiveXml(soap.result || soap.rawXml || "");
 
@@ -448,7 +440,6 @@ export async function handleRahyab(req: Request): Promise<Response> {
     if (action === "hello_world") {
       const debugMode: boolean = body.debug === true;
       const soapParams = {};
-      const soapBody = soapEnvelope("HelloWorld", soapParams);
       const requestHeaders = {
         "Content-Type": "text/xml; charset=utf-8",
         "SOAPAction": `"http://tempuri.org/HelloWorld"`,
@@ -456,24 +447,24 @@ export async function handleRahyab(req: Request): Promise<Response> {
       const soap = await callSoap(req.signal, soapUrl, "HelloWorld", soapParams);
       const debugEntry = debugMode ? {
         soapAction: "HelloWorld",
-        url: soapUrl.split(/[?#]/, 1)[0],
+        url: legacySoapDiagnosticUrl(soapUrl),
         requestHeaders,
-        requestBody: maskXml(soapBody, ["uUsername", "uPassword"]),
+        requestBody: soapEnvelope("HelloWorld", legacySoapDiagnosticFields(soapParams)),
         requestTimestamp: soap.requestTimestamp,
         durationMs: soap.durationMs,
         responseStatus: soap.responseStatus,
-        error: redactProviderText(soap.error, [uUsername, uPassword]),
+        error: soap.error,
       } : null;
       const dbg = debugEntry ? { debug: [debugEntry] } : {};
-      if (!soap.ok) return json({ ok: false, error: redactProviderText(soap.error, [uUsername, uPassword]) ?? "خطای SOAP", ...dbg });
-      return json({ ok: true, result: redactProviderText(soap.result, [uUsername, uPassword]), ...dbg });
+      if (!soap.ok) return json({ ok: false, error: soap.error ?? "خطای SOAP", ...dbg });
+      if(!["Hello World","Hello World!"].includes(soap.result))return json({ok:false,error:legacyRahyabError(""),...dbg});
+      return json({ ok: true, result: "Hello World", ...dbg });
     }
 
     // ── receive_by_flag ───────────────────────────────────────────────────────
     if (action === "receive_by_flag") {
       const debugMode: boolean = body.debug === true;
       const soapParams = { uUsername, uPassword };
-      const soapBody = soapEnvelope("doReceiveSMSByFlag", soapParams);
       const requestHeaders = {
         "Content-Type": "text/xml; charset=utf-8",
         "SOAPAction": `"http://tempuri.org/doReceiveSMSByFlag"`,
@@ -481,16 +472,16 @@ export async function handleRahyab(req: Request): Promise<Response> {
       const soap = await callSoap(req.signal, soapUrl, "doReceiveSMSByFlag", soapParams);
       const debugEntry = debugMode ? {
         soapAction: "doReceiveSMSByFlag",
-        url: soapUrl.split(/[?#]/, 1)[0],
+        url: legacySoapDiagnosticUrl(soapUrl),
         requestHeaders,
-        requestBody: maskXml(soapBody, ["uUsername", "uPassword"]),
+        requestBody: soapEnvelope("doReceiveSMSByFlag", legacySoapDiagnosticFields(soapParams)),
         requestTimestamp: soap.requestTimestamp,
         durationMs: soap.durationMs,
         responseStatus: soap.responseStatus,
-        error: redactProviderText(soap.error, [uUsername, uPassword]),
+        error: soap.error,
       } : null;
       const dbg = debugEntry ? { debug: [debugEntry] } : {};
-      if (!soap.ok) return json({ ok: false, error: redactProviderText(soap.error, [uUsername, uPassword]), ...dbg });
+      if (!soap.ok) return json({ ok: false, error: soap.error, ...dbg });
       const messages = parseReceiveXml(soap.result || soap.rawXml || "");
       return json({ ok: true, count: messages.length, messages, ...dbg });
     }
@@ -499,7 +490,6 @@ export async function handleRahyab(req: Request): Promise<Response> {
     if (action === "get_info_xml") {
       const debugMode: boolean = body.debug === true;
       const soapParams = { uUsername, uPassword };
-      const soapBody = soapEnvelope("getInfoXML", soapParams);
       const requestHeaders = {
         "Content-Type": "text/xml; charset=utf-8",
         "SOAPAction": `"http://tempuri.org/getInfoXML"`,
@@ -507,17 +497,19 @@ export async function handleRahyab(req: Request): Promise<Response> {
       const soap = await callSoap(req.signal, soapUrl, "getInfoXML", soapParams);
       const debugEntry = debugMode ? {
         soapAction: "getInfoXML",
-        url: soapUrl.split(/[?#]/, 1)[0],
+        url: legacySoapDiagnosticUrl(soapUrl),
         requestHeaders,
-        requestBody: maskXml(soapBody, ["uUsername", "uPassword"]),
+        requestBody: soapEnvelope("getInfoXML", legacySoapDiagnosticFields(soapParams)),
         requestTimestamp: soap.requestTimestamp,
         durationMs: soap.durationMs,
         responseStatus: soap.responseStatus,
-        error: redactProviderText(soap.error, [uUsername, uPassword]),
+        error: soap.error,
       } : null;
       const dbg = debugEntry ? { debug: [debugEntry] } : {};
-      if (!soap.ok) return json({ ok: false, error: redactProviderText(soap.error, [uUsername, uPassword]) ?? "خطای SOAP", ...dbg });
-      return json({ ok: true, rawXml: redactProviderText(soap.rawXml, [uUsername, uPassword]), result: redactProviderText(soap.result, [uUsername, uPassword]), ...dbg });
+      if (!soap.ok) return json({ ok: false, error: soap.error ?? "خطای SOAP", ...dbg });
+      const projection=publicLegacyAccountXml(soap.rawXml, soap.responseStatus??0);
+      if(!projection)return json({ok:false,error:legacyRahyabError(soap.result),...dbg});
+      return json({ok:true,...projection,...dbg});
     }
 
     // ── get_delivery ──────────────────────────────────────────────────────────
@@ -527,7 +519,7 @@ export async function handleRahyab(req: Request): Promise<Response> {
 
       const debugMode: boolean = body.debug === true;
       const CHUNK = 100;
-      const deliveryMap: Record<string, number> = {};
+      const deliveryMap: Record<string, number> = Object.create(null);
       const debugLogs: Array<{
         soapAction: string;
         url: string;
@@ -545,7 +537,6 @@ export async function handleRahyab(req: Request): Promise<Response> {
       for (let i = 0; i < returnIds.length; i += CHUNK) {
         const chunk = returnIds.slice(i, i + CHUNK);
         const soapParams = { uUsername, uReturnIDs: chunk.join(";") };
-        const soapBody = soapEnvelope("doGetDelivery", soapParams);
         const requestHeaders = {
           "Content-Type": "text/xml; charset=utf-8",
           "SOAPAction": `"http://tempuri.org/doGetDelivery"`,
@@ -554,13 +545,13 @@ export async function handleRahyab(req: Request): Promise<Response> {
         if (debugMode) {
           debugLogs.push({
             soapAction: "doGetDelivery",
-            url: soapUrl.split(/[?#]/, 1)[0],
+            url: legacySoapDiagnosticUrl(soapUrl),
             requestHeaders,
-            requestBody: maskXml(soapBody, ["uUsername", "uPassword"]),
+            requestBody: soapEnvelope("doGetDelivery", legacySoapDiagnosticFields(soapParams)),
             requestTimestamp: soap.requestTimestamp,
             durationMs: soap.durationMs,
             responseStatus: soap.responseStatus,
-            error: redactProviderText(soap.error, [uUsername, uPassword]),
+            error: soap.error,
           });
         }
         if (soap.ok) Object.assign(deliveryMap, parseDelivery(chunk, soap.result));
@@ -574,9 +565,10 @@ export async function handleRahyab(req: Request): Promise<Response> {
       });
     }
 
-    return json({ ok: false, error: `عملیات ناشناخته: ${action}` }, 400);
+    return json({ ok: false, error: "عملیات نامعتبر" }, 400);
 
-  } catch (err: any) {
-    return json({ ok: false, error: "خطای داخلی سرور" }, 500);
+  } catch {
+    const incidentId = reportEdgeFailure("rahyab-sms", "UNHANDLED_EXCEPTION");
+    return json({ ok: false, error: "خطای داخلی سرور", incidentId }, 500);
   }
 }

@@ -20,8 +20,17 @@ export interface BaleAuthCodeResult {
 const BALE_API_TIMEOUT_MS = 2000;
 const PROCESSING_TTL_MINUTES = 5;
 
-function eventRefPrefix(ref: string): string {
-  return ref.slice(0, 8);
+function logBaleAuthEvent(event: string, purpose: BaleAuthCodePurpose, httpStatus?: number): void {
+  // Identity and eventRef are retained in the access-controlled dispatch record,
+  // not stdout, which can be shipped to a broader operational logging audience.
+  const allowedEvents = new Set(["GLOBAL_CONFIG_UNAVAILABLE","DUPLICATE_DISPATCH","DISPATCH_RESERVE_FAILED","STATUS_PERSIST_FAILED","BALE_INACTIVE","NO_BOT_TOKEN","DB_MAPPING_ERROR","NOT_LINKED","USER_DISABLED","TEMPLATE_INACTIVE","INVALID_PROVIDER_RESPONSE","SENT_STATUS_PERSIST_FAILED","SENT","PROVIDER_TRANSPORT_FAILURE","UNEXPECTED_FAILURE"]);
+  const allowedPurposes = new Set(["phone_login","phone_password_recovery","mfa_login","mfa_enrollment"]);
+  console.info(JSON.stringify({
+    timestamp: new Date().toISOString(), component: "send-bale-auth-code", severity: "info",
+    event: allowedEvents.has(event) ? event : "UNEXPECTED_FAILURE",
+    purpose: allowedPurposes.has(purpose) ? purpose : "unknown",
+    ...(typeof httpStatus === "number" && Number.isInteger(httpStatus) && httpStatus >= 100 && httpStatus <= 599 ? { httpStatus } : {}),
+  }));
 }
 
 function purposeConfigKey(purpose: BaleAuthCodePurpose): string {
@@ -56,11 +65,7 @@ export async function sendBaleAuthCode(options: SendBaleAuthCodeOptions): Promis
       .maybeSingle();
 
     if (cfgErr || !cfgRow || cfgRow.value !== "true") {
-      console.log("[send-bale-auth-code] global config disabled or query failed", {
-        purpose,
-        eventRef: eventRefPrefix(eventRef),
-        userId,
-      });
+      logBaleAuthEvent("GLOBAL_CONFIG_UNAVAILABLE", purpose);
       return { status: "skipped", reason: "global_disabled" };
     }
 
@@ -81,19 +86,10 @@ export async function sendBaleAuthCode(options: SendBaleAuthCodeOptions): Promis
 
     if (insertError) {
       if (insertError.code === "23505") {
-        console.log("[send-bale-auth-code] duplicate dispatch skipped", {
-          purpose,
-          eventRef: eventRefPrefix(eventRef),
-          userId,
-        });
+        logBaleAuthEvent("DUPLICATE_DISPATCH", purpose);
         return { status: "skipped", reason: "duplicate" };
       }
-      console.log("[send-bale-auth-code] dispatch reserve error", {
-        purpose,
-        eventRef: eventRefPrefix(eventRef),
-        userId,
-        error: "DB_INSERT_ERROR",
-      });
+      logBaleAuthEvent("DISPATCH_RESERVE_FAILED", purpose);
       return { status: "failed", reason: "db_error" };
     }
 
@@ -112,16 +108,9 @@ export async function sendBaleAuthCode(options: SendBaleAuthCodeOptions): Promis
     if (baleCfgErr || !baleCfg || !baleCfg.is_active) {
       const persisted = await finalizeDispatch(supabase, dispatchId, "skipped", "BALE_INACTIVE");
       if (!persisted) {
-        console.log("[send-bale-auth-code] STATUS_PERSIST_FAILED", {
-          purpose,
-          eventRef: eventRefPrefix(eventRef),
-        });
+        logBaleAuthEvent("STATUS_PERSIST_FAILED", purpose);
       }
-      console.log("[send-bale-auth-code] bale inactive", {
-        purpose,
-        eventRef: eventRefPrefix(eventRef),
-        userId,
-      });
+      logBaleAuthEvent("BALE_INACTIVE", purpose);
       return { status: "skipped", reason: "bale_inactive" };
     }
 
@@ -129,16 +118,9 @@ export async function sendBaleAuthCode(options: SendBaleAuthCodeOptions): Promis
     if (!botToken) {
       const persisted = await finalizeDispatch(supabase, dispatchId, "skipped", "NO_BOT_TOKEN");
       if (!persisted) {
-        console.log("[send-bale-auth-code] STATUS_PERSIST_FAILED", {
-          purpose,
-          eventRef: eventRefPrefix(eventRef),
-        });
+        logBaleAuthEvent("STATUS_PERSIST_FAILED", purpose);
       }
-      console.log("[send-bale-auth-code] no bot token", {
-        purpose,
-        eventRef: eventRefPrefix(eventRef),
-        userId,
-      });
+      logBaleAuthEvent("NO_BOT_TOKEN", purpose);
       return { status: "skipped", reason: "no_bot_token" };
     }
 
@@ -152,32 +134,18 @@ export async function sendBaleAuthCode(options: SendBaleAuthCodeOptions): Promis
     if (mapErr) {
       const persisted = await finalizeDispatch(supabase, dispatchId, "failed", "DB_MAPPING_ERROR");
       if (!persisted) {
-        console.log("[send-bale-auth-code] STATUS_PERSIST_FAILED", {
-          purpose,
-          eventRef: eventRefPrefix(eventRef),
-        });
+        logBaleAuthEvent("STATUS_PERSIST_FAILED", purpose);
       }
-      console.log("[send-bale-auth-code] mapping query error", {
-        purpose,
-        eventRef: eventRefPrefix(eventRef),
-        userId,
-      });
+      logBaleAuthEvent("DB_MAPPING_ERROR", purpose);
       return { status: "failed", reason: "db_error" };
     }
 
     if (!mapping?.bale_chat_id) {
       const persisted = await finalizeDispatch(supabase, dispatchId, "skipped", "NOT_LINKED");
       if (!persisted) {
-        console.log("[send-bale-auth-code] STATUS_PERSIST_FAILED", {
-          purpose,
-          eventRef: eventRefPrefix(eventRef),
-        });
+        logBaleAuthEvent("STATUS_PERSIST_FAILED", purpose);
       }
-      console.log("[send-bale-auth-code] not linked", {
-        purpose,
-        eventRef: eventRefPrefix(eventRef),
-        userId,
-      });
+      logBaleAuthEvent("NOT_LINKED", purpose);
       return { status: "skipped", reason: "not_linked" };
     }
 
@@ -185,16 +153,9 @@ export async function sendBaleAuthCode(options: SendBaleAuthCodeOptions): Promis
     if (mapping.auth_codes_enabled === false) {
       const persisted = await finalizeDispatch(supabase, dispatchId, "skipped", "USER_DISABLED");
       if (!persisted) {
-        console.log("[send-bale-auth-code] STATUS_PERSIST_FAILED", {
-          purpose,
-          eventRef: eventRefPrefix(eventRef),
-        });
+        logBaleAuthEvent("STATUS_PERSIST_FAILED", purpose);
       }
-      console.log("[send-bale-auth-code] user disabled auth codes", {
-        purpose,
-        eventRef: eventRefPrefix(eventRef),
-        userId,
-      });
+      logBaleAuthEvent("USER_DISABLED", purpose);
       return { status: "skipped", reason: "user_disabled" };
     }
 
@@ -214,16 +175,9 @@ export async function sendBaleAuthCode(options: SendBaleAuthCodeOptions): Promis
     if (!template?.is_active || !template?.body || !/\{\{\s*otp\s*\}\}/.test(template.body)) {
       const persisted = await finalizeDispatch(supabase, dispatchId, "skipped", "TEMPLATE_INACTIVE");
       if (!persisted) {
-        console.log("[send-bale-auth-code] STATUS_PERSIST_FAILED", {
-          purpose,
-          eventRef: eventRefPrefix(eventRef),
-        });
+        logBaleAuthEvent("STATUS_PERSIST_FAILED", purpose);
       }
-      console.log("[send-bale-auth-code] template inactive", {
-        purpose,
-        eventRef: eventRefPrefix(eventRef),
-        userId,
-      });
+      logBaleAuthEvent("TEMPLATE_INACTIVE", purpose);
       return { status: "skipped", reason: "template_inactive" };
     }
 
@@ -237,7 +191,7 @@ export async function sendBaleAuthCode(options: SendBaleAuthCodeOptions): Promis
     try {
       if (!upstreamUrl) throw new Error("BALE_TOKEN_INVALID");
       const baleResp = await fetch(upstreamUrl, {
-        method: "POST", redirect: "error",
+        method: "POST", redirect: "error", cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           chat_id: mapping.bale_chat_id,
@@ -271,18 +225,9 @@ export async function sendBaleAuthCode(options: SendBaleAuthCodeOptions): Promis
         const dispatchPersisted = await finalizeDispatch(supabase, dispatchId, "failed", errorCode);
         const mappingPersisted = await updateMappingStatus(supabase, userId, "failed", errorCode);
         if (!dispatchPersisted || !mappingPersisted) {
-          console.log("[send-bale-auth-code] STATUS_PERSIST_FAILED", {
-            purpose,
-            eventRef: eventRefPrefix(eventRef),
-          });
+          logBaleAuthEvent("STATUS_PERSIST_FAILED", purpose);
         }
-        console.log("[send-bale-auth-code] bale API invalid response", {
-          purpose,
-          eventRef: eventRefPrefix(eventRef),
-          userId,
-          httpStatus: baleResp.status,
-          errorCode,
-        });
+        logBaleAuthEvent("INVALID_PROVIDER_RESPONSE", purpose, baleResp.status);
         return { status: "failed", reason: "api_error" };
       }
 
@@ -290,23 +235,12 @@ export async function sendBaleAuthCode(options: SendBaleAuthCodeOptions): Promis
       const mappingPersisted = await updateMappingStatus(supabase, userId, "sent", undefined);
 
       if (!dispatchPersisted || !mappingPersisted) {
-        console.log("[send-bale-auth-code] STATUS_PERSIST_FAILED", {
-          purpose,
-          eventRef: eventRefPrefix(eventRef),
-        });
-        console.log("[send-bale-auth-code] sent (persist failed)", {
-          purpose,
-          eventRef: eventRefPrefix(eventRef),
-          userId,
-        });
+        logBaleAuthEvent("STATUS_PERSIST_FAILED", purpose);
+        logBaleAuthEvent("SENT_STATUS_PERSIST_FAILED", purpose);
         return { status: "sent", reason: "status_persist_failed", persistFailed: true };
       }
 
-      console.log("[send-bale-auth-code] sent", {
-        purpose,
-        eventRef: eventRefPrefix(eventRef),
-        userId,
-      });
+      logBaleAuthEvent("SENT", purpose);
       return { status: "sent" };
 
     } catch (fetchErr: any) {
@@ -316,27 +250,14 @@ export async function sendBaleAuthCode(options: SendBaleAuthCodeOptions): Promis
       const dispatchPersisted = await finalizeDispatch(supabase, dispatchId, "failed", errorCode);
       const mappingPersisted = await updateMappingStatus(supabase, userId, "failed", errorCode);
       if (!dispatchPersisted || !mappingPersisted) {
-        console.log("[send-bale-auth-code] STATUS_PERSIST_FAILED", {
-          purpose,
-          eventRef: eventRefPrefix(eventRef),
-        });
+        logBaleAuthEvent("STATUS_PERSIST_FAILED", purpose);
       }
-      console.log("[send-bale-auth-code] fetch error", {
-        purpose,
-        eventRef: eventRefPrefix(eventRef),
-        userId,
-        errorCode,
-      });
+      logBaleAuthEvent("PROVIDER_TRANSPORT_FAILURE", purpose);
       return { status: "failed", reason: "network_error" };
     }
 
   } catch (err: any) {
-    console.log("[send-bale-auth-code] unexpected error", {
-      purpose,
-      eventRef: eventRefPrefix(eventRef),
-      userId,
-      errorCode: "INTERNAL_ERROR",
-    });
+    logBaleAuthEvent("UNEXPECTED_FAILURE", purpose);
     return { status: "failed", reason: "internal_error" };
   }
 }
