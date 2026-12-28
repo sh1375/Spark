@@ -240,7 +240,7 @@ export function parseSmsIrResult(operation:string,status:number,body:unknown):Re
   }
   if(!Array.isArray(data)||data.length>100)return failure(op);
   const project=op==='templates'?templateRow:op==='packs'?packRow:op.startsWith('inbox')?inboxRow:deliveryRow;
-  const entries=data.map(project);
+  const entries=data.map((value:unknown)=>project(value));
   if(entries.some(row=>row===undefined))return failure(op);
   return {ok:true,status:'ok',entries};
 }

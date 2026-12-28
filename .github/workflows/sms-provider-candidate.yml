@@ -49,4 +49,4 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          docker run --rm -v "$PWD:/src:ro" -w /src --entrypoint deno denoland/deno:2.9.10 check --node-modules-dir=none --no-lock supabase/functions/send-sms/providerTest.ts supabase/functions/_shared/smsProviders/providerRuntime.ts
+          docker run --rm -v "$PWD:/src:ro" -w /src --entrypoint deno denoland/deno:2.9.10 check --node-modules-dir=none --no-lock supabase/functions/send-sms/providerTest.ts supabase/functions/_shared/smsProviders/providerRuntime.ts supabase/functions/send-sms/handler.ts
