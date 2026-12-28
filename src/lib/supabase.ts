@@ -229,7 +229,7 @@ function reloadBoundary() {
 }
 /** Local cleanup is unconditional. A false result means server revoke was not
  * confirmed (for example offline), not that the old local session remains. */
-export function signOutSpark(scope: 'local' | 'global' = 'local'): Promise<boolean> {
+export function signOutSpark(scope: 'local' = 'local'): Promise<boolean> {
   if (logoutPromise) return logoutPromise;
   if (ending) return Promise.resolve(false);
   const endingIdentity = activeIdentity;
