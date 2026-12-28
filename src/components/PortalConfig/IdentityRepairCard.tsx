@@ -44,6 +44,7 @@ interface RepairResponse {
   succeeded?: number;
   failed?: number;
   skipped?: number;
+  protected_skipped?: number;
   results?: CanaryResult[];
   error?: string;
   message?: string;
@@ -92,6 +93,8 @@ const ERROR_LABELS: Record<string, string> = {
   RECONCILE_CONFLICT: 'تأیید قبلی، یکتایی یا مالکیت شماره احراز نشد. پروفایل و Auth را بررسی کنید.',
   CANARY_FAILED: 'آزمایش ایمن ناموفق بود؛ ترمیم گروهی متوقف شد.',
   PROFILE_PHONE_NULL: 'شماره موبایل در پروفایل ثبت نشده است.',
+  PROTECTED_TARGET: 'حساب مدیریتی یا تغییر یافته به‌علت سیاست امنیتی ترمیم نشد.',
+  PROTECTED_OR_INELIGIBLE_TARGET: 'حساب مدیریتی، غیرفعال یا فاقد شرایط ترمیم است.';
   INVALID_PHONE: 'قالب شماره موبایل معتبر نیست.',
   AUTH_USER_NOT_ELIGIBLE: 'حساب احراز هویت برای ترمیم واجد شرایط نیست.',
   AUTH_PHONE_CONFLICT: 'شماره Auth با شماره پروفایل تعارض دارد.',
@@ -139,11 +142,11 @@ export function IdentityRepairCard() {
         if (userError || !userData?.user) return;
         const { data: profile, error: profileError } = await supabase
           .from('profiles')
-          .select('is_security_admin, account_status')
+          .select('is_security_admin,is_active,account_status')
           .eq('user_id', userData.user.id)
           .maybeSingle();
         if (!profileError) {
-          setIsSecurityAdmin(profile?.is_security_admin === true && profile?.account_status === 'ACTIVE');
+          setIsSecurityAdmin(profile?.is_security_admin === true && profile?.is_active === true && profile?.account_status === 'ACTIVE');
         }
       } finally {
         setLoading(false);
@@ -223,6 +226,7 @@ export function IdentityRepairCard() {
     setCanaryResult(null);
     try {
       const result = await stepUp.requireStepUp(() => invokeBulkSync('identity_canary'));
+      if (result?.protected_skipped) toast.error(`${result.protected_skipped} حساب حفاظت‌شده از ترمیم خودکار خارج شد.`);
       if (result?.canary_result) {
         setCanaryResult(result.canary_result);
         if (result.canary_passed) toast.success('آزمایش ایمن ترمیم هویت موفق بود');
@@ -247,6 +251,7 @@ export function IdentityRepairCard() {
       const result = await stepUp.requireStepUp(() => invokeBulkSync('identity_repair'));
       if (result) {
         setRepairResult(result);
+        if(result.protected_skipped) toast.error(`${result.protected_skipped} حساب حفاظت‌شده از ترمیم خودکار خارج شد.`);
         if ((result.failed ?? 0) > 0) toast.error(`${result.failed} کاربر ناموفق`);
         else if (!result.total) toast.error('حساب واجد شرایط ترمیم پیدا نشد');
         else toast.success('ترمیم هویت‌ها تکمیل شد');

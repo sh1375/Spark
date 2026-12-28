@@ -3,6 +3,7 @@ import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { requireFullAuthAccess } from "../_shared/requireFullAuthAccess.ts";
 import { normalizeIranPhone } from "../_shared/phone.ts";
+import { activePhoneSecurityAdmin, ordinaryActivePhoneTarget, canAdminMutatePhone } from "../_shared/adminPhonePolicy.ts";
 import { postJsonCorsBaseHeaders as baseCorsHeaders, getPhoneAuthAllowedOrigins as getAllowedOrigins, createJsonResponseHeaders } from "../_shared/runtimeHttp.ts";
 import { decodeJwtClaims as tokenClaims } from "../_shared/securityPrimitives.ts";
 
@@ -87,12 +88,25 @@ function canRestoreFlag(s: IdentityState) {
     s.identity_phone_matches === true && s.identity_phone_verified !== true;
 }
 
-async function repairCandidates(client: ReturnType<typeof createClient>, rows: Array<{user_id:string; status:string; masked_phone:string}>) {
+async function repairCandidates(client: ReturnType<typeof createClient>, rows: Array<{user_id:string; status:string; masked_phone:string}>, actor:string) {
   const candidates = rows.filter(r => r.status === "IDENTITY_REPAIR_REQUIRED");
   for (const row of rows.filter(r => r.status === "AUTH_PROFILE_MISMATCH")) {
     if (["missing", "unverified"].includes(await inspectMismatch(client, row.user_id))) candidates.push(row);
   }
-  return candidates;
+  const eligible:typeof candidates=[];
+  let protectedSkipped=0;
+  for(const row of candidates){
+    const {data,error}=await client.from("profiles").select("is_admin,is_security_admin,is_active,account_status").eq("user_id",row.user_id).maybeSingle();
+    if(error||row.user_id===actor||!ordinaryActivePhoneTarget(data)){protectedSkipped++;continue;}
+    eligible.push(row);
+  }
+  return {eligible,protectedSkipped};
+}
+
+async function currentPhoneMutationAllowed(client:ReturnType<typeof createClient>,actor:string,target:string,normalized:string){
+  const {data:caller,error:callerError}=await client.from("profiles").select("is_security_admin,is_active,account_status").eq("user_id",actor).maybeSingle();
+  const {data:profile,error:profileError}=await client.from("profiles").select("phone,is_admin,is_security_admin,is_active,account_status").eq("user_id",target).maybeSingle();
+  return !callerError&&!profileError&&canAdminMutatePhone(actor,target,caller,profile)&&normalizeIranPhone(profile?.phone)===normalized;
 }
 
 function isCanonicalIdentity(state: IdentityState | null): boolean {
@@ -128,10 +142,10 @@ async function repairOneIdentity(
   auditAction: string,
 ): Promise<InternalRepairResult> {
   const { data: profile } = await supabase
-    .from("profiles").select("phone, account_status").eq("user_id", row.user_id).maybeSingle();
+    .from("profiles").select("phone,is_admin,is_security_admin,is_active,account_status").eq("user_id", row.user_id).maybeSingle();
 
-  if (profile?.account_status !== "ACTIVE" || !profile.phone) {
-    return { user_id: row.user_id, masked_phone: row.masked_phone, success: false, status: 0, error: "PROFILE_PHONE_NULL" };
+  if (!ordinaryActivePhoneTarget(profile) || row.user_id === callerUserId || !profile?.phone) {
+    return { user_id: row.user_id, masked_phone: row.masked_phone, success: false, status: 0, error: "PROTECTED_OR_INELIGIBLE_TARGET" };
   }
 
   const normalized = normalizeIranPhone(profile.phone);
@@ -174,6 +188,9 @@ async function repairOneIdentity(
       return { user_id: row.user_id, masked_phone: masked, success: true, status: 200, error: null };
     }
 
+    if (!await currentPhoneMutationAllowed(supabase,callerUserId,row.user_id,normalized)) {
+      return { user_id:row.user_id,masked_phone:masked,success:false,status:0,error:"PROTECTED_TARGET" };
+    }
     if (canRestoreFlag(preState)) {
       const { data: restored, error } = await supabase.rpc("reconcile_confirmed_phone_v1", {
         p_actor: callerUserId, p_target: row.user_id, p_phone: normalized,
@@ -206,7 +223,7 @@ async function repairOneIdentity(
     );
 
     if (!syncResp.ok) {
-      await syncResp.text();
+      await syncResp.body?.cancel().catch(() => undefined);
       await logRepair(supabase, row.user_id, masked, "IDENTITY_REPAIR_FAILED");
       return { user_id: row.user_id, masked_phone: masked, success: false, status: syncResp.status, error: "IDENTITY_REPAIR_FAILED" };
     }
@@ -284,10 +301,10 @@ Deno.serve(async (req: Request) => {
 
     const { data: callerProfile } = await supabase
       .from("profiles")
-      .select("is_security_admin, account_status")
+      .select("is_security_admin,is_active,account_status")
       .eq("user_id", callerUserId)
       .maybeSingle();
-    if (callerProfile?.is_security_admin !== true || callerProfile?.account_status !== "ACTIVE") {
+    if (!activePhoneSecurityAdmin(callerProfile)) {
       return json({ ok: false, error: "NOT_SECURITY_ADMIN" }, 403);
     }
 
@@ -373,10 +390,10 @@ Deno.serve(async (req: Request) => {
       for (const row of safeToSync) {
         const r = row as { user_id: string; masked_phone: string };
         const { data: profile } = await supabase
-          .from("profiles").select("phone, account_status").eq("user_id", r.user_id).maybeSingle();
+          .from("profiles").select("phone,is_admin,is_security_admin,is_active,account_status").eq("user_id", r.user_id).maybeSingle();
 
-        if (profile?.account_status !== "ACTIVE" || !profile.phone) {
-          results.push({ user_id: r.user_id, masked_phone: r.masked_phone, success: false, status: 0, error: "PROFILE_PHONE_NULL" });
+        if (!ordinaryActivePhoneTarget(profile) || row.user_id === callerUserId || !profile?.phone) {
+          results.push({ user_id: r.user_id, masked_phone: r.masked_phone, success: false, status: 0, error: "PROTECTED_OR_INELIGIBLE_TARGET" });
           continue;
         }
 
@@ -402,6 +419,10 @@ Deno.serve(async (req: Request) => {
             continue;
           }
 
+          if (!await currentPhoneMutationAllowed(supabase,callerUserId,r.user_id,normalized)) {
+            results.push({user_id:r.user_id,masked_phone:maskPhone(normalized),success:false,status:0,error:"PROTECTED_TARGET"});
+            continue;
+          }
           const syncResp = await fetch(
             `${authBaseUrl}/auth/v1/admin/users/${r.user_id}`,
             {
@@ -438,7 +459,7 @@ Deno.serve(async (req: Request) => {
               await logRepair(supabase, r.user_id, maskPhone(normalized), "VERIFY_MISMATCH");
             }
           } else {
-            await syncResp.text();
+            await syncResp.body?.cancel().catch(() => undefined);
             results.push({ user_id: r.user_id, masked_phone: maskPhone(normalized), success: false, status: syncResp.status, error: "AUTH_UPDATE_FAILED" });
             await logRepair(supabase, r.user_id, maskPhone(normalized), "AUTH_UPDATE_FAILED");
           }
@@ -460,16 +481,16 @@ Deno.serve(async (req: Request) => {
       if (error) return json({ ok: false, error: "CLASSIFY_FAILED" }, 500);
 
       const rows = classifications || [];
-      const repairNeeded = await repairCandidates(supabase, rows);
+      const {eligible:repairNeeded,protectedSkipped}=await repairCandidates(supabase, rows, callerUserId);
 
       if (repairNeeded.length === 0) {
-        return json({ ok: true, mode: "identity_canary", result: "NO_CANDIDATES", message: "No IDENTITY_REPAIR_REQUIRED users found" });
+        return json({ ok: true, mode: "identity_canary", result: "NO_CANDIDATES", message: "No eligible IDENTITY_REPAIR_REQUIRED users found",protected_skipped:protectedSkipped });
       }
 
       const canary = repairNeeded[0] as { user_id: string; masked_phone: string };
       const result = await repairOneIdentity(supabase, authBaseUrl, serviceRoleKey, callerUserId, canary, "repair_phone_auth_identity_canary");
 
-      return json({ ok: true, mode: "identity_canary", canary_result: toPublic(result), canary_passed: result.success });
+      return json({ ok: true, mode: "identity_canary", canary_result: toPublic(result), canary_passed: result.success,protected_skipped:protectedSkipped });
     }
 
     // ── Identity Repair: canary-first, then bulk ───────────────────────────
@@ -479,10 +500,10 @@ Deno.serve(async (req: Request) => {
       if (canaryErr) return json({ ok: false, error: "CLASSIFY_FAILED" }, 500);
 
       const canaryRows = canaryClassifications || [];
-      const canaryCandidates = await repairCandidates(supabase, canaryRows);
+      const {eligible:canaryCandidates,protectedSkipped}=await repairCandidates(supabase, canaryRows, callerUserId);
 
       if (canaryCandidates.length === 0) {
-        return json({ ok: true, mode: "identity_repair", canary_passed: true, total: 0, succeeded: 0, failed: 0, skipped: 0, results: [], message: "No IDENTITY_REPAIR_REQUIRED users found" });
+        return json({ ok: true, mode: "identity_repair", canary_passed: true, total: 0, succeeded: 0, failed: 0, skipped: 0, results: [], message: "No eligible IDENTITY_REPAIR_REQUIRED users found",protected_skipped:protectedSkipped });
       }
 
       const canaryRow = canaryCandidates[0] as { user_id: string; masked_phone: string };
@@ -507,7 +528,7 @@ Deno.serve(async (req: Request) => {
       if (bulkErr) return json({ ok: false, error: "CLASSIFY_FAILED" }, 500);
 
       const bulkRows = bulkClassifications || [];
-      const repairNeeded = (await repairCandidates(supabase, bulkRows)).filter(r => r.user_id !== canaryRow.user_id && canaryCandidates.some(c => c.user_id === r.user_id));
+      const repairNeeded = (await repairCandidates(supabase, bulkRows, callerUserId)).eligible.filter(r => r.user_id !== canaryRow.user_id && canaryCandidates.some(c => c.user_id === r.user_id));
 
       const results: InternalRepairResult[] = [canaryResult];
       let skipped = 0;
@@ -517,9 +538,9 @@ Deno.serve(async (req: Request) => {
 
         // Runtime revalidation
         const { data: profile } = await supabase
-          .from("profiles").select("phone, account_status").eq("user_id", r.user_id).maybeSingle();
+          .from("profiles").select("phone,is_admin,is_security_admin,is_active,account_status").eq("user_id", r.user_id).maybeSingle();
 
-        if (profile?.account_status !== "ACTIVE" || !profile.phone) {
+        if (!ordinaryActivePhoneTarget(profile) || row.user_id === callerUserId || !profile?.phone) {
           results.push({ user_id: r.user_id, masked_phone: r.masked_phone, success: false, status: 0, error: "RUNTIME_STATE_CHANGED" });
           await logRepair(supabase, r.user_id, r.masked_phone, "RUNTIME_STATE_CHANGED");
           skipped++;
@@ -586,7 +607,7 @@ Deno.serve(async (req: Request) => {
       const succeeded = results.filter(r => r.success).length;
       const failed = results.filter(r => !r.success).length;
 
-      return json({ ok: true, mode: "identity_repair", canary_passed: true, total: results.length, succeeded, failed, skipped, results: results.map(namedResult) });
+      return json({ ok: true, mode: "identity_repair", canary_passed: true, total: results.length, succeeded, failed, skipped, results: results.map(namedResult),protected_skipped:protectedSkipped });
     }
 
     return json({ ok: false, error: "INVALID_MODE" }, 400);
