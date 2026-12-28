@@ -44,10 +44,10 @@ const DEDUPE_WINDOW_MS = 5 * 60_000;
 const DEDUPE_MAX_ENTRIES = 5_000;
 const dedupeMap = new Map<string, number>();
 
-function adminClient() {
+function reportClient() {
   return createClient(
     Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    Deno.env.get("SUPABASE_ANON_KEY")!,
     { auth: { autoRefreshToken: false, persistSession: false } },
   );
 }
@@ -179,21 +179,14 @@ Deno.serve(async (req: Request) => {
   if (persistable.length === 0) return new Response(null, { status: 204 });
 
   // ── Persist ───────────────────────────────────────────────────────────────
-  const supabase = adminClient();
+  const supabase = reportClient();
+  // Only the normalized fields are sent; the narrowly scoped database RPC
+  // independently validates and atomically claims shared budget + inserts.
+  const { error } = await supabase.rpc("spark_submit_csp_reports_v1", {
+    p_reports: persistable,
+  }).abortSignal(AbortSignal.timeout(3000));
 
-  // Persist only the canonical, sanitized projection; never the raw report.
-  const rows = persistable.map(normalized => ({
-    ...normalized,
-    raw_report: normalized,
-  }));
-
-  const { data: admitted, error: budgetError } = await supabase.rpc("spark_claim_csp_report_budget_v1", { p_count: rows.length }).abortSignal(AbortSignal.timeout(3000));
-  if (budgetError || admitted !== true) return new Response(null, { status: 204 });
-  const { error } = await supabase.from("csp_violations").insert(rows).abortSignal(AbortSignal.timeout(3000));
-
-  if (error) {
-    console.error("[csp-report] DB insert failed");
-  }
+  if (error) console.error("[csp-report] DB submission failed");
 
   // Always 204 — never let a DB error cause the browser to retry.
   return new Response(null, { status: 204 });

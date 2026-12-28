@@ -33,3 +33,11 @@ test("CSP3 discards arbitrary source schemes or untrusted fields", () => {
   assert.equal(report.disposition,null);
   assert.equal(report.line_number,null);
 });
+
+import { readFileSync } from 'node:fs';
+test('anonymous CSP reporter uses only narrow atomic report RPC and never passes raw data', () => {
+  const source = readFileSync('supabase/functions/csp-report/index.ts','utf8');
+  assert.match(source, /Deno\.env\.get\("SUPABASE_ANON_KEY"\)/);
+  assert.doesNotMatch(source, /SUPABASE_SERVICE_ROLE_KEY|\.from\("csp_violations"\)|spark_claim_csp_report_budget_v1|raw_report:/);
+  assert.match(source, /\.rpc\("spark_submit_csp_reports_v1",\s*\{\s*p_reports:\s*persistable/);
+});
