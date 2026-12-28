@@ -4,6 +4,8 @@ import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { requireFullAuthAccess, deniedResponse } from "../_shared/requireFullAuthAccess.ts";
 import { normalizeIranPhone } from "../_shared/phone.ts";
+import { canAdminMutatePhone } from "../_shared/adminPhonePolicy.ts";
+import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
 
 
 const corsHeaders = {
@@ -74,19 +76,22 @@ Deno.serve(withCors(async (req: Request) => {
     // 1. Verify caller is active admin (FULL access already verified by gate)
     const { data: callerProfile, error: callerProfileErr } = await supabase
       .from("profiles")
-      .select("is_admin, is_active")
+      .select("is_admin,is_security_admin,is_active,account_status")
       .eq("user_id", callerId)
       .maybeSingle();
 
-    if (callerProfileErr || !callerProfile || !callerProfile.is_active || !callerProfile.is_admin) {
+    if (callerProfileErr || !callerProfile || callerProfile.is_active !== true || callerProfile.account_status !== "ACTIVE" || (callerProfile.is_admin !== true && callerProfile.is_security_admin !== true)) {
       return new Response(JSON.stringify({ ok: false, error: "NOT_ADMIN" }),
         { status: 403, headers: { "Content-Type": "application/json", ...corsHeaders } });
     }
 
     // 3. Parse request body
-    const body = await req.json();
-    const targetUserId: string | undefined = body.user_id;
-    const action: string = body.action || "check";
+    const parsed = await boundedBusinessJson(req,4096);
+    if (!parsed.ok) return new Response(JSON.stringify({ok:false,error:"INVALID_REQUEST"}), {status:parsed.status,headers:{"Content-Type":"application/json",...corsHeaders}});
+    const body = parsed.value;
+    const targetUserId = body.user_id;
+    const action = body.action ?? "check";
+    if (!["check","begin_sync","sync"].includes(String(action))) return new Response(JSON.stringify({ok:false,error:"INVALID_ACTION"}), {status:400,headers:{"Content-Type":"application/json",...corsHeaders}});
 
     if (typeof targetUserId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetUserId)) {
       return new Response(JSON.stringify({ ok: false, error: "USER_ID_REQUIRED" }),
@@ -96,7 +101,7 @@ Deno.serve(withCors(async (req: Request) => {
     // 4. Fetch target profile
     const { data: targetProfile, error: targetErr } = await supabase
       .from("profiles")
-      .select("user_id, phone, is_active, full_name")
+      .select("user_id,phone,is_admin,is_security_admin,is_active,account_status")
       .eq("user_id", targetUserId)
       .maybeSingle();
 
@@ -121,6 +126,27 @@ Deno.serve(withCors(async (req: Request) => {
         profile_phone_masked: "",
       } satisfies SyncCheckResult),
         { status: 400, headers: { "Content-Type": "application/json", ...corsHeaders } });
+    }
+
+    // Reading masked sync status is not a mutation. For direct sync, require
+    // the same exact target+phone fresh native proof as the user editor.
+    if (action !== "check" && !canAdminMutatePhone(callerId,targetUserId,callerProfile,targetProfile)) {
+      return new Response(JSON.stringify({ok:false,error:"PHONE_CHANGE_ACCESS"}),{status:403,headers:{"Content-Type":"application/json",...corsHeaders}});
+    }
+    const userClient=authResult.userClient!;
+    if (action==="begin_sync") {
+      const {data,error}=await userClient.rpc("spark_begin_admin_phone_change_v1",{p_target:targetUserId,p_phone:normalizedPhone});
+      if(error) return new Response(JSON.stringify({ok:false,error:"PHONE_CHANGE_UNAVAILABLE"}),{status:503,headers:{"Content-Type":"application/json",...corsHeaders}});
+      return new Response(JSON.stringify(data?.ok ? {ok:true,proof_id:data.proof_id} : {ok:false,error:"PHONE_CHANGE_ACCESS"}),
+        {status:data?.ok?200:403,headers:{"Content-Type":"application/json","Cache-Control":"no-store",...corsHeaders}});
+    }
+    if (action==="sync") {
+      if(typeof body.proof_id!=="string"||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.proof_id)) {
+        return new Response(JSON.stringify({ok:false,error:"STEP_UP_REQUIRED"}),{status:403,headers:{"Content-Type":"application/json",...corsHeaders}});
+      }
+      const {data,error}=await userClient.rpc("spark_consume_admin_phone_change_v1",{p_target:targetUserId,p_phone:normalizedPhone,p_proof:body.proof_id});
+      if(error) return new Response(JSON.stringify({ok:false,error:"PHONE_CHANGE_UNAVAILABLE"}),{status:503,headers:{"Content-Type":"application/json",...corsHeaders}});
+      if(data?.ok!==true) return new Response(JSON.stringify({ok:false,error:data?.error==="PHONE_CHANGE_ACCESS"?"PHONE_CHANGE_ACCESS":"STEP_UP_REQUIRED"}),{status:403,headers:{"Content-Type":"application/json",...corsHeaders}});
     }
 
     // 6. Check phone uniqueness via detailed resolver
@@ -228,6 +254,12 @@ Deno.serve(withCors(async (req: Request) => {
         { status: 409, headers: { "Content-Type": "application/json", ...corsHeaders } });
     }
 
+    // Recheck the approved exact phone and privilege hierarchy immediately before Auth write.
+    const {data:latestCaller,error:latestCallerError}=await supabase.from("profiles").select("is_security_admin,is_active,account_status").eq("user_id",callerId).maybeSingle();
+    const {data:latestTarget,error:latestTargetError}=await supabase.from("profiles").select("phone,is_admin,is_security_admin,is_active,account_status").eq("user_id",targetUserId).maybeSingle();
+    if(latestCallerError||latestTargetError||!canAdminMutatePhone(callerId,targetUserId,latestCaller,latestTarget)||normalizeIranPhone(latestTarget?.phone)!==normalizedPhone) {
+      return new Response(JSON.stringify({ok:false,error:"PHONE_CHANGE_ACCESS"}),{status:403,headers:{"Content-Type":"application/json",...corsHeaders}});
+    }
     // 11. Update auth user phone via raw fetch to GoTrue Admin API
     //     (SDK updateUserById returns AuthRetryableFetchError with empty body;
     //      raw fetch lets us capture the real HTTP status, headers, and body.)

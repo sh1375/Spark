@@ -43,12 +43,35 @@ helpers=src/"internal/api/helpers.go"
 parser=exact(helpers.read_text(),'\t\tPKCEGrantParams |\n','\t\tPKCEGrantParams |\n\t\tsparkPasswordCodeAuthorizeRequest |\n\t\tsparkPasswordCodeExchangeRequest |\n')
 middleware=src/"internal/api/middleware.go"
 gates=exact(middleware.read_text(),'\tif !a.config.OAuthServer.Enabled {\n','\tif !a.config.OAuthServer.Enabled || sparkPasswordCodeEnabled() {\n')
+logout=src/"internal/api/logout.go"
+logout_source=exact(logout.read_text(),'\ts := getSession(ctx)\n\tu := getUser(ctx)\n','''\ts := getSession(ctx)
+\tu := getUser(ctx)
+\t// Native Spark mode requires a dedicated fresh-login proof for remote sessions.
+\t// Old clients omit scope for normal logout: downgrade to local. An explicit
+\t// unproved global request also revokes this session, then returns 403 so
+\t// SDKs clearing local credentials cannot leave their current token valid.
+\tsparkRemoteDenied := false
+\tif sparkPasswordCodeEnabled() {
+\t\tif scope == LogoutOthers || s == nil {
+\t\t\treturn apierrors.NewForbiddenError(apierrors.ErrorCodeInvalidCredentials, "Remote session revocation requires reauthentication")
+\t\t}
+\t\tif scope == LogoutGlobal {
+\t\t\tsparkRemoteDenied = r.URL.Query().Get("scope") == "global"
+\t\t\tscope = LogoutLocal
+\t\t}
+\t}
+''')
+logout_source=exact(logout_source,'\tw.WriteHeader(http.StatusNoContent)\n','''\tif sparkRemoteDenied {
+\t\treturn apierrors.NewForbiddenError(apierrors.ErrorCodeInvalidCredentials, "Remote session revocation requires reauthentication")
+\t}
+\tw.WriteHeader(http.StatusNoContent)
+''')
 targets={
-    token:s,api:routes,helpers:parser,middleware:gates,
+    token:s,api:routes,helpers:parser,middleware:gates,logout:logout_source,
     src/"internal/api/spark_native_password_code.go":(candidate/"spark_native_password_code.go").read_text(),
     src/"internal/api/spark_native_password_code_test.go":(candidate/"spark_native_password_code_test.go").read_text(),
     src/"migrations/20261226190000_spark_password_code.up.sql":(candidate/"spark_password_code.up.sql").read_text(),
 }
 for p in targets:
-    if p not in (token,api,helpers,middleware) and p.exists(): raise SystemExit("Native code candidate target exists")
+    if p not in (token,api,helpers,middleware,logout) and p.exists(): raise SystemExit("Native code candidate target exists")
 for p,text in targets.items(): p.write_text(text,encoding="utf-8")

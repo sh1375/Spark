@@ -23,8 +23,9 @@ async function devices() {
         assert.equal(url.pathname, '/auth/v1/logout');
         const scope = url.searchParams.get('scope');
         requests.push(scope!);
-        if (scope === 'global') active.clear();
-        else if (scope === 'local') active.delete(id);
+        if (scope === 'others') return new Response(JSON.stringify({msg:'Remote session revocation requires reauthentication'}), { status: 403, headers: {'Content-Type':'application/json'} });
+        active.delete(id);
+        if (scope === 'global') return new Response(JSON.stringify({msg:'Remote session revocation requires reauthentication'}), { status: 403, headers: {'Content-Type':'application/json'} });
         return new Response(null, { status: 204 });
       } },
     });
@@ -42,14 +43,16 @@ test('local logout clears only this device and preserves the second device sessi
   assert.equal((await b.auth.getSession()).data.session?.user.id, 'same-user');
 });
 
-test('explicit global logout still invalidates both server sessions', async () => {
+test('unproved global logout revokes only the current device while preserving the other', async () => {
   const { active, requests, clients: [a] } = await devices();
-  assert.equal((await a.auth.signOut({ scope: 'global' })).error, null);
+  // The SDK treats some 403 logout responses as successful local cleanup.
+  // The authoritative assertion is that the simulated server revoked only the current session.
+  await a.auth.signOut({ scope: 'global' });
   assert.deepEqual(requests, ['global']);
-  assert.equal(active.size, 0);
+  assert.deepEqual([...active], ['device-b']);
 });
 
-test('all frontend logout calls declare scope; global logout is confined to revokeAll', () => {
+test('all frontend logout calls use local scope; remote revocation uses dedicated proof', () => {
   const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(e =>
     e.isDirectory() ? walk(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []);
   for (const file of walk('src')) {
@@ -59,12 +62,14 @@ test('all frontend logout calls declare scope; global logout is confined to revo
       assert.equal(file, join('src','lib','supabase.ts'));
       assert.match(source, /\.auth\.signOut\(\{ scope \}\)/);
     }
-    if (/signOutSpark\('global'\)/.test(source)) {
-      assert.equal(file, join('src', 'features', 'auth', 'components', 'SessionManagementPanel.tsx'));
-      const revokeAll = source.slice(source.indexOf('const revokeAll ='), source.indexOf('const visibleSessions'));
-      assert.match(revokeAll, /mode: 'revoke_all'/);
-      assert.match(revokeAll, /signOutSpark\('global'\)/);
-      assert.equal((source.match(/signOutSpark\('global'\)/g) ?? []).length, 1);
-    }
+    assert.doesNotMatch(source, /signOutSpark\('global'\)/, file);
   }
+});
+
+test('remote session revocation begins fresh login and confirms proved intent',()=>{
+ const panel=readFileSync('src/features/auth/components/SessionManagementPanel.tsx','utf8');
+ assert.match(panel,/mode:\s*'begin_revoke'/);
+ assert.match(panel,/mode:\s*'complete_revoke'/);
+ assert.match(panel,/mode:\s*'pending_revoke'/);
+ assert.match(panel,/await signOutSpark\('local'\)/);
 });

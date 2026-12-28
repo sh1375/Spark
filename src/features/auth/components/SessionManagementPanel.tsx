@@ -16,6 +16,8 @@ export function SessionManagementPanel() {
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
+  const [pendingRevoke, setPendingRevoke] = useState<{operation: 'one' | 'others' | 'all'; target_session_id?: string; ready: boolean} | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const loadSessions = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -31,6 +33,8 @@ export function SessionManagementPanel() {
       if (Number.isFinite(server)) setServerOffset(server - Date.now());
       if (typeof data.presence_grace_seconds === 'number') setGraceSeconds(data.presence_grace_seconds);
       setCurrentSessionId(typeof data.current_session_id === 'string' ? data.current_session_id : null);
+      const { data: pendingData, error: pendingError } = await supabase.functions.invoke('session-management', { method: 'POST', body: { mode: 'pending_revoke' } });
+      if (!pendingError && pendingData?.ok) setPendingRevoke(pendingData.pending ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'LOAD_FAILED');
     } finally {
@@ -47,21 +51,48 @@ export function SessionManagementPanel() {
     return () => window.clearInterval(timer);
   }, [loadSessions]);
 
-  const revokeOne = async (sessionId: string) => {
-    setRevoking(sessionId);
+  const freshLoginForRevoke = async (operation: 'one' | 'others' | 'all', sessionId?: string) => {
+    if (!window.confirm('برای لغو نشست‌های فعال لازم است یک بار دوباره وارد سامانه شوید. پس از ورود مجدد، به مدیریت نشست‌ها برگردید و عملیات را تأیید کنید. ادامه می‌دهید؟')) return;
+    setRevoking(sessionId ?? operation);
+    setActionError(null);
     try {
-      const { data, error: fnError } = await supabase.functions.invoke('session-management', {
-        method: 'POST',
-        body: { mode: 'revoke_one', session_id: sessionId },
+      const { data,error:fnError } = await supabase.functions.invoke('session-management', {
+        method:'POST', body:{ mode:'begin_revoke', operation, ...(sessionId ? {session_id:sessionId}: {}) },
       });
-      if (fnError || !data?.ok) throw new Error(data?.error ?? 'REVOKE_FAILED');
-      if (sessionId === currentSessionId) await signOutSpark('local');
+      if(fnError || !data?.ok) throw new Error('REVOKE_START_FAILED');
+      await signOutSpark('local');
+    } catch { setActionError('شروع تأیید امنیتی ممکن نشد. دوباره تلاش کنید.'); }
+    finally { setRevoking(null); }
+  };
+
+  const revokeOne = async (sessionId: string) => {
+    if (sessionId === currentSessionId) { await signOutSpark('local'); return; }
+    await freshLoginForRevoke('one',sessionId);
+  };
+
+  const finishRevoke = async () => {
+    if (!pendingRevoke?.ready) return;
+    setRevoking('confirm');
+    setActionError(null);
+    try {
+      const {data,error:fnError} = await supabase.functions.invoke('session-management',{method:'POST',body:{mode:'complete_revoke'}});
+      if(fnError || !data?.ok) throw new Error('REVOKE_FAILED');
+      setPendingRevoke(null);
+      if(data.operation==='all') await signOutSpark('local');
       else await loadSessions();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'REVOKE_FAILED');
-    } finally {
-      setRevoking(null);
-    }
+    } catch { setActionError('لغو نشست‌ها انجام نشد. ممکن است درخواست منقضی شده باشد؛ دوباره شروع کنید.'); }
+    finally { setRevoking(null); }
+  };
+
+  const cancelRevoke = async () => {
+    setRevoking('cancel');
+    try {
+      const {data,error:fnError} = await supabase.functions.invoke('session-management',{method:'POST',body:{mode:'cancel_revoke'}});
+      if(fnError || !data?.ok) throw new Error('CANCEL_FAILED');
+      setPendingRevoke(null);
+      setActionError(null);
+    } catch { setActionError('لغو درخواست تأیید ممکن نشد.'); }
+    finally {setRevoking(null);}
   };
 
   const cleanupHistory = async () => {
@@ -81,37 +112,8 @@ export function SessionManagementPanel() {
     }
   };
 
-  const revokeOthers = async () => {
-    setRevoking('others');
-    try {
-      const { data, error: fnError } = await supabase.functions.invoke('session-management', {
-        method: 'POST',
-        body: { mode: 'revoke_others' },
-      });
-      if (fnError || !data?.ok) throw new Error(data?.error ?? 'REVOKE_FAILED');
-      await loadSessions();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'REVOKE_FAILED');
-    } finally {
-      setRevoking(null);
-    }
-  };
-
-  const revokeAll = async () => {
-    setRevoking('all');
-    try {
-      const { data, error: fnError } = await supabase.functions.invoke('session-management', {
-        method: 'POST',
-        body: { mode: 'revoke_all' },
-      });
-      if (fnError || !data?.ok) throw new Error(data?.error ?? 'REVOKE_FAILED');
-      await signOutSpark('global');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'REVOKE_FAILED');
-    } finally {
-      setRevoking(null);
-    }
-  };
+  const revokeOthers = () => freshLoginForRevoke('others');
+  const revokeAll = () => freshLoginForRevoke('all');
 
   const visibleSessions = sessions.filter(session => session.status === 'active');
   const historySessions = sessions.filter(session => session.status !== 'active');
@@ -206,6 +208,14 @@ export function SessionManagementPanel() {
         </div>
       </div>
 
+      {actionError && <p role="alert" className="text-xs text-red-600">{actionError}</p>}
+      {pendingRevoke && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+        <p>{pendingRevoke.operation==='all' ? 'لغو همه نشست‌ها' : pendingRevoke.operation==='others' ? 'لغو سایر نشست‌ها' : 'لغو نشست انتخاب‌شده'}: {pendingRevoke.ready ? 'ورود مجدد تأیید شد. برای انجام عملیات تأیید کنید.' : 'برای تکمیل عملیات، دوباره وارد سامانه شوید.'}</p>
+        <div className="mt-2 flex gap-2">
+          {pendingRevoke.ready && <button type="button" disabled={revoking!==null} onClick={finishRevoke} className="rounded-lg bg-red-600 px-3 py-2 text-xs text-white disabled:opacity-50">تأیید نهایی</button>}
+          <button type="button" disabled={revoking!==null} onClick={cancelRevoke} className="rounded-lg border border-amber-400 px-3 py-2 text-xs disabled:opacity-50">انصراف</button>
+        </div>
+      </div>}
       <p className="text-xs leading-6 text-gray-500 dark:text-gray-400">آنلاین یعنی ارتباط اخیر این نشست با سامانه؛ باز بودن صفحه یا حضور فیزیکی شخص را تضمین نمی‌کند. ساعت‌ها به وقت تهران است.</p>
       {error && <p role="alert" className="text-xs text-red-600">به‌روزرسانی ناموفق بود؛ اطلاعات قبلی نمایش داده می‌شود.</p>}
       <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 pb-3 dark:border-gray-700">
