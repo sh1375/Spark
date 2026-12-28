@@ -19,7 +19,7 @@ cleanup(){
       if docker container inspect "$c" >/dev/null 2>&1; then
         echo "Fixture diagnostic: $c"
         docker inspect --format '{{json .State}}' "$c" || true
-        docker logs --tail 20 "$c" 2>&1 || true
+        docker logs --tail 160 "$c" 2>&1 || true
       fi
     done
   fi
@@ -302,9 +302,12 @@ ctx=ssl.create_default_context(cafile="/ca.crt")
 for _ in range(90):
     try:
         req=urllib.request.Request("https://gateway:8445/api/tenants/realtime-dev/health",headers={"Authorization":"Bearer "+token})
-        if urllib.request.urlopen(req,context=ctx,timeout=3).status==200:break
-    except Exception:time.sleep(2)
-else: raise SystemExit("Native Realtime HTTPS health failed")
+        with urllib.request.urlopen(req,context=ctx,timeout=3) as response:
+            data=json.load(response).get("data",{})
+            if response.status==200 and data.get("healthy") is True:break
+    except Exception:pass
+    time.sleep(2)
+else: raise SystemExit("Native Realtime HTTPS tenant never reported healthy")
 print("REALTIME_NATIVE_HTTPS_HEALTH_PASS")
 PY
 for i in $(seq 1 60); do

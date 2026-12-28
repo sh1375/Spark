@@ -18,8 +18,10 @@ SERVICE=token("service_role")
 for _ in range(90):
     try:
         req=urllib.request.Request("https://gateway:8445/api/tenants/realtime-dev/health",headers={"Authorization":"Bearer "+SERVICE})
-        if urllib.request.urlopen(req,context=CTX,timeout=3).status==200:break
-    except Exception:time.sleep(2)
+        with urllib.request.urlopen(req,context=CTX,timeout=3) as response:
+            if response.status==200 and json.load(response).get("data",{}).get("healthy") is True:break
+    except Exception:pass
+    time.sleep(2)
 else:raise SystemExit("Native Realtime HTTPS health after restart failed")
 # Raw application endpoint must remain inaccessible after real native startup.
 for host in (os.environ["TEST_IPV4"],"["+os.environ["TEST_IPV6"]+"]"):
