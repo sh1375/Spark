@@ -9,7 +9,7 @@ native=supabase/realtime:v2.190.20
 tmp="$(mktemp -d)"
 project="spark-rt-tls-$$"
 net="$project-net"
-owner="$project-owner"; rt="$project-rt"; control="$project-control"; gateway="$project-gateway"; wrong="$project-wrong"
+owner="$project-owner"; rt="$project-rt"; control="$project-control"; gateway="$project-gateway"; wrong="$project-wrong"; pg="$project-db"
 work="/run/spark/realtime-tls/$project"
 att="$work/attestation"
 cleanup(){
@@ -23,7 +23,7 @@ cleanup(){
       fi
     done
   fi
-  docker rm -f -v "$wrong" "$gateway" "$rt" "$owner" "$control" >/dev/null 2>&1 || true
+  docker rm -f -v "$wrong" "$gateway" "$rt" "$owner" "$control" "$pg" >/dev/null 2>&1 || true
   if [[ "$work" == /run/spark/realtime-tls/spark-rt-tls-[0-9]* && ! -L "$work" ]]; then
     sudo rm -f "$att/ready" "$work/lock"
     for pin in "$work"/pins/*; do
@@ -42,6 +42,8 @@ python3 "$root/deploy/security/internal_pki.py" init-ca "$tmp/ca"
 python3 "$root/deploy/security/internal_pki.py" csr "$tmp/csr" --name realtime-tls --dns realtime-tls
 python3 "$root/deploy/security/internal_pki.py" issue "$tmp/ca" "$tmp/csr/service.csr" "$tmp/leaf" --purpose server --days 1 --dns realtime-tls
 cp "$tmp/csr/service.key" "$tmp/leaf/service.crt" "$tmp/"
+python3 "$root/deploy/security/internal_pki.py" csr "$tmp/gw-csr" --name gateway --dns gateway
+python3 "$root/deploy/security/internal_pki.py" issue "$tmp/ca" "$tmp/gw-csr/service.csr" "$tmp/gw-leaf" --purpose server --days 1 --dns gateway
 cat >"$tmp/server.py" <<'PY'
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 import socket
@@ -95,6 +97,8 @@ config="""static_resources:
               typed_config:
                 '@type': type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
                 stat_prefix: probe
+                upgrade_configs:
+                  - upgrade_type: websocket
                 route_config:
                   name: probe
                   virtual_hosts:
@@ -102,14 +106,34 @@ config="""static_resources:
                       domains: ['*']
                       routes:
                         - match: {prefix: '/'}
-                          route: {cluster: realtime}
+                          route: {cluster: realtime, host_rewrite_literal: realtime-dev.supabase-realtime, timeout: 0s}
                 http_filters:
                   - name: envoy.filters.http.router
                     typed_config:
                       '@type': type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
   clusters:
 """+body+'\n'
-Path(sys.argv[2]).write_text(config)
+# In addition to the existing HTTP test listener, the gateway fixture has a
+# real CA-verified HTTPS/WSS listener with the same routing and upgrade policy.
+start=config.index("    - name: fixture\n")
+end=config.index("  clusters:\n")
+listener=config[start:end].replace("name: fixture\n","name: fixture_tls\n",1).replace("port_value: 8100","port_value: 8445",1)
+listener=listener.replace("        - filters:\n", """        - transport_socket:
+            name: envoy.transport_sockets.tls
+            typed_config:
+              '@type': type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+              common_tls_context:
+                tls_params:
+                  tls_minimum_protocol_version: TLSv1_2
+                  tls_maximum_protocol_version: TLSv1_3
+                tls_certificates:
+                  - certificate_chain:
+                      filename: /etc/envoy/fixture-gateway.crt
+                    private_key:
+                      filename: /etc/envoy/fixture-gateway.key
+          filters:
+""",1)
+Path(sys.argv[2]).write_text(config[:end]+listener+config[end:])
 Path(sys.argv[3]).write_text(config.replace("exact: realtime-tls","exact: wrong.invalid"))
 PY
 docker network create --internal --ipv6 --subnet "fd42:$(openssl rand -hex 2):$(openssl rand -hex 2)::/64" "$net" >/dev/null
@@ -163,7 +187,7 @@ done
 read -r owner4 owner6 <<<"$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{.GlobalIPv6Address}}{{end}}' "$owner")"
 for fixture in gateway wrong; do
   n="$gateway"; if [[ "$fixture" == wrong ]]; then n="$wrong"; fi
-  docker run -d --name "$n" --network "$net" --network-alias "$fixture" --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m -v "$tmp/$fixture.yaml:/etc/envoy/gateway.yaml:ro" -v "$tmp/ca/ca.crt:/etc/envoy/spark-realtime-trust/ca.crt:ro" --entrypoint envoy "$envoy" -c /etc/envoy/gateway.yaml >/dev/null
+  docker run -d --name "$n" --network "$net" --network-alias "$fixture" --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m -v "$tmp/$fixture.yaml:/etc/envoy/gateway.yaml:ro" -v "$tmp/ca/ca.crt:/etc/envoy/spark-realtime-trust/ca.crt:ro" -v "$tmp/gw-leaf/service.crt:/etc/envoy/fixture-gateway.crt:ro" -v "$tmp/gw-csr/service.key:/etc/envoy/fixture-gateway.key:ro" --entrypoint envoy "$envoy" -c /etc/envoy/gateway.yaml >/dev/null
 done
 docker run --rm -i --network "$net" -e "TEST_IPV4=$owner4" -e "TEST_IPV6=$owner6" -v "$tmp/ca/ca.crt:/ca.crt:ro" "$python" python -B - <<'PY'
 from urllib.request import urlopen
@@ -194,6 +218,118 @@ except HTTPError as exc:assert exc.code==503
 else:raise SystemExit("Gateway incorrect SAN accepted")
 print("REALTIME_TLS_RAW_IPV4_IPV6_DENIED")
 PY
+
+# Native data plane with disposable vendor PostgreSQL and exact current Realtime.
+# Stop synthetic service before reattesting the existing network namespace.
+docker rm -f "$rt" >/dev/null
+sudo python3 "$root/deploy/security/realtime_tls_attest.py" --owner "$ownerid" --project "$project"
+pw="$(openssl rand -hex 24)"; jwt="$(openssl rand -hex 32)"
+docker run -d --name "$pg" --network "$net" --network-alias db --memory 2g --shm-size 256m \
+ -e POSTGRES_HOST=/var/run/postgresql -e PGPORT=5432 -e POSTGRES_PORT=5432 \
+ -e "PGPASSWORD=$pw" -e "POSTGRES_PASSWORD=$pw" -e PGDATABASE=postgres -e POSTGRES_DB=postgres \
+ -e "JWT_SECRET=$jwt" -e JWT_EXP=3600 -e PGDATA=/var/lib/postgresql/data \
+ supabase/postgres:17.6.1.136 postgres -c config_file=/etc/postgresql/postgresql.conf -c wal_level=logical -c log_min_messages=warning >/dev/null
+for i in $(seq 1 60); do docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break; sleep 2; done
+docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null
+db_admin=postgres
+[[ "$(docker exec "$pg" psql -U postgres -d postgres -XAtc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" == t ]] || db_admin=supabase_admin
+docker exec -i "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 <<'SQL'
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='supabase_admin') THEN CREATE ROLE supabase_admin LOGIN SUPERUSER; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='supabase_realtime_admin') THEN CREATE ROLE supabase_realtime_admin NOINHERIT NOLOGIN NOREPLICATION; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='dashboard_user') THEN CREATE ROLE dashboard_user NOLOGIN; END IF;
+END $$;
+CREATE SCHEMA IF NOT EXISTS realtime AUTHORIZATION supabase_admin;
+CREATE SCHEMA IF NOT EXISTS _realtime AUTHORIZATION supabase_admin;
+CREATE SCHEMA IF NOT EXISTS extensions AUTHORIZATION supabase_admin;
+CREATE SCHEMA IF NOT EXISTS auth;
+DO $block$ BEGIN
+ IF to_regprocedure('auth.jwt()') IS NULL THEN
+   EXECUTE 'CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE SQL STABLE AS $f$ SELECT COALESCE(NULLIF(current_setting(''request.jwt.claims'',true),''''),''{}'')::jsonb $f$';
+ END IF;
+ IF to_regprocedure('auth.uid()') IS NULL THEN
+   EXECUTE 'CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE SQL STABLE AS $f$ SELECT NULLIF(auth.jwt()->>''sub'','''')::uuid $f$';
+ END IF;
+ IF to_regprocedure('auth.role()') IS NULL THEN
+   EXECUTE 'CREATE FUNCTION auth.role() RETURNS text LANGUAGE SQL STABLE AS $f$ SELECT auth.jwt()->>''role'' $f$';
+ END IF;
+END $block$;
+GRANT USAGE ON SCHEMA auth TO anon,authenticated,service_role;
+GRANT anon,authenticated,service_role TO supabase_realtime_admin;
+GRANT CREATE ON DATABASE postgres TO supabase_realtime_admin;
+ALTER ROLE supabase_realtime_admin SET search_path=public,extensions,realtime;
+GRANT SET ON PARAMETER log_min_messages TO supabase_realtime_admin;
+GRANT CREATE,USAGE ON SCHEMA public TO supabase_realtime_admin;
+GRANT USAGE ON SCHEMA extensions,auth TO supabase_realtime_admin;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA auth TO supabase_realtime_admin;
+GRANT USAGE ON SCHEMA realtime TO postgres,anon,authenticated,service_role;
+GRANT ALL ON SCHEMA realtime TO supabase_realtime_admin;
+GRANT CREATE,USAGE ON SCHEMA _realtime TO supabase_realtime_admin;
+SQL
+docker exec "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 -c "ALTER ROLE supabase_admin PASSWORD '$pw';" >/dev/null
+# Exact self-hosted/v0.8.7 original entrypoint behavior, with an explicit
+# synthetic cookie; no modifications to the image or release binary.
+cat >"$tmp/realtime-original-entrypoint.sh" <<'SH'
+#!/bin/sh
+set -e
+if [ -z "${RELEASE_COOKIE:-}" ]; then
+  RELEASE_COOKIE="$(openssl rand -hex 28)"
+  export RELEASE_COOKIE
+fi
+exec /usr/bin/tini -s -g -- /app/run.sh "$@"
+SH
+chmod 0644 "$tmp/realtime-original-entrypoint.sh"
+docker run -d --name "$rt" --network "container:$owner" --restart=no --cap-drop NET_ADMIN --memory 1g \
+  --label "com.docker.compose.project=$project" --label com.docker.compose.service=realtime \
+  -e PORT=4000 -e DB_HOST=db -e DB_PORT=5432 -e DB_USER=supabase_admin -e "DB_PASSWORD=$pw" -e DB_NAME=postgres -e DB_IP_VERSION=ipv4 \
+  -e 'DB_AFTER_CONNECT_QUERY=SET search_path TO _realtime' -e DB_ENC_KEY=supabaserealtime -e "DB_ENC_KEY_GCM=$(openssl rand -hex 16)" \
+  -e "API_JWT_SECRET=$jwt" -e "METRICS_JWT_SECRET=$jwt" -e "SECRET_KEY_BASE=$(openssl rand -hex 64)" \
+  -e "RELEASE_COOKIE=$(openssl rand -hex 28)" -e ERL_AFLAGS='-proto_dist inet_tcp' -e APP_NAME=realtime -e REGION=us-east-1 \
+  -e SEED_SELF_HOST=true -e SELF_HOST_TENANT_NAME=realtime-dev -e SELF_HOST_TENANT_DB_HOST=db -e SELF_HOST_TENANT_DB_PORT=5432 \
+  -e RUN_JANITOR=true -e CLUSTER_STRATEGIES='' -e GEN_RPC_SOCKET_IP=127.0.0.1 -e REALTIME_IP_VERSION=ipv4 -e RLIMIT_NOFILE=10000 \
+  -v "$gate:/spark-realtime-gate.sh:ro" -v "$att:/spark-realtime-attest:ro" -v "$tmp/realtime-original-entrypoint.sh:/docker-entrypoint.sh:ro" \
+  --entrypoint /bin/sh "$native" /spark-realtime-gate.sh /app/bin/server >/dev/null
+# Activate actual tenant migrations over the verified gateway HTTPS path.
+docker run --rm -i --network "$net" -e "TEST_JWT=$jwt" -v "$tmp/ca/ca.crt:/ca.crt:ro" "$python" python -B - <<'PY'
+import os,time,urllib.request,ssl,json,hmac,hashlib,base64
+def enc(b): return base64.urlsafe_b64encode(b).rstrip(b"=")
+data=enc(b'{"alg":"HS256","typ":"JWT"}')+b"."+enc(json.dumps({"role":"service_role","aud":"authenticated","exp":int(time.time())+900}).encode())
+token=(data+b"."+enc(hmac.new(os.environ["TEST_JWT"].encode(),data,hashlib.sha256).digest())).decode()
+ctx=ssl.create_default_context(cafile="/ca.crt")
+for _ in range(90):
+    try:
+        req=urllib.request.Request("https://gateway:8445/api/tenants/realtime-dev/health",headers={"Authorization":"Bearer "+token})
+        if urllib.request.urlopen(req,context=ctx,timeout=3).status==200:break
+    except Exception:time.sleep(2)
+else: raise SystemExit("Native Realtime HTTPS health failed")
+print("REALTIME_NATIVE_HTTPS_HEALTH_PASS")
+PY
+for i in $(seq 1 60); do
+  if docker exec "$pg" psql -U "$db_admin" -d postgres -XAtc "select to_regclass('realtime.messages') is not null" | grep -qx t; then break; fi
+  sleep 2
+done
+docker exec "$pg" psql -U "$db_admin" -d postgres -XAtc "select to_regclass('realtime.messages') is not null" | grep -qx t
+docker stop -t 15 "$rt" >/dev/null
+docker exec -i "$pg" psql -U "$db_admin" -d postgres -X -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SET LOCAL lock_timeout='10s';
+ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
+GRANT USAGE ON SCHEMA realtime TO authenticated;
+GRANT SELECT,INSERT ON realtime.messages TO authenticated;
+CREATE POLICY fixture_private_realtime_read ON realtime.messages FOR SELECT TO authenticated
+ USING(auth.uid() IN ('11111111-1111-4111-8111-111111111111'::uuid,'22222222-2222-4222-8222-222222222222'::uuid));
+CREATE POLICY fixture_private_realtime_write ON realtime.messages FOR INSERT TO authenticated
+ WITH CHECK(auth.uid() IN ('11111111-1111-4111-8111-111111111111'::uuid,'22222222-2222-4222-8222-222222222222'::uuid));
+COMMIT;
+SQL
+# Refresh attestation for the controlled restart, preserving the exact owner.
+sudo python3 "$root/deploy/security/realtime_tls_attest.py" --owner "$ownerid" --project "$project"
+docker start "$rt" >/dev/null
+docker run --rm -i --network "$net" -e "TEST_JWT=$jwt" -e "TEST_IPV4=$owner4" -e "TEST_IPV6=$owner6" -v "$tmp/ca/ca.crt:/ca.crt:ro" \
+  -v "$root/tests/audit/realtime_tls_native_probe.py:/fixture/probe.py:ro" "$python" python -B /fixture/probe.py
 docker rm -f "$rt" "$owner" >/dev/null
 start_owner
 native_refused

@@ -8,7 +8,7 @@ permissions:
 jobs:
   realtime-namespace:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -39,4 +39,5 @@ jobs:
           docker pull envoyproxy/envoy:v1.39.6
           docker pull python:3.13-slim
           docker pull supabase/realtime:v2.190.20
+          docker pull supabase/postgres:17.6.1.136
           bash tests/audit/realtime_tls_namespace_runtime.sh
