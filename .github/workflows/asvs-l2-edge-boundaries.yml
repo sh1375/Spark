@@ -16,6 +16,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
+      - run: npm ci --ignore-scripts
       - run: node --test tests/audit/edgeFailurePrivacy.test.ts tests/audit/edgeCredentialBoundary.test.ts tests/audit/edgeAuthorizationBoundaries.test.mjs tests/phase5/phase5EdgeGateCoverage.test.ts tests/notifications/smsLegacyModeAccess.test.ts tests/chat/attachments.test.mjs
       - run: python3 deploy/security/check_edge_env_scope.py
-      - run: npm ci --ignore-scripts && npm run build
+      - run: npm run build
