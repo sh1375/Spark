@@ -1,0 +1,20 @@
+name: ASVS L2 Nginx TLS profile
+on:
+  push:
+    branches: ['fix/asvs-nginx-tls-20261228']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          bash -n deploy/spark-cli/lib/airgap-runtime.sh
+          bash -n deploy/spark-cli/lib/installation-universal-base.sh
+          python3 tests/audit/test_nginx_tls_policy.py
+          PYTHONPATH=deploy/spark-cli python3 deploy/spark-cli/tests/test_reverse_proxy_frontend_headers.py

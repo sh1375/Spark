@@ -27,6 +27,14 @@ def render(host):
 
 
 class ReverseProxyHeadersTests(unittest.TestCase):
+    def test_tls_only_modern_protocols_and_aead_cipher_suites(self):
+        rendered = render("spark.example.invalid")
+        self.assertIn("ssl_protocols TLSv1.2 TLSv1.3;", rendered)
+        self.assertIn("ssl_prefer_server_ciphers on;", rendered)
+        self.assertEqual(re.findall(r"ssl_ciphers ([^;]+);", rendered), [
+            "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256"
+        ])
+
     def test_frontend_has_baseline_defaults_and_always_on_error(self):
         rendered = render("spark.example.invalid")
         before_root, frontend = rendered.split("    location / {", 1)
