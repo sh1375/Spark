@@ -34,6 +34,11 @@ class RealtimeStage(unittest.TestCase):
         self.assertIn("path: /health",out)
         self.assertTrue(out.endswith(raw[raw.index("  - '@type'",raw.index("name: realtime")):]))
         self.assertNotIn("port_value: 4000",out)
+    def test_official_compose_container_dns_name(self):
+        alias=raw.replace("address: realtime\n", "address: realtime-dev.supabase-realtime\n")
+        self.assertEqual(rt.stage(alias),rt.stage(raw))
+        with self.assertRaises(ValueError):
+            rt.stage(alias.replace("realtime-dev.supabase-realtime", "realtime-dev.supabase-realtime.invalid"))
     def test_refuse_unsupported_shapes(self):
         for bad in (rt.stage(raw),raw.replace("port_value: 4000","port_value: 4001"),
                     raw.replace("load_assignment:", "transport_socket_matches: []\n    load_assignment:"),
