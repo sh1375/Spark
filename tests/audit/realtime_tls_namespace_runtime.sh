@@ -60,6 +60,8 @@ cat >"$tmp/native-entrypoint.sh" <<'SH'
 #!/bin/sh
 exec python -B /fixture/server.py
 SH
+# Synthetic code only; the capability-free root fixture must not rely on DAC override.
+chmod 0644 "$tmp/native-entrypoint.sh" "$tmp/server.py"
 cat >"$tmp/cds.template.yaml" <<'YAML'
 resources:
   - '@type': type.googleapis.com/envoy.config.cluster.v3.Cluster
