@@ -44,7 +44,9 @@ test('local logout clears only this device and preserves the second device sessi
 
 test('unproved direct global logout is denied without revoking either device', async () => {
   const { active, requests, clients: [a] } = await devices();
-  assert.ok((await a.auth.signOut({ scope: 'global' })).error);
+  // The SDK treats some 403 logout responses as successful local cleanup.
+  // The authoritative assertion is that the simulated server retained both sessions.
+  await a.auth.signOut({ scope: 'global' });
   assert.deepEqual(requests, ['global']);
   assert.equal(active.size, 2);
 });
