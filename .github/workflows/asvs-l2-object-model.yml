@@ -17,7 +17,8 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci --ignore-scripts
-      - run: node --test tests/notifications/browserSmsScope.test.ts tests/notifications/smsLegacyModeAccess.test.ts tests/notifications/smsProviderRuntime.test.ts tests/audit/operationQuery.test.ts tests/audit/edgeFailurePrivacy.test.ts tests/audit/edgeAuthorizationBoundaries.test.mjs tests/phase5/phase5EdgeGateCoverage.test.ts tests/spark/aiPolicy.test.ts tests/audit/remainingErrorPrivacy.test.ts tests/audit/asvsRahyabSecrets.test.mjs tests/notifications/smsRahyabAdapter.test.ts tests/notifications/smsRahyabTestPlacement.test.ts tests/audit/asvsBaleUrls.test.mjs
+      - run: node --test tests/notifications/browserSmsScope.test.ts tests/notifications/smsLegacyModeAccess.test.ts tests/notifications/smsProviderRuntime.test.ts tests/audit/operationQuery.test.ts tests/audit/edgeFailurePrivacy.test.ts tests/audit/edgeAuthorizationBoundaries.test.mjs tests/phase5/phase5EdgeGateCoverage.test.ts tests/spark/aiPolicy.test.ts tests/audit/remainingErrorPrivacy.test.ts tests/audit/asvsRahyabSecrets.test.mjs tests/notifications/smsRahyabAdapter.test.ts tests/notifications/smsRahyabTestPlacement.test.ts tests/audit/asvsBaleUrls.test.mjs tests/audit/legacyRestDiagnostics.test.ts tests/notifications/smsIrAdapter.test.ts tests/audit/asvsPasswordAndUrl.test.mjs
       - run: python3 deploy/security/check_edge_env_scope.py
+      - run: node --import tsx --test tests/meetings/recurringSmsTransport.test.ts tests/meetings/deferredSmsFailures.test.ts
       - run: node scripts/test-daily-report.mjs && node scripts/test-daily-report-recipients.mjs
       - run: npm run build

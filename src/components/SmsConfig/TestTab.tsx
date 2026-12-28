@@ -302,7 +302,7 @@ export function TestTab() {
         {result.cost !== undefined && <p className="text-gray-600 dark:text-gray-300"><span className="font-semibold">هزینه: </span>{result.cost}</p>}
         {result.response && (
           <details className="mt-2">
-            <summary className="cursor-pointer text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">پاسخ کامل سرور (کلیک برای نمایش)</summary>
+            <summary className="cursor-pointer text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">خلاصه پاسخ سرور (کلیک برای نمایش)</summary>
             <pre className="mt-2 overflow-x-auto text-[11px] text-gray-500 dark:text-gray-400 bg-white dark:bg-gray-900 p-3 rounded-lg border border-gray-200 dark:border-gray-700 whitespace-pre-wrap break-all">
               {JSON.stringify(result.response, null, 2)}
             </pre>
@@ -545,7 +545,7 @@ export function TestTab() {
                       )}
                       {result.rawResult && (
                         <details className="mt-1">
-                          <summary className="cursor-pointer text-gray-500 hover:text-gray-700 dark:hover:text-gray-200">پاسخ خام سرور (کلیک)</summary>
+                          <summary className="cursor-pointer text-gray-500 hover:text-gray-700 dark:hover:text-gray-200">خلاصه پاسخ سرور (کلیک)</summary>
                           <pre className="mt-2 overflow-x-auto text-[11px] text-gray-500 dark:text-gray-400 bg-white dark:bg-gray-900 p-2 rounded-lg border border-gray-200 dark:border-gray-700 whitespace-pre-wrap break-all max-h-48">
                             {result.rawResult}
                           </pre>

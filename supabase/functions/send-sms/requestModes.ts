@@ -1,3 +1,5 @@
+import { readProviderText, providerError, safeDispatchSummary, receiptId, receiptIds, providerCost, safeProviderCode } from "./legacyRestDiagnostics.ts";
+import { reportEdgeFailure } from "../_shared/edgeFailure.ts";
 import { isValidPhone, normalizePhone } from "./phone.ts";
 import { renderSystemSmsTemplate } from "./templateRenderer.ts";
 import { evaluateSmsDeliveryPolicy, loadSmsDeliveryPolicy, queueDeferredSms } from "../_shared/smsDeliveryPolicy.ts";
@@ -158,12 +160,12 @@ export async function handleDispatchMode({ supabase, body, caller, json, sendReq
           deliveryMode: policy.mode,
         });
       }
-    } catch (policyError) {
+    } catch {
       return json({
         ok: false,
         status: "failed",
         errorCode: "SMS_DELIVERY_POLICY_ERROR",
-        error: policyError instanceof Error ? policyError.message : String(policyError),
+        error: "سیاست ارسال پیامک قابل بررسی نیست", incidentId: reportEdgeFailure("send-sms","RPC_FAILED"),
       }, 500);
     }
   }
@@ -254,7 +256,7 @@ export async function handleDispatchMode({ supabase, body, caller, json, sendReq
     .rpc("get_sms_dispatch_info", { target_user_id: targetUserId, p_category: category });
 
   if (rpcError || !dispatchRows?.length) {
-    const reason = rpcError?.message || `پیامک برای دسته «${category}» در گروه‌های کاربر فعال نیست`;
+    const reason = rpcError ? "SMS_RULE_LOOKUP_FAILED" : "SMS_RULE_NOT_FOUND";
     await finishLog(supabase, claimed.id, {
       status: "skipped",
       error_text: `SMS_RULE_NOT_FOUND: ${reason}`,
@@ -298,6 +300,7 @@ export async function handleDispatchMode({ supabase, body, caller, json, sendReq
   if (effectiveProviderId) sendBody.providerId = effectiveProviderId;
 
   let result: any;
+  let innerStatus=0;
   try {
     const innerResp = await sendRequest(
       `${Deno.env.get("SUPABASE_URL")!}/functions/v1/send-sms`,
@@ -310,26 +313,30 @@ export async function handleDispatchMode({ supabase, body, caller, json, sendReq
         body: JSON.stringify(sendBody),
       },
     );
-    result = await innerResp.json();
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    innerStatus=innerResp.status;
+    const text=await readProviderText(innerResp);
+    if(text===null)throw new Error("PROVIDER_RESPONSE_LIMIT");
+    result=JSON.parse(text);
+  } catch {
+    const incidentId=reportEdgeFailure("send-sms","UNEXPECTED_FAILURE");
     await finishLog(supabase, claimed.id, {
-      status: "failed",
-      error_text: `PROVIDER_TRANSPORT_ERROR: ${detail}`,
-      raw_response: { transportError: detail },
+      status: "pending", error_text: "PROVIDER_TRANSPORT_ERROR:"+incidentId,
+      raw_response: {errorCode:"PROVIDER_TRANSPORT_ERROR",incidentId},
     });
-    return json({ ok: false, status: "failed", errorCode: "PROVIDER_TRANSPORT_ERROR", error: detail });
+    return json({ok:false,status:"pending",errorCode:"DELIVERY_OUTCOME_UNKNOWN",error:providerError(""),incidentId});
   }
 
-  if (result.ok) {
-    const providerMessageId: string | null = result.returnIds?.[0] ?? null;
+  const diagnostic=safeDispatchSummary(result);
+  const ids=receiptIds(result?.returnIds??result?.messageIds);
+  const providerMessageId=ids[0]??null;
+  if (diagnostic.ok || providerMessageId) {
     await finishLog(supabase, claimed.id, {
       status: "sent",
       error_text: null,
-      pack_id: result.packId ?? null,
-      message_ids: result.messageIds ?? null,
-      cost: result.cost ?? null,
-      raw_response: result.response ?? null,
+      pack_id: receiptId(result?.packId),
+      message_ids: ids,
+      cost: providerCost(result?.cost),
+      raw_response: diagnostic,
       provider_message_id: providerMessageId,
       delivery_status: providerMessageId ? "pending" : null,
     });
@@ -338,22 +345,22 @@ export async function handleDispatchMode({ supabase, body, caller, json, sendReq
       status: "sent",
       ...(caller.userId === "service" ? { targetPhone: rawPhone, providerId: effectiveProviderId } : {}),
       templateId: rendered.ok ? rendered.templateId : null,
-      returnIds: result.returnIds ?? null,
+      returnIds: ids,
     });
   }
 
-  const providerErrorCode = result.errorCode || "PROVIDER_ERROR";
-  const uncertainProviderOutcome = providerErrorCode === "DELIVERY_OUTCOME_UNKNOWN";
+  const providerErrorCode = diagnostic.errorCode??"PROVIDER_ERROR";
+  const uncertainProviderOutcome = ["DELIVERY_OUTCOME_UNKNOWN","PROVIDER_TRANSPORT_ERROR","PROVIDER_TIMEOUT","SMS_PROVIDER_TIMEOUT","SMS_PROVIDER_CONNECTION_FAILED"].includes(providerErrorCode)||innerStatus>=500||diagnostic.status==="unknown"||diagnostic.serverFailure||(diagnostic.httpStatus??0)>=500;
   await finishLog(supabase, claimed.id, {
     status: uncertainProviderOutcome ? "pending" : "failed",
-    error_text: `${providerErrorCode}: ${result.error ?? "خطای ناشناخته از سرویس پیامک"}`,
-    raw_response: result.response ?? null,
+    error_text: providerErrorCode,
+    raw_response: diagnostic,
   });
   return json({
     ok: false,
     status: uncertainProviderOutcome ? "pending" : "failed",
-    errorCode: providerErrorCode,
-    error: result.error ?? "خطای ناشناخته از سرویس پیامک",
+    errorCode: uncertainProviderOutcome?"DELIVERY_OUTCOME_UNKNOWN":providerErrorCode,
+    error: providerError("",diagnostic.httpStatus??undefined),
   });
 }
 
@@ -392,7 +399,7 @@ export async function handleExternalMode({ supabase, body, caller, json, isAuthO
   }
 
   if (!validMobiles.length) {
-    return json({ ok: false, errorCode: "INVALID_TARGET_PHONE", error: `شماره موبایل معتبری یافت نشد. نامعتبر: ${invalidMobiles.join(", ")}` }, 400);
+    return json({ ok: false, errorCode: "INVALID_TARGET_PHONE", error: "شماره موبایل معتبری یافت نشد" }, 400);
   }
 
   const isDeferredDelivery = context.sms_policy_deferred_delivery === true;
@@ -432,12 +439,12 @@ export async function handleExternalMode({ supabase, body, caller, json, isAuthO
           deliveryMode: policy.mode,
         });
       }
-    } catch (policyError) {
+    } catch {
       return json({
         ok: false,
         status: "failed",
         errorCode: "SMS_DELIVERY_POLICY_ERROR",
-        error: policyError instanceof Error ? policyError.message : String(policyError),
+        error: "سیاست ارسال پیامک قابل بررسی نیست", incidentId: reportEdgeFailure("send-sms","RPC_FAILED"),
       }, 500);
     }
   }
@@ -552,51 +559,41 @@ export async function handleExternalMode({ supabase, body, caller, json, isAuthO
       },
     );
     transportStatus = innerResp.status;
-    result = await innerResp.json();
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const text=await readProviderText(innerResp);
+    if(text===null)throw new Error("PROVIDER_RESPONSE_LIMIT");
+    result=JSON.parse(text);
+  } catch {
+    const incidentId=reportEdgeFailure("send-sms","UNEXPECTED_FAILURE");
     for (const phone of claimedPhones) {
       await finishLog(supabase, logByPhone.get(phone) ?? null, {
-        status: "failed",
-        error_text: `PROVIDER_TRANSPORT_ERROR: ${detail}`,
-        raw_response: { transportError: detail },
+        status: "pending",
+        error_text: "PROVIDER_TRANSPORT_ERROR:"+incidentId,
+        raw_response: {errorCode:"PROVIDER_TRANSPORT_ERROR",incidentId},
       });
     }
     return json({
       ok: false,
-      status: "failed",
+      status: "pending",
       sent: 0,
       skipped: invalidMobiles.length + duplicateCount,
-      errorCode: "PROVIDER_TRANSPORT_ERROR",
-      error: detail,
+      errorCode: "DELIVERY_OUTCOME_UNKNOWN",
+      error:providerError(""),incidentId,
     });
   }
 
-  const scheduleOutcomeUnknown = Boolean(context.external_schedule) && !result.ok && (
-    transportStatus >= 500 || Number(result.httpStatus) >= 500
-    || ['PROVIDER_TIMEOUT', 'PROVIDER_TRANSPORT_ERROR'].includes(result.errorCode)
-    || result.response?.failures?.some?.((failure: { httpStatus?: number }) => Number(failure.httpStatus) >= 500)
-  );
-  const errorCode = scheduleOutcomeUnknown ? "DELIVERY_OUTCOME_UNKNOWN" : (result.errorCode || "PROVIDER_ERROR");
-  const returnIds: string[] = Array.isArray(result.returnIds) ? result.returnIds : [];
-  for (let i = 0; i < claimedPhones.length; i++) {
-    const phone = claimedPhones[i];
-    const providerMessageId = returnIds[i] ?? null;
-    await finishLog(supabase, logByPhone.get(phone) ?? null, result.ok
-      ? {
-          status: "sent",
-          error_text: null,
-          pack_id: result.packId ?? null,
-          message_ids: result.messageIds ?? null,
-          raw_response: result.response ?? null,
-          provider_message_id: providerMessageId,
-          delivery_status: providerMessageId ? "pending" : null,
-        }
-      : {
-          status: "failed",
-          error_text: `${errorCode}: ${result.error ?? "خطای ناشناخته"}`,
-          raw_response: result.response ?? null,
-        });
+  const diagnostic=safeDispatchSummary(result);
+  const uncertainOutcome=!diagnostic.ok&&(transportStatus>=500||(diagnostic.httpStatus??0)>=500||diagnostic.serverFailure||diagnostic.status==="unknown"||["DELIVERY_OUTCOME_UNKNOWN","PROVIDER_TIMEOUT","PROVIDER_TRANSPORT_ERROR","SMS_PROVIDER_TIMEOUT","SMS_PROVIDER_CONNECTION_FAILED"].includes(diagnostic.errorCode??""));
+  const errorCode=uncertainOutcome?"DELIVERY_OUTCOME_UNKNOWN":(diagnostic.errorCode??"PROVIDER_ERROR");
+  const parsedIds=receiptIds(result?.returnIds??result?.messageIds);
+  // Never shift receipt identities across recipients on a partially accepted batch.
+  const returnIds=parsedIds.length===claimedPhones.length?parsedIds:claimedPhones.map(()=>null);
+  const acceptedCount=returnIds.filter(Boolean).length;
+  for (let i=0;i<claimedPhones.length;i++) {
+    const phone=claimedPhones[i],providerMessageId=returnIds[i];
+    await finishLog(supabase,logByPhone.get(phone)??null,providerMessageId||diagnostic.ok
+      ? {status:"sent",error_text:null,pack_id:receiptId(result?.packId),message_ids:returnIds,
+         cost:providerCost(result?.cost),raw_response:diagnostic,provider_message_id:providerMessageId,delivery_status:providerMessageId?"pending":null}
+      : {status:uncertainOutcome?"pending":"failed",error_text:errorCode,raw_response:diagnostic});
   }
 
   if (invalidMobiles.length > 0) {
@@ -618,22 +615,22 @@ export async function handleExternalMode({ supabase, body, caller, json, isAuthO
 
   if (isAuthOtp) {
     return json({
-      ok: result.ok,
-      errorCode: result.ok ? null : (result.errorCode || "SMS_PROVIDER_REJECTED"),
+      ok: diagnostic.ok,
+      errorCode: diagnostic.ok ? null : errorCode,
       returnIds,
-      packId: result.packId ?? null,
-      cost: result.cost ?? null,
+      packId: receiptId(result?.packId),
+      cost: providerCost(result?.cost),
     });
   }
 
   return json({
-    ok: result.ok,
-    status: result.ok ? "sent" : "failed",
-    sent: result.ok ? claimedPhones.length : 0,
+    ok: diagnostic.ok,
+    status: diagnostic.ok ? "sent" : uncertainOutcome?"pending":"failed",
+    sent: diagnostic.ok ? claimedPhones.length : acceptedCount,
     skipped: invalidMobiles.length + duplicateCount,
     templateId: rendered.ok ? rendered.templateId : null,
-    errorCode: result.ok ? undefined : errorCode,
-    error: result.ok ? undefined : (result.error ?? "خطای ناشناخته"),
+    errorCode: diagnostic.ok ? undefined : errorCode,
+    error: diagnostic.ok ? undefined : providerError("",diagnostic.httpStatus??undefined),
     returnIds,
   });
 }

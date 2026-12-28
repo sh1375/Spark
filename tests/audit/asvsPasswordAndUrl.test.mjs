@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { commonPasswords } from '../../supabase/functions/_shared/commonPasswords.ts';
 import { validPassword, bootstrapPassword } from '../../supabase/functions/_shared/passwordPolicy.ts';
 import { safeAttachmentUrl } from '../../src/lib/safeAttachmentUrl.ts';
@@ -24,4 +25,13 @@ test('notes links reject unsafe schemes and credentials', () => {
   assert.equal(safeAttachmentUrl('/storage/file%20name',base),'https://app.invalid/storage/file%20name');
   assert.equal(safeAttachmentUrl('https://storage.invalid/file',base),'https://storage.invalid/file');
   assert.equal(safeAttachmentUrl('/storage/file','http://airgap.invalid'),'http://airgap.invalid/storage/file');
+});
+
+test('Auth operations explain the current Unicode password policy rather than the old bcrypt byte limit', () => {
+  const source = readFileSync(new URL('../../src/features/auth/services/authOperations.ts', import.meta.url), 'utf8');
+  assert.equal((source.match(/۲۵۶ کاراکتر \(۱۰۲۴ بایت UTF-8\)/g) || []).length, 2);
+  assert.doesNotMatch(source, /۷۲ بایت/);
+  assert.equal(validPassword('آ'.repeat(64)), true);
+  assert.equal(validPassword('🍀'.repeat(256)), true);
+  assert.equal(validPassword('🍀'.repeat(257)), false);
 });
