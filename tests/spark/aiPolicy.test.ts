@@ -64,3 +64,55 @@ test('health checks return 503 on a broken dependency and never disclose its bod
     Reflect.deleteProperty(globalThis, 'Deno');
   }
 });
+
+
+import { modelPlainAnswer, projectModelCommand } from '../../supabase/functions/spark-ai/modelCommand.ts';
+
+test('model action responses are projected by command, never extended using untrusted fields', () => {
+  const command = projectModelCommand(JSON.parse('{"type":"chat_send_message","targetUser":"علی","messageBody":"سلام\\nخوبی؟","messageImportance":"urgent","confidence":0.95,"autoExecute":true,"requiresConfirmation":false,"page":"portal-config","__proto__":{"unsafe":1},"user_id":"forged"}'));
+  assert.deepEqual(command, {
+    type: 'chat_send_message', targetUser: 'علی', messageBody: 'سلام\nخوبی؟',
+    messageImportance: 'urgent', confidence: 0.95, autoExecute: false,
+  });
+  assert.equal(projectModelCommand({type:'navigate', page:'calendar', confidence:0.9, autoExecute:true}).autoExecute, true);
+  assert.equal(projectModelCommand({type:'navigate', page:'calendar', confidence:0.5, autoExecute:true}).autoExecute, false);
+});
+test('malformed provider data cannot reach the action executor as a valid command', () => {
+  const base = { confidence: 0.9, autoExecute: true };
+  for (const command of [
+    {...base,type:'toString'},
+    {...base,type:'navigate',page:'https://example.invalid'},
+    {...base,type:'chat_send_message',targetUser:{name:'a'},messageBody:'hello'},
+    {...base,type:'chat_send_message',targetUser:'a',messageBody:'x'.repeat(16385)},
+    {...base,type:'chat_send_message',targetUser:'a\nb',messageBody:'hello'},
+    {...base,type:'chat_send_message',targetUser:'a'},
+    {...base,type:'cancel_meeting',meetingSubjectQuery:''},
+    {...base,type:'reschedule_meeting',meetingSubjectQuery:'a',timeDeltaMinutes:1440},
+    {...base,type:'reschedule_meeting',meetingSubjectQuery:'a',timeDeltaMinutes:1.5},
+    {...base,type:'calendar_navigate_date',calendarDate:'1405/07/31'},
+    {...base,type:'meeting_request',startTime:'25:00'},
+    {...base,type:'meeting_request',participantNames:Array(101).fill('a')},
+    {...base,type:'create_task',taskTitle:'a',priority:'bad'},
+    {...base,type:'create_note',noteTitle:'',noteContent:''},
+    {...base,type:'query_meetings_count',confidence:Infinity},
+    {...base,type:'query_meetings_count',confidence:'0.9'},
+    {...base,type:'query_meetings_count',confidence:1.1},
+  ]) {
+    const result = projectModelCommand(command);
+    assert.equal(result.type,'unknown', JSON.stringify(command).slice(0,200));
+    assert.equal(result.autoExecute,false);
+  }
+  assert.equal(modelPlainAnswer('پاسخ متنی').type,'conversational');
+  assert.equal(modelPlainAnswer('x'.repeat(65537)).type,'unknown');
+});
+test('valid Persian calendar and meeting commands keep compatible optional fields', () => {
+  assert.deepEqual(projectModelCommand({
+    type:'meeting_request', confidence:0.9, autoExecute:true,
+    subject:'جلسه', date:'۱۴۰۵/۹/۲', startTime:'۰۹:۰۰', endTime:'10:00',
+    participantNames:['علی','علی','رضا'], priority:'medium', phone:'',
+  }), {
+    type:'meeting_request', confidence:0.9, autoExecute:false,
+    subject:'جلسه', date:'1405/09/02', startTime:'09:00', endTime:'10:00',
+    participantNames:['علی','رضا'], priority:'medium',
+  });
+});

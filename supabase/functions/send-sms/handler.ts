@@ -1,3 +1,4 @@
+import { authorizeBrowserSms } from "./browserScope.ts";
 import { smsQuery } from "../_shared/operationQuery.ts";
 import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
 import { recordAccessDenial } from "../_shared/accessDenialAudit.ts";
@@ -73,7 +74,7 @@ export async function handleSendSms(req: Request): Promise<Response> {
   const json = (data: unknown, status = 200) =>
     new Response(JSON.stringify(data), {
       status,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control":"no-store" },
     });
 
   const query=smsQuery(req.url);
@@ -160,6 +161,14 @@ export async function handleSendSms(req: Request): Promise<Response> {
       }
       if (caller.userId === 'service' || typeof body.seriesId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.seriesId)) return json({error:'INVALID_SERIES_REQUEST'},400);
       return json(await runMeetingNotificationBatch(supabase, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, caller.userId, body.seriesId));
+    }
+    if (caller.userId !== "service" && (mode === "dispatch" || mode === "external")) {
+      if (!receiptClient) return deniedResponse();
+      const scope = await authorizeBrowserSms(mode, body, caller.userId, supabase, receiptClient);
+      if (!scope.ok) {
+        if (scope.status === 403) await recordAccessDenial(req,caller.userId,"SMS_OBJECT_DENIED");
+        return json({ok:false,errorCode:scope.code},scope.status);
+      }
     }
     if (body.category === 'meeting' && String(body.eventType || '').startsWith('series_') && caller.userId !== 'service') {
       return json({ ok: false, errorCode: 'SERVER_MANAGED_EVENT' }, 403);

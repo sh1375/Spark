@@ -302,7 +302,7 @@ export async function handleDispatchMode({ supabase, body, caller, json, sendReq
     const innerResp = await sendRequest(
       `${Deno.env.get("SUPABASE_URL")!}/functions/v1/send-sms`,
       {
-        method: "POST",
+        method: "POST", redirect: "error", cache: "no-store",
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!}`,
@@ -336,8 +336,7 @@ export async function handleDispatchMode({ supabase, body, caller, json, sendReq
     return json({
       ok: true,
       status: "sent",
-      targetPhone: rawPhone,
-      providerId: effectiveProviderId,
+      ...(caller.userId === "service" ? { targetPhone: rawPhone, providerId: effectiveProviderId } : {}),
       templateId: rendered.ok ? rendered.templateId : null,
       returnIds: result.returnIds ?? null,
     });
@@ -544,7 +543,7 @@ export async function handleExternalMode({ supabase, body, caller, json, isAuthO
     const innerResp = await sendRequest(
       `${Deno.env.get("SUPABASE_URL")!}/functions/v1/send-sms`,
       {
-        method: "POST",
+        method: "POST", redirect: "error", cache: "no-store",
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!}`,

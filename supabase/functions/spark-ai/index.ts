@@ -2,6 +2,7 @@ import { withCors } from "../_shared/cors.ts";
 import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
 import { endpoint, validate } from "./policy.ts";
 import { publicControlError, publicControlResult } from "./response.ts";
+import { modelPlainAnswer, projectModelCommand } from "./modelCommand.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import {
@@ -313,35 +314,27 @@ Deno.serve(withCors(async (req: Request) => {
         )
       )
         usage = { input: u.prompt_tokens, output: u.completion_tokens, estimated: false };
-      const text = String(result.choices?.[0]?.message?.content ?? "")
-        .trim()
+      const content = result.choices?.[0]?.message?.content;
+      if (typeof content !== "string") throw Error("invalid provider message");
+      const text = content.trim()
         .replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, "");
       if (!text) throw Error("empty");
-      let parsed;
+      let parsed: unknown;
+      let jsonParsed = false;
       try {
         parsed = JSON.parse(text);
+        jsonParsed = true;
       } catch {
         parsed = null;
       }
       if (test) {
-        if (parsed?.ok !== true) return reply({ error: "FORMAT" });
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) ||
+            (parsed as Record<string, unknown>).ok !== true) return reply({ error: "FORMAT" });
         state = "ok";
         return reply({ ok: true, ms: Date.now() - before });
       }
       state = "ok";
-      if (!parsed || typeof parsed.type !== "string")
-        return reply({
-          type: "conversational",
-          answer: text,
-          response: text,
-          autoExecute: false,
-          confidence: 1,
-        });
-      return reply({
-        ...parsed,
-        confidence: Number(parsed.confidence) || 0,
-        autoExecute: parsed.autoExecute === true,
-      });
+      return reply(jsonParsed ? projectModelCommand(parsed) : modelPlainAnswer(text));
     } catch {
       return reply({ error: "MODEL_UNAVAILABLE" }, test ? 200 : 502);
     } finally {
