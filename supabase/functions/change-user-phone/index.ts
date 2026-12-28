@@ -4,6 +4,7 @@ import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { requireFullAuthAccess, deniedResponse } from "../_shared/requireFullAuthAccess.ts";
 import { normalizeIranPhone } from "../_shared/phone.ts";
+import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
 
 
 const corsHeaders = {
@@ -27,7 +28,7 @@ Deno.serve(withCors(async (req: Request) => {
   const callerUserId = authResult.userId!;
 
   const json = (data: unknown, status = 200) =>
-    new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
   try {
     const supabase = createClient(
@@ -36,27 +37,37 @@ Deno.serve(withCors(async (req: Request) => {
       { auth: { autoRefreshToken: false, persistSession: false } },
     );
 
-    // Check admin (FULL access already verified by gate)
-    const { data: callerProfile } = await supabase
-      .from("profiles").select("is_admin, is_active").eq("user_id", callerUserId).maybeSingle();
-    if (!callerProfile?.is_admin || !callerProfile?.is_active) {
-      return json({ ok: false, error: "NOT_ADMIN" }, 403);
-    }
-
     if (req.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
 
-    const body = await req.json();
-    const targetUserId: string | undefined = body.user_id;
-    const newPhone: string | undefined = body.new_phone;
-
-    if (!targetUserId) return json({ ok: false, error: "USER_ID_REQUIRED" }, 400);
-    if (!newPhone) return json({ ok: false, error: "NEW_PHONE_REQUIRED" }, 400);
-
-    // 1. Validate and normalize new phone
+    const parsed = await boundedBusinessJson(req, 4096);
+    if (!parsed.ok) return json({ ok: false, error: 'INVALID_BODY' }, parsed.status);
+    const body = parsed.value;
+    const targetUserId = body.user_id;
+    const newPhone = body.new_phone;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (typeof targetUserId !== "string" || !uuid.test(targetUserId)) return json({ ok: false, error: "USER_ID_REQUIRED" }, 400);
+    if (typeof newPhone !== "string" || newPhone.length > 32) return json({ ok: false, error: "NEW_PHONE_REQUIRED" }, 400);
     const normalized = normalizeIranPhone(newPhone);
-    if (!normalized || !/^989\d{9}$/.test(normalized)) {
-      return json({ ok: false, error: "INVALID_PHONE" }, 400);
+    if (!normalized || !/^989\d{9}$/.test(normalized)) return json({ ok: false, error: "INVALID_PHONE" }, 400);
+
+    // Every operation is evaluated under the authenticated caller, never service-role
+    // context. A dedicated challenge precedes native TOTP; the exact target and phone
+    // are bound to a single native session generation and consumed atomically.
+    const userClient = authResult.userClient!;
+    if (body.mode === "begin") {
+      const { data, error } = await userClient.rpc("spark_begin_admin_phone_change_v1", { p_target: targetUserId, p_phone: normalized });
+      if (error) return json({ ok: false, error: "PHONE_CHANGE_UNAVAILABLE" }, 503);
+      if (!data?.ok) return json({ ok: false, error: data?.error === "PHONE_CHANGE_RATE_LIMITED" ? "PHONE_CHANGE_RATE_LIMITED" : "PHONE_CHANGE_ACCESS" }, data?.error === "PHONE_CHANGE_RATE_LIMITED" ? 429 : 403);
+      return json({ ok: true, proof_id: data.proof_id });
     }
+    if (body.mode !== "complete" || typeof body.proof_id !== "string" || !uuid.test(body.proof_id)) {
+      return json({ ok: false, error: "STEP_UP_REQUIRED" }, 403);
+    }
+    const { data: approval, error: approvalError } = await userClient.rpc("spark_consume_admin_phone_change_v1", {
+      p_target: targetUserId, p_phone: normalized, p_proof: body.proof_id,
+    });
+    if (approvalError) return json({ ok: false, error: "PHONE_CHANGE_UNAVAILABLE" }, 503);
+    if (approval?.ok !== true) return json({ ok: false, error: approval?.error === "PHONE_CHANGE_ACCESS" ? "PHONE_CHANGE_ACCESS" : "STEP_UP_REQUIRED" }, 403);
 
     // 2. Check uniqueness in profiles
     const { data: profileConflict } = await supabase
@@ -83,6 +94,18 @@ Deno.serve(withCors(async (req: Request) => {
     const { data: targetAuth, error: targetErr } = await supabase.auth.admin.getUserById(targetUserId);
     if (targetErr || !targetAuth?.user) {
       return json({ ok: false, error: "AUTH_USER_NOT_FOUND" }, 404);
+    }
+
+    // Recheck target and actor immediately before the cross-service mutation.
+    // The database proof is consumed; a failed check always requires a fresh proof.
+    const { data: callerProfile, error: callerError } = await supabase.from("profiles")
+      .select("is_security_admin,is_active,account_status").eq("user_id", callerUserId).maybeSingle();
+    const { data: targetProfile, error: targetError } = await supabase.from("profiles")
+      .select("is_admin,is_security_admin,is_active,account_status").eq("user_id", targetUserId).maybeSingle();
+    if (callerError || targetError || callerUserId === targetUserId ||
+        callerProfile?.is_security_admin !== true || callerProfile.is_active !== true || callerProfile.account_status !== "ACTIVE" ||
+        targetProfile?.is_admin !== false || targetProfile.is_security_admin !== false || targetProfile.is_active !== true || targetProfile.account_status !== "ACTIVE") {
+      return json({ ok: false, error: "PHONE_CHANGE_ACCESS" }, 403);
     }
 
     // 5. Update auth.users.phone via Admin API (raw fetch)

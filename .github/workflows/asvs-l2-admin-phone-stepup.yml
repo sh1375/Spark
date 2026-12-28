@@ -1,0 +1,34 @@
+name: ASVS L2 privileged phone change candidate
+on:
+  push:
+    branches: ['fix/asvs-l2-admin-phone-stepup-20261228']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: synthetic-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: PGPASSWORD=synthetic-test-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/database/asvsL2AdminPhoneStepup.sql
+      - run: node --test tests/audit/asvsL2AdminPhoneStepup.test.mjs tests/audit/edgeAuthorizationBoundaries.test.mjs
+      - run: python3 deploy/security/check_edge_env_scope.py
+      - run: npm ci --ignore-scripts && npm run build
