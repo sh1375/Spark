@@ -356,7 +356,7 @@ test('images also require scan readiness and current policy', async () => {
 });
 
 test('authenticated download rechecks policy, visible source and actual bytes before release', async () => {
-  for (const mode of ['ok', 'tampered', 'revoked', 'hidden', 'unverified']) {
+  for (const mode of ['ok', 'unicode-name', 'unsafe-name', 'mismatch-name', 'quoted-name', 'tampered', 'revoked', 'hidden', 'unverified']) {
     let handler,
       checks = 0;
     const body = JSON.stringify({ path: 'test/spark-synthetic.txt' });
@@ -368,7 +368,13 @@ test('authenticated download rechecks policy, visible source and actual bytes be
         return this;
       },
       maybeSingle() {
-        return { data: mode === 'hidden' ? null : { id: 'message' } };
+        return { data: mode === 'hidden' ? null : { id: 'message', file_name: ({
+          'unicode-name': 'گزارش (۱۴۰۵).txt',
+          'unsafe-name': 'header.txt\r\nX-Evil: value.txt',
+          'mismatch-name': 'report.exe',
+          'quoted-name': 'report\".txt',
+          ok: 'report.txt',
+        })[mode] } };
       },
     };
     const admin = {
@@ -411,10 +417,15 @@ test('authenticated download rechecks policy, visible source and actual bytes be
         body,
       }),
     );
-    assert.equal(result.status, mode === 'ok' ? 200 : mode === 'tampered' ? 415 : mode === 'revoked' ? 409 : 403, mode);
-    if (mode === 'ok') {
+    const successful = ['ok', 'unicode-name', 'unsafe-name', 'mismatch-name', 'quoted-name'].includes(mode);
+    assert.equal(result.status, successful ? 200 : mode === 'tampered' ? 415 : mode === 'revoked' ? 409 : 403, mode);
+    if (successful) {
       assert.equal(await result.text(), 'hello');
-      assert.equal(result.headers.get('content-disposition'), 'attachment');
+      const disposition = result.headers.get('content-disposition');
+      assert.match(disposition, /^attachment; filename="attachment\.txt"; filename\*=UTF-8''[\x21-\x7e]+$/);
+      const decoded = decodeURIComponent(disposition.split("filename*=UTF-8''")[1]);
+      assert.equal(decoded, mode === 'ok' ? 'report.txt' : mode === 'unicode-name' ? 'گزارش (۱۴۰۵).txt' : 'attachment.txt');
+      assert.equal(result.headers.get('x-evil'), null);
       assert.equal(result.headers.get('x-content-type-options'), 'nosniff');
       assert.match(result.headers.get('cache-control'), /no-store/);
     }
