@@ -133,13 +133,41 @@ function StandardApplication() {
   );
 }
 
+// ASVS v5.0.0 V3.7.5: authenticated routes require a secure browser
+// context and native cryptographic primitives used by the login flows.
+// The public health page remains available to operators for diagnosis.
+function BrowserSecurityNotice() {
+  return (
+    <main dir="rtl" className="min-h-screen flex items-center justify-center bg-background p-6 text-foreground">
+      <section role="alert" className="max-w-md rounded-xl border bg-card p-6 text-center shadow">
+        <h1 className="text-xl font-semibold">مرورگر یا اتصال امن پشتیبانی نمی‌شود</h1>
+        <p className="mt-4 text-sm text-muted-foreground">
+          برای محافظت از حساب کاربری، ورود به سامانه در این شرایط امکان‌پذیر نیست.
+          لطفاً از نسخه به‌روز مرورگر و نشانی امن HTTPS مورد تأیید سازمان استفاده کنید.
+        </p>
+      </section>
+    </main>
+  );
+}
+
+function supportsRequiredBrowserSecurity(): boolean {
+  return window.isSecureContext === true
+    && typeof globalThis.crypto?.getRandomValues === 'function'
+    && typeof globalThis.crypto?.subtle?.digest === 'function'
+    && typeof globalThis.TextEncoder === 'function'
+    && typeof globalThis.fetch === 'function';
+}
+
 function RootApp() {
+  if (window.location.pathname.replace(/\/+$/, '') === '/healthcheck') {
+    return <Suspense fallback={<SparkLoader message="بررسی سلامت سامانه..." />}><HealthCheck /></Suspense>;
+  }
+  if (!supportsRequiredBrowserSecurity()) return <BrowserSecurityNotice />;
   const native=nativePasswordCodeEnabled?nativeCodeConfig():null;
   // The Auth origin is exclusively the credential UI; never mount app SDK/session UI there.
   if(native&&window.location.origin===native.authOrigin)return <Suspense fallback={<SparkLoader message="در حال بارگذاری صفحه ورود..."/>}>{window.location.pathname==='/register'?<NativeAccountPage mode="register"/>:window.location.pathname==='/forgot-password'?<NativeAccountPage mode="reset"/>:<NativePasswordOriginPage/>}</Suspense>;
   if(native&&window.location.origin===native.appOrigin&&window.location.pathname==='/auth/sso-callback')return <Suspense fallback={<SparkLoader message="در حال بررسی ورود سازمانی..."/>}><BankSsoCallbackPage/></Suspense>;
   if(native&&window.location.origin===native.appOrigin&&window.location.pathname==='/auth/callback')return <Suspense fallback={<SparkLoader message="در حال بررسی ورود..."/>}><NativePasswordCallbackPage/></Suspense>;
-  if (window.location.pathname.replace(/\/+$/, '') === '/healthcheck') return <Suspense fallback={<SparkLoader message="بررسی سلامت سامانه..." />}><HealthCheck /></Suspense>;
   if (!isKnownSparkPath(window.location.pathname)) {
     return (
       <Suspense fallback={<SparkLoader message="در حال بارگذاری صفحه..." />}>
