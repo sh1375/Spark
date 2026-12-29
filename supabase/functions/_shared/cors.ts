@@ -20,7 +20,7 @@ export function withCors(handler: Handler, read = (key: string) => Deno.env.get(
         valid = ["https:", "http:"].includes(url.protocol) && url.origin === origin &&
           allowed.includes(origin);
       } catch { /* opaque or malformed origin */ }
-      if (!valid) return new Response(null, { status: 403, headers: { Vary: "Origin" } });
+      if (!valid) return new Response(null, { status: 403, headers: { Vary: "Origin", "Cache-Control": "no-store" } });
     }
     let result: Response;
     try {
@@ -32,6 +32,16 @@ export function withCors(handler: Handler, read = (key: string) => Deno.env.get(
     const headers = new Headers(result.headers);
     headers.delete("Access-Control-Allow-Origin");
     headers.append("Vary", "Origin");
+    // Edge endpoints return dynamic API data, not public static assets.
+    // CORS-authorized fetch remains supported, but no-cors embeds of
+    // authenticated responses must not expose resources to other origins.
+    if (req.method !== "OPTIONS") {
+      headers.set("Cache-Control", "private, no-store");
+      headers.set("X-Content-Type-Options", "nosniff");
+      if (req.headers.has("Authorization") || req.headers.has("Cookie")) {
+        headers.set("Cross-Origin-Resource-Policy", "same-origin");
+      }
+    }
     if (origin) headers.set("Access-Control-Allow-Origin", origin);
     if (req.method === "OPTIONS" && result.ok) {
       if (!headers.has("Access-Control-Allow-Methods")) headers.set("Access-Control-Allow-Methods", "POST, OPTIONS");
