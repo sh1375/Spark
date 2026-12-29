@@ -3,6 +3,40 @@ import react from '@vitejs/plugin-react';
 import { readdirSync, mkdirSync, copyFileSync, statSync, existsSync } from 'fs';
 import { join } from 'path';
 
+// Production HTML entry points must load executable and style/font resources
+// locally for Airgap compatibility. This build guard is not a replacement for CSP.
+function requireLocalEntryAssets(): Plugin {
+  const localOrigin = 'https://spark-build.invalid';
+  const attribute = (tag: string, name: string) => {
+    const match = new RegExp('(?:^|\\s)' + name + '\\s*=\\s*(?:"([^"]*)"|\\x27([^\\x27]*)\\x27|([^\\s>]+))', 'i').exec(tag);
+    return match?.[1] ?? match?.[2] ?? match?.[3];
+  };
+  return {
+    name: 'require-local-entry-assets',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        for (const match of html.matchAll(/<(script|link)\b[^>]*>/gi)) {
+          const tag = match[0];
+          const isScript = match[1].toLowerCase() === 'script';
+          const rel = (attribute(tag, 'rel') ?? '').toLowerCase().split(/\s+/);
+          const kind = (attribute(tag, 'as') ?? '').toLowerCase();
+          if (!isScript && !rel.includes('stylesheet') && !rel.includes('modulepreload') &&
+            !(rel.includes('preload') && ['script', 'style', 'font'].includes(kind))) continue;
+          const source = attribute(tag, isScript ? 'src' : 'href');
+          if (!source) continue;
+          const url = new URL(source.trim(), localOrigin + '/');
+          if (url.origin !== localOrigin || /^[a-z][a-z0-9+.-]*:|^[/\\]{2}/i.test(source.trim())) {
+            throw new Error('Production entry assets must be served from the application origin');
+          }
+        }
+        return html;
+      },
+    },
+  };
+}
+
 // Copies required public assets; a failed copy must fail the build.
 function safeCopyPublicDir(): Plugin {
   let root = '';
@@ -44,7 +78,7 @@ function copyDirSafe(src: string, dest: string) {
 }
 
 export default defineConfig(({ command }) => ({
-  plugins: [react(), safeCopyPublicDir()],
+  plugins: [react(), safeCopyPublicDir(), requireLocalEntryAssets()],
   build: {
     // Disable Vite's built-in public dir copy; safeCopyPublicDir handles it
     // and propagates failures instead of publishing incomplete assets.
