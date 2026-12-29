@@ -20,6 +20,7 @@ def _node_host(environment: EnvironmentConfig, role: str) -> str:
 _BASELINE_HEADERS = (
     ("X-Content-Type-Options", "nosniff"),
     ("X-Frame-Options", "SAMEORIGIN"),
+    ("Cross-Origin-Opener-Policy", "same-origin-allow-popups"),
     ("Referrer-Policy", "strict-origin-when-cross-origin"),
     ("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), display-capture=(self)"),
 )
