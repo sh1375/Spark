@@ -8,7 +8,7 @@ import { normalizeIranPhone } from "../_shared/phone.ts";
 import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+  "Access-Control-Allow-Methods": "POST, PUT, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
 
