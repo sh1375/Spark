@@ -95,7 +95,23 @@ function renderInline(
             target="_blank"
             rel="noopener noreferrer"
             className="text-blue-500 dark:text-blue-400 hover:underline break-all"
-            onClick={event => event.stopPropagation()}
+            onClick={event => {
+              event.stopPropagation();
+              const destination = new URL(safeUrl);
+              if (destination.origin !== window.location.origin &&
+                !window.confirm(`در حال خروج از سامانه به نشانی ${destination.origin} هستید. آیا ادامه می‌دهید؟`)) {
+                event.preventDefault();
+              }
+            }}
+            onAuxClick={event => {
+              event.stopPropagation();
+              if (event.button !== 1) return;
+              const destination = new URL(safeUrl);
+              if (destination.origin !== window.location.origin &&
+                !window.confirm(`در حال خروج از سامانه به نشانی ${destination.origin} هستید. آیا ادامه می‌دهید؟`)) {
+                event.preventDefault();
+              }
+            }}
           >
             {token.text}
           </a>
