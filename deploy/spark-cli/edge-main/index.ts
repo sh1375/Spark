@@ -145,6 +145,18 @@ async function routeRequest(req: Request): Promise<Response> {
   if (!Object.hasOwn(workerEnvScope, serviceName)) {
     return new Response(JSON.stringify({msg:"unknown function"}),{status:404,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
   }
+  // Edge workers expose only their implemented HTTP methods. OPTIONS remains
+  // delegated to each worker for its own preflight and authentication policy.
+  const allowedMethods = serviceName === "spark-health" ? ["GET", "OPTIONS"]
+    : serviceName === "auth-health-check" || serviceName === "pwa-push-config" ? ["GET", "POST", "OPTIONS"]
+    : serviceName === "admin-users" ? ["POST", "PUT", "OPTIONS"]
+    : ["POST", "OPTIONS"];
+  if (!allowedMethods.includes(req.method)) {
+    return Response.json({ error: "METHOD_NOT_ALLOWED" }, {
+      status: 405,
+      headers: { "Allow": allowedMethods.join(", "), "Cache-Control": "no-store" },
+    });
+  }
   const servicePath = `/home/deno/functions/${serviceName}`;
   console.error(`serving the request with ${servicePath}`);
 
