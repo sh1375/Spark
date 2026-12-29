@@ -1,3 +1,5 @@
+import { avatarDimensions } from "./avatarDimensions.ts";
+
 // Reviewed deployment policy. Enable optional formats only in coordination
 // with private Storage, the content scanner and the organization's owner.
 export const MAX_ATTACHMENT = 50 * 1024 * 1024;
@@ -154,13 +156,33 @@ function chunkCrc(bytes: Uint8Array, start: number, end: number) {
   for (let i = start; i < end; i++) crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[i]) & 255];
   return (crc ^ 0xffffffff) >>> 0;
 }
+// Limit image canvas sizes before content scanning; the scanner remains mandatory.
+const MAX_IMAGE_DIMENSION = 8192;
+const MAX_IMAGE_PIXELS = 40_000_000;
+function imageDimensionsAllowed(bytes: Uint8Array, mime: string): boolean {
+  let dimensions: [number, number] | null;
+  switch (mime) {
+    case 'image/png': dimensions = avatarDimensions(bytes, 'png'); break;
+    case 'image/jpeg': dimensions = avatarDimensions(bytes, 'jpg'); break;
+    case 'image/webp': dimensions = avatarDimensions(bytes, 'webp'); break;
+    case 'image/gif': {
+      if (bytes.length < 10) return false;
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      dimensions = [view.getUint16(6, true), view.getUint16(8, true)];
+      break;
+    }
+    default: return true;
+  }
+  return dimensions !== null && dimensions.every(n => n > 0 && n <= MAX_IMAGE_DIMENSION)
+    && dimensions[0] * dimensions[1] <= MAX_IMAGE_PIXELS;
+}
 export function contentMatches(b: Uint8Array, type: string): boolean {
   const n = b.length;
   const eq = (i: number, s: string) =>
     i >= 0 && i + s.length <= n && [...s].every((c, j) => b[i + j] === c.charCodeAt(0));
   const view = new DataView(b.buffer, b.byteOffset, n);
   const u32 = (i: number, le = false) => view.getUint32(i, le);
-  if (n < 1) return false;
+  if (n < 1 || !imageDimensionsAllowed(b, type)) return false;
   if (Object.values(documents).includes(type)) {
     if (type === 'application/pdf') return eq(0, '%PDF-');
     if (['application/msword', 'application/vnd.ms-excel', 'application/vnd.ms-powerpoint'].includes(type))
