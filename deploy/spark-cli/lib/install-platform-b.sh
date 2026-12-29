@@ -166,7 +166,14 @@ server {
     }
 
     location / {
-        try_files \$uri \$uri/ /index.html;
+        try_files \$uri \$uri/ @spark_spa;
+        expires -1;
+    }
+
+    location @spark_spa {
+        # Missing static resources must not return the application document.
+        if (\$uri ~* "[.](?:js|mjs|css|map|json|webmanifest|wasm|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|otf|pdf|txt)\$") { return 404; }
+        try_files /index.html =404;
         expires -1;
     }
 }
