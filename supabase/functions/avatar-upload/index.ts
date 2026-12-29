@@ -105,6 +105,8 @@ function processImage(bytes: Uint8Array): Uint8Array {
 
     image.crop(new MagickGeometry("1:1"), Gravity.Center);
     image.resize(OUTPUT_SIZE, OUTPUT_SIZE);
+    // Keep published avatars free of embedded profiles and comments.
+    image.strip();
     image.quality = OUTPUT_QUALITY;
 
     let output: Uint8Array | null = null;
