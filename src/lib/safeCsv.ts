@@ -6,7 +6,9 @@ function needsTextPrefix(value: string): boolean {
 
 export function encodeCsvCell(value: unknown): string {
   const text = String(value ?? '');
-  const guarded = typeof value === 'string' && needsTextPrefix(text) ? "'" + text : text;
+  // Preserve genuine finite numeric cells; apply the text guard to every other serialized value.
+  const numeric = typeof value === 'number' && Number.isFinite(value);
+  const guarded = !numeric && needsTextPrefix(text) ? "'" + text : text;
   return '"' + guarded.replace(/"/g, '""') + '"';
 }
 
