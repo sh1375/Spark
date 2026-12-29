@@ -41,6 +41,8 @@ Deno.serve(withCors(async req=>{
       image.autoOrient();
       if(!valid(image.width,image.height))throw Error("IMAGE_DIMENSIONS");
       let result:Uint8Array|null=null;
+      // Remove embedded metadata before publishing branding assets.
+      image.strip();
       image.quality=90;
       image.write(key==="favicon_url"?MagickFormat.Png:MagickFormat.WebP,data=>{result=Uint8Array.from(data);});
       if(!result)throw Error("IMAGE_ENCODE");
