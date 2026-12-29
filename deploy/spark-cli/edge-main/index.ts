@@ -108,7 +108,7 @@ try {
   if (!(error instanceof Deno.errors.NotFound)) throw error;
 }
 
-Deno.serve(async (req: Request) => {
+async function routeRequest(req: Request): Promise<Response> {
   if (req.method !== "OPTIONS" && VERIFY_JWT) {
     console.error(
       "VERIFY_JWT=true is not supported by the Spark offline-safe main router; refusing request",
@@ -202,5 +202,20 @@ Deno.serve(async (req: Request) => {
       headers.set("Access-Control-Allow-Origin", origin);
     }
     return new Response(JSON.stringify({ msg: message, code, message, ref }), { status, headers });
+  }
+}
+
+Deno.serve(async (req: Request) => {
+  try {
+    return await routeRequest(req);
+  } catch {
+    // Last-resort request boundary: retain a correlation reference without
+    // disclosing credentials, user input, request details or exception bodies.
+    const ref = crypto.randomUUID();
+    console.error('Edge router unexpected error', ref);
+    return Response.json({ error: 'INTERNAL_ERROR', ref }, {
+      status: 500,
+      headers: { 'Cache-Control': 'no-store', 'Vary': 'Origin' },
+    });
   }
 });
