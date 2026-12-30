@@ -1,6 +1,7 @@
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2.111.0";
 
 import { recordAccessDenial } from "./accessDenialAudit.ts";
+import { isUuid } from "./securityPrimitives.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -55,17 +56,21 @@ export async function requireFullAuthAccess(
       };
     }
 
-    const accessLevel = (data as Record<string, unknown>).access_level;
-    const userId = (data as Record<string, unknown>).user_id as string | null;
+    const state = typeof data === "object" && data !== null && !Array.isArray(data)
+      ? data as Record<string, unknown> : null;
+    const userId = state?.user_id;
 
-    if (accessLevel !== "FULL") {
+    // FULL must be accompanied by a concrete, server-returned caller identity.
+    // Never propagate an unidentified or malformed caller to a protected handler.
+    if (state?.access_level !== "FULL" || !isUuid(userId)) {
       // Do not trust a JWT payload or a failed state RPC as actor evidence.
       const { data: verified } = await userClient.auth.getUser();
-      await recordAccessDenial(req, verified.user?.id ?? null, "AUTH_ACCESS_RESTRICTED");
+      const verifiedUserId = isUuid(verified.user?.id) ? verified.user.id : null;
+      await recordAccessDenial(req, verifiedUserId, "AUTH_ACCESS_RESTRICTED");
       return {
         ok: false,
         userClient: null,
-        userId: userId ?? null,
+        userId: verifiedUserId,
         error: { status: 403, message: "AUTH_ACCESS_RESTRICTED" },
       };
     }
@@ -89,7 +94,7 @@ export async function hasCurrentPermission(
   auth: FullAuthResult,
   permissionKey: string,
 ): Promise<boolean> {
-  if (!auth.ok || !auth.userClient) return false;
+  if (!auth.ok || !auth.userClient || !isUuid(auth.userId)) return false;
   const { data, error } = await auth.userClient.rpc("has_current_permission_v1", {
     p_key: permissionKey,
   });
