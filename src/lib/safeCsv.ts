@@ -1,7 +1,7 @@
 // Quote each value before joining records. Quoting also preserves literal CR/LF,
 // commas and double quotes. Spreadsheet formulas need a separate text guard.
 function needsTextPrefix(value: string): boolean {
-  return /^[\t\r\n]/.test(value) || /^\s*['=+@\-＝＋－＠]/u.test(value);
+  return /^[\u0000\t\r\n]/.test(value) || /^[\s\u0000]*['=+@\-＝＋－＠]/u.test(value);
 }
 
 export function encodeCsvCell(value: unknown): string {
