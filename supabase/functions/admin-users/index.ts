@@ -221,49 +221,30 @@ Deno.serve(withCors(async (req: Request) => {
       const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       if(typeof user_id!=="string"||!uuid.test(user_id))return json({error:"INVALID_REQUEST"},400);
       const userClient=authResult.userClient!;
-      // Begin never accepts, stores or hashes the proposed password. The
-      // challenge binds exactly this password-reset action and target account.
-      if(body.mode==="begin"){
-        if("password" in body)return json({error:"INVALID_REQUEST"},400);
-        const {data,error}=await userClient.rpc("spark_begin_admin_password_reset_v1",{p_target:user_id});
-        if(error)return json({error:"PASSWORD_RESET_UNAVAILABLE"},503);
-        if(data?.ok!==true)return json({error:data?.error==="PASSWORD_RESET_RATE_LIMITED"?"PASSWORD_RESET_RATE_LIMITED":"PASSWORD_RESET_ACCESS"},data?.error==="PASSWORD_RESET_RATE_LIMITED"?429:403);
-        return json({success:true,proof_id:data.proof_id});
+      // Admins may request self-recovery only. Reject secrets even from an
+      // older client; do not generate or replace a target user's credential.
+      if ("password" in body) return json({ error: "INVALID_REQUEST" }, 400);
+      if (body.mode === "begin") {
+        if (Object.keys(body).some(key => !["mode", "user_id"].includes(key))) return json({ error: "INVALID_REQUEST" }, 400);
+        const { data, error } = await userClient.rpc("spark_begin_admin_password_reset_v1", { p_target: user_id });
+        if (error) return json({ error: "PASSWORD_RESET_UNAVAILABLE" }, 503);
+        if (data?.ok !== true) return json({ error: data?.error === "PASSWORD_RESET_RATE_LIMITED" ? "PASSWORD_RESET_RATE_LIMITED" : "PASSWORD_RESET_ACCESS" }, data?.error === "PASSWORD_RESET_RATE_LIMITED" ? 429 : 403);
+        return json({ success: true, proof_id: data.proof_id });
       }
-      if(body.mode!=="complete"||typeof body.proof_id!=="string"||!uuid.test(body.proof_id))return json({error:"STEP_UP_REQUIRED"},403);
-      const password=body.password;
-      if(!validPassword(password))return json({error:"رمز باید حداقل ۸ کاراکتر، حداکثر ۲۵۶ کاراکتر و غیررایج باشد"},400);
-      const {data:approval,error:approvalError}=await userClient.rpc("spark_consume_admin_password_reset_v1",{p_target:user_id,p_proof:body.proof_id});
-      if(approvalError)return json({error:"PASSWORD_RESET_UNAVAILABLE"},503);
-      if(approval?.ok!==true)return json({error:approval?.error==="PASSWORD_RESET_ACCESS"?"PASSWORD_RESET_ACCESS":"STEP_UP_REQUIRED"},403);
+      if (body.mode !== "complete" || typeof body.proof_id !== "string" || !uuid.test(body.proof_id)) return json({ error: "STEP_UP_REQUIRED" }, 403);
+      if (Object.keys(body).some(key => !["mode", "user_id", "proof_id"].includes(key))) return json({ error: "INVALID_REQUEST" }, 400);
 
-      // Verify privilege hierarchy once more immediately before the Auth write.
-      // GoTrue v2.200.0 adminUserUpdate invokes UpdatePassword(tx,nil), clearing
-      // recovery tokens and all target sessions in the Auth transaction.
-      const {data:latestCaller,error:latestCallerError}=await supabase.from("profiles").select("is_security_admin,is_active,account_status").eq("user_id",callerUserId).maybeSingle();
-      const {data:targetProfile,error:targetError}=await supabase.from("profiles").select("is_admin,is_security_admin,is_active,account_status").eq("user_id",user_id).maybeSingle();
-      if(latestCallerError||targetError||callerUserId===user_id||
-         latestCaller?.is_security_admin!==true||latestCaller.is_active!==true||latestCaller.account_status!=="ACTIVE"||
-         targetProfile?.is_admin!==false||targetProfile.is_security_admin!==false||targetProfile.is_active!==true||targetProfile.account_status!=="ACTIVE"){
-        return json({error:"PASSWORD_RESET_ACCESS"},403);
+      // The database consumes the fresh proof, rechecks privilege and
+      // recovery eligibility, then inserts the target notice and audit row
+      // atomically. Credentials and existing sessions are not modified.
+      const { data: result, error: resultError } = await userClient.rpc("spark_complete_admin_recovery_request_v1", { p_target: user_id, p_proof: body.proof_id });
+      if (resultError) return json({ error: "PASSWORD_RESET_UNAVAILABLE" }, 503);
+      if (result?.ok !== true) {
+        const code = result?.error === "PASSWORD_RECOVERY_UNAVAILABLE" ? "PASSWORD_RECOVERY_UNAVAILABLE"
+          : result?.error === "PASSWORD_RESET_ACCESS" ? "PASSWORD_RESET_ACCESS" : "STEP_UP_REQUIRED";
+        return json({ error: code }, code === "PASSWORD_RECOVERY_UNAVAILABLE" ? 409 : 403);
       }
-
-      const { error } = await supabase.auth.admin.updateUserById(user_id, { password });
-      if (error) return json({ error: "خطا در تغییر رمز عبور" }, 400);
-
-      try {
-        await supabase.from("audit_log").insert({
-          user_id: callerUserId,
-          module: "security",
-          action: "admin_password_change",
-          entity_name: "user",
-          entity_id: user_id,
-          details: "Admin changed user password",
-          severity: "warning",
-        });
-      } catch { /* best-effort audit */ }
-
-      return json({ success: true });
+      return json({ success: true, recovery_requested: true });
     }
 
     return json({ error: "Not found" }, 404);
