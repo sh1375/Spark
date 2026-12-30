@@ -303,6 +303,11 @@ Deno.serve(
           crypto.randomUUID() +
           '.' +
           (ext === 'tar.gz' ? 'tgz' : ext);
+        const { data: storageQuota, error: storageQuotaError } = await admin.rpc('spark_reserve_attachment_storage_v1', {
+          p_actor: userId, p_bucket: bucket, p_path: path, p_bytes: file.length,
+        });
+        if (storageQuotaError) return unavailable('DATABASE');
+        if (storageQuota !== true) return fail('QUOTA', 429);
         if (
           (
             await receipts().insert({
