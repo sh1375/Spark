@@ -77,8 +77,11 @@ function canonicalizePhone(input: string): string | null {
   return null;
 }
 
-function randomDelay(): Promise<void> {
-  const ms = 200 + Math.floor(Math.random() * 400);
+// Anchor failure padding to the beginning of credential processing rather
+// than adding a variable delay after account lookup. Existing rate limits
+// remain in force; slow dependencies are never held beyond this timing floor.
+function credentialFailureDelay(startedAt: number): Promise<void> {
+  const ms = Math.max(0, 1000 + Math.floor(Math.random() * 250) - (performance.now() - startedAt));
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
@@ -427,6 +430,7 @@ Deno.serve(async (req: Request) => {
   }
   if (pepper.length < 32 || !db) return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
 
+  const startedAt = performance.now();
   try {
     const methodsRows = scoped ? await db`select username_login,email_login,phone_login from spark_worker_api.password_login_methods()` : await db`select * from public.get_public_login_methods()`;
     const methods = methodsRows[0];
@@ -442,7 +446,7 @@ Deno.serve(async (req: Request) => {
     if (method === "phone") {
       const canonical = canonicalizePhone(identifier);
       if (!canonical) {
-        await randomDelay();
+        await credentialFailureDelay(startedAt);
         return json({ error: "INVALID_CREDENTIALS" }, 401, allowedOrigin);
       }
       canonicalIdentifier = canonical;
@@ -485,9 +489,13 @@ Deno.serve(async (req: Request) => {
 
     if (targetUserId) {
       const authUser = await getAuthUserForCredential(targetUserId);
-      if (!authUser) return json({ error: "LOGIN_UNAVAILABLE" }, 503, allowedOrigin);
-      const selected = chooseConfirmedCredential(authUser, password);
-      if (selected) credential = selected;
+      // A stale local profile has no usable authentication identity. Keep the
+      // same generic credential response as all other unavailable identities;
+      // database errors still fail closed as service errors.
+      if (authUser) {
+        const selected = chooseConfirmedCredential(authUser, password);
+        if (selected) credential = selected;
+      }
     } else if (method === "email") {
       credential = { email: canonicalIdentifier, password };
     }
@@ -496,7 +504,7 @@ Deno.serve(async (req: Request) => {
       const native=await nativeCodePost(codeConfig,"authorize",{...credential,client_id:codeConfig.client_id,redirect_uri:codeConfig.redirect_uri,state:body.state,code_challenge:body.code_challenge,code_challenge_method:"S256"});
       if(native.status!==200||!native.data||!canonical32(native.data.code)||native.data.state!==body.state||native.data.redirect_uri!==codeConfig.redirect_uri||native.data.client_id!==codeConfig.client_id){
         if(targetUserId&&native.status>=400&&native.status<500)await recordAuthFailure(targetUserId,identifierHash,ipHash);
-        await randomDelay();
+        await credentialFailureDelay(startedAt);
         return json({error:native.status>=500?"LOGIN_UNAVAILABLE":"INVALID_CREDENTIALS"},native.status>=500?503:401,allowedOrigin);
       }
       const digest=await codeHash(native.data.code);
@@ -520,7 +528,7 @@ Deno.serve(async (req: Request) => {
     const signInResult = await authClient.auth.signInWithPassword(credential);
     if (signInResult.error || !signInResult.data.session || !signInResult.data.user) {
       if (targetUserId) await recordAuthFailure(targetUserId, identifierHash, ipHash);
-      await randomDelay();
+      await credentialFailureDelay(startedAt);
       return json({ error: "INVALID_CREDENTIALS" }, 401, allowedOrigin);
     }
 
