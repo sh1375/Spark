@@ -197,6 +197,28 @@ update_spark() (
   run_logged "Create temporary application worktree" \
     git -C "$SPARK_ROOT" worktree add --detach "$stage" "$target_sha" || return 1
 
+  # App-only updates never execute SQL. Refuse activation when the target
+  # release requires a database contract that has not been installed.
+  local release_migrations applied_release_migrations required_file required_version
+  release_migrations=(
+    20261230103000_asvs_l3_call_signaling_budget.sql
+    20261230111500_asvs_l3_ephemeral_telemetry_retention.sql
+    20261230112500_asvs_l3_attachment_storage_quota.sql
+    20261230114500_asvs_l3_admin_recovery_request.sql
+  )
+  applied_release_migrations="$(compose exec -T db psql -X -U postgres -d postgres -Atqc \
+    "select version from supabase_migrations.schema_migrations where version in ('20261230103000','20261230111500','20261230112500','20261230114500')" \
+    2>>"$CURRENT_LOG")" || { fail "Unable to verify required database migrations; app update stopped."; return 1; }
+  applied_release_migrations="${applied_release_migrations//$'\r'/}"
+  for required_file in "${release_migrations[@]}"; do
+    [[ -f "$stage/supabase/migrations/$required_file" ]] || continue
+    required_version="${required_file%%_*}"
+    if ! grep -Fxq -- "$required_version" <<< "$applied_release_migrations"; then
+      fail "Required database migration $required_version is pending. Apply the database update before the app update."
+      return 1
+    fi
+  done
+
   run_logged "Prepare production frontend environment" \
     application_prepare_frontend_env "$stage" || return 1
 
