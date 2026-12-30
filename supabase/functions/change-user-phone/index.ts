@@ -154,6 +154,24 @@ Deno.serve(withCors(async (req: Request) => {
       return json({ ok: false, error: "AUTH_UPDATE_FAILED", status: authStatus, incidentId: authIncidentId }, 500);
     }
 
+    // Notify the affected account after the Auth write, including cases
+    // where the later profile sync requires repair. No phone number, OTP,
+    // admin identity or credential appears in the notification.
+    if (normalizeIranPhone(targetAuth.user.phone) !== normalized) {
+      try {
+        const { error: noticeError } = await supabase.from("notifications").insert({
+          user_id: targetUserId,
+          title: "اطلاعات احراز هویت تغییر یافت",
+          message: "شماره تلفن احراز هویت حساب شما به‌روزرسانی شد. اگر این تغییر را انتظار نداشتید، فوراً با مدیر امنیت تماس بگیرید.",
+          type: "system",
+          read: false,
+        });
+        if (noticeError) console.error("[change-user-phone] security notice unavailable");
+      } catch {
+        console.error("[change-user-phone] security notice unavailable");
+      }
+    }
+
     // 6. Update profiles.phone
     const { error: profileUpdateErr } = await supabase
       .from("profiles")
