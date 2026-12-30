@@ -3,6 +3,7 @@ import { formatJalaliTimestampDateOnly } from '../lib/minutesDate';
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ChevronLeft, ChevronRight, ClipboardList, Loader as Loader2, SearchX, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { uploadTaskAttachment, TaskAttachmentError } from '../lib/taskUpload';
 import { logAudit } from '../lib/audit';
 import { TaskWorkflowStep } from '../types';
 import toast from 'react-hot-toast';
@@ -310,20 +311,8 @@ export function TasksPage({ prefillDescription, prefillSourceMessageId, onPrefil
       }
 
       for (const file of payload.files) {
-        const safeName = file.name.replace(/[^a-zA-Z0-9._\-\u0600-\u06FF]/g, '_');
-        const path = `${userId}/${inserted.id}/${crypto.randomUUID()}-${safeName}`;
-        const { error: uploadError } = await supabase.storage.from('task-attachments').upload(path, file, { upsert: false });
-        if (uploadError) throw uploadError;
-        uploadedPaths.push(path);
-
-        const { error: attachmentError } = await supabase.from('task_attachments').insert({
-          task_id: inserted.id,
-          file_name: file.name,
-          file_path: path,
-          file_size: file.size,
-          mime_type: file.type || null,
-        });
-        if (attachmentError) throw attachmentError;
+        const admitted=await uploadTaskAttachment(inserted.id,file);
+        uploadedPaths.push(admitted.path);
       }
 
       const creatorName = creatorProfile?.full_name || 'کاربر';
@@ -365,7 +354,7 @@ export function TasksPage({ prefillDescription, prefillSourceMessageId, onPrefil
       console.error('[tasks-v2] create failed', error);
       if (uploadedPaths.length) await supabase.storage.from('task-attachments').remove(uploadedPaths);
       if (insertedTaskId) await supabase.from('tasks').delete().eq('id', insertedTaskId);
-      toast.error('خطا در ایجاد اقدام');
+      toast.error(error instanceof TaskAttachmentError ? error.message : 'خطا در ایجاد اقدام');
     } finally {
       setCreatingAction(false);
     }
@@ -508,13 +497,8 @@ export function TasksPage({ prefillDescription, prefillSourceMessageId, onPrefil
       }
 
       for (const file of payload.files) {
-        const safeName = file.name.replace(/[^a-zA-Z0-9._\-\u0600-\u06FF]/g, '_');
-        const path = `${userId}/${editingTask.id}/${crypto.randomUUID()}-${safeName}`;
-        const { error: uploadError } = await supabase.storage.from('task-attachments').upload(path, file, { upsert: false });
-        if (uploadError) throw uploadError;
-        uploadedPaths.push(path);
-        const { error: attachmentError } = await supabase.from('task_attachments').insert({ task_id: editingTask.id, file_name: file.name, file_path: path, file_size: file.size, mime_type: file.type || null });
-        if (attachmentError) throw attachmentError;
+        const admitted=await uploadTaskAttachment(editingTask.id,file);
+        uploadedPaths.push(admitted.path);
       }
 
       const actorProfile = users.find(user => user.user_id === userId);
@@ -535,8 +519,11 @@ export function TasksPage({ prefillDescription, prefillSourceMessageId, onPrefil
       await fetchTasks();
     } catch (error) {
       console.error('[tasks-v2] modern edit failed', error);
-      if (uploadedPaths.length) await supabase.storage.from('task-attachments').remove(uploadedPaths);
-      toast.error('خطا در به‌روزرسانی اقدام');
+      if (uploadedPaths.length) {
+        const {error:cleanupError}=await supabase.storage.from('task-attachments').remove(uploadedPaths);
+        if (!cleanupError) await supabase.from('task_attachments').delete().eq('task_id',editingTask.id).in('file_path',uploadedPaths);
+      }
+      toast.error(error instanceof TaskAttachmentError ? error.message : 'خطا در به‌روزرسانی اقدام');
     } finally {
       setSavingAction(false);
     }
