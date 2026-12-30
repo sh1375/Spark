@@ -201,7 +201,7 @@ update_spark() (
     application_prepare_frontend_env "$stage" || return 1
 
   run_logged "Install application dependencies with npm ci" \
-    bash -c "cd '$stage' && npm ci" || return 1
+    bash -c "cd '$stage' && node worker/check-lock-provenance.mjs package-lock.json worker/package-lock.json && npm ci --registry=https://registry.npmjs.org/" || return 1
 
   run_logged "Build application with npm run build" \
     bash -c "cd '$stage' && npm run build" || return 1
