@@ -188,7 +188,7 @@ update_spark() (
   run_logged "made worktree temporary for validation" git -C "$SPARK_ROOT" worktree add --detach "$stage" "$target_sha" || return 1
 
   run_logged "made env production Frontend in worktree" prepare_frontend_production_env "$stage" || return 1
-  run_logged "npm ci in worktree temporary" bash -c "cd '$stage' && npm ci" || return 1
+  run_logged "npm ci in worktree temporary" bash -c "cd '$stage' && node worker/check-lock-provenance.mjs package-lock.json worker/package-lock.json && npm ci --registry=https://registry.npmjs.org/" || return 1
   run_logged "Production build before deploy" bash -c "cd '$stage' && npm run build" || return 1
   run_logged "Validate production Frontend environment" validate_frontend_production_build "$stage" || return 1
 
