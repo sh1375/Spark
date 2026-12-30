@@ -28,6 +28,9 @@ function renderInline(
   keyOffset = 0,
 ): ReactNode {
   if (!text) return null;
+  // Render unusually long legacy messages as ordinary text rather than repeatedly
+  // scanning them for formatting tokens. Keep the actual message visible.
+  if (text.length > 16_384) return <span className="whitespace-pre-wrap break-words">{text}</span>;
 
   const sortedUsers = allUsers
     .filter(user => user.full_name || user.username || user.email)
@@ -37,6 +40,10 @@ function renderInline(
   let remaining = text;
 
   while (remaining.length > 0) {
+    if (tokens.length >= 256) {
+      tokens.push({ type: 'text', content: remaining });
+      break;
+    }
     let earliest: { index: number; length: number; token: InlineToken } | null = null;
 
     for (const { name, regex } of INLINE_PATTERNS) {
@@ -144,6 +151,9 @@ export function renderMarkdownBody(
   allUsers: UserProfile[],
   onMentionClick?: (user: UserProfile) => void,
 ): ReactNode {
+  if (body.length > 65_536) {
+    return <span className="whitespace-pre-wrap break-words">{body}</span>;
+  }
   const lines = body.split('\n');
   return (
     <>
