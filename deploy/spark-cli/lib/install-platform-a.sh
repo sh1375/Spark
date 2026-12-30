@@ -352,7 +352,7 @@ install_step_11() {
   env_set "${SPARK_ROOT}/.env.production" VITE_SUPABASE_ANON_KEY "$anon"
   spark_auth_build_gate "${SPARK_ROOT}/.env.production" || return 1
   chmod 600 "${SPARK_ROOT}/.env.production"
-  run_logged "npm ci" bash -c "cd '$SPARK_ROOT' && npm ci" || return 1
+  run_logged "npm ci" bash -c "cd '$SPARK_ROOT' && node worker/check-lock-provenance.mjs package-lock.json worker/package-lock.json && npm ci --registry=https://registry.npmjs.org/" || return 1
   run_logged "Production build" bash -c "cd '$SPARK_ROOT' && npm run build" || return 1
   run_logged "Non-disclosure check Secret and artifactSecurity Frontend" test_frontend_build_security || return 1
   mkdir -p /var/www/spark /var/www/acme
