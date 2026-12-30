@@ -20,15 +20,26 @@ Deno.serve(async request => {
   if (!reader) return respond(400, { error: 'missing_body' });
   const raw = new Uint8Array(16384);
   let length = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (length + value.length > raw.length) {
-      await reader.cancel();
-      return respond(413, { error: 'body_too_large' });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('body_timeout')), 5000);
+  });
+  try {
+    while (true) {
+      const { done, value } = await Promise.race([reader.read(), deadline]);
+      if (done) break;
+      if (length + value.length > raw.length) {
+        void reader.cancel().catch(() => undefined);
+        return respond(413, { error: 'body_too_large' });
+      }
+      raw.set(value, length);
+      length += value.length;
     }
-    raw.set(value, length);
-    length += value.length;
+  } catch {
+    void reader.cancel().catch(() => undefined);
+    return respond(408, { error: 'invalid_body' });
+  } finally {
+    clearTimeout(timer);
   }
 
   const prefix = encoder.encode(timestamp + '.');
@@ -49,7 +60,21 @@ Deno.serve(async request => {
 
   const reference = 'bridge:' + body.reference;
   const client = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+  // A verified bridge cannot monopolize all signaling capacity for one
+  // recipient, and polling has a separate budget from invitation delivery.
+  async function checkSignalBudget(scope: 'bridge_invite' | 'bridge_decision'): Promise<Response | null> {
+    const { data: accepted, error } = await client.rpc('spark_claim_call_signaling_budget_v1', {
+      p_scope: scope, p_principal: body.recipientId,
+    });
+    if (error) return respond(503, { error: 'signaling_unavailable' });
+    if (accepted !== true) return Response.json({ error: 'rate_limited' }, {
+      status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' },
+    });
+    return null;
+  }
   if (body.action === 'decision') {
+    const denied = await checkSignalBudget('bridge_decision');
+    if (denied) return denied;
     const { data, error } = await client.rpc('get_external_bridge_decision', {
       p_capability: body.capability, p_ref: reference, p_recipient: body.recipientId,
     });
@@ -65,6 +90,8 @@ Deno.serve(async request => {
   const expiry = Date.parse(body.expiresAt);
   if (!Number.isFinite(expiry) || expiry <= Date.now() || expiry > Number(timestamp) * 1000 + 300000) return respond(400, { error: 'invalid_expiry' });
 
+  const denied = await checkSignalBudget('bridge_invite');
+  if (denied) return denied;
   const { data, error } = await client.rpc('deliver_external_call_invitation', {
     p_capability: body.capability, p_provider_ref: reference, p_caller_id: body.callerId,
     p_recipient_id: body.recipientId, p_join_url: url.href, p_expires_at: new Date(expiry).toISOString(),
