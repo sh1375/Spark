@@ -222,6 +222,10 @@ async function routeRequest(req: Request): Promise<Response> {
 // including legacy handlers which do not use withCors.
 function protectApiResponse(req: Request, response: Response): Response {
   const headers = new Headers(response.headers);
+  // The HTTP runtime owns message framing for this newly constructed response.
+  // Never forward worker-supplied transport framing or connection-local headers.
+  for (const header of ["connection", "keep-alive", "proxy-connection", "transfer-encoding",
+    "te", "trailer", "upgrade", "content-length"]) headers.delete(header);
   const mediaType = (headers.get("Content-Type") ?? "").split(";", 1)[0].trim().toLowerCase();
   // API data must never be executable JavaScript, even if a future worker
   // accidentally selects a script MIME type. Keep the error body generic.
