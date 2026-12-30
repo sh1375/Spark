@@ -3,11 +3,15 @@ from __future__ import annotations
 import fcntl
 import os
 import stat
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 
 from .models import SecretState
+
+_MAX_STORE_BYTES = 1024 * 1024
+_LOCK_TIMEOUT_SECONDS = 30
 
 
 class FileSecretProvider:
@@ -24,6 +28,8 @@ class FileSecretProvider:
             raise PermissionError("secret storage type or permissions invalid")
         if info.st_uid != os.geteuid() or (os.geteuid() == 0 and info.st_gid != 0):
             raise PermissionError("secret storage ownership invalid")
+        if not directory and info.st_nlink != 1:
+            raise PermissionError("secret storage has unexpected links")
 
     @contextmanager
     def _directory(self, create: bool = False):
@@ -50,10 +56,16 @@ class FileSecretProvider:
         except FileNotFoundError:
             return {}
         try:
-            self._check(os.fstat(fd), 0o600)
-            with os.fdopen(fd, encoding="utf-8") as handle:
+            info = os.fstat(fd)
+            self._check(info, 0o600)
+            if info.st_size > _MAX_STORE_BYTES:
+                raise ValueError("secret storage exceeds size limit")
+            with os.fdopen(fd, "rb") as handle:
                 fd = -1
-                raw_text = handle.read()
+                raw = handle.read(_MAX_STORE_BYTES + 1)
+            if len(raw) > _MAX_STORE_BYTES:
+                raise ValueError("secret storage exceeds size limit")
+            raw_text = raw.decode("utf-8")
         finally:
             if fd >= 0:
                 os.close(fd)
@@ -75,7 +87,15 @@ class FileSecretProvider:
         lock = os.open("." + self.path.name + ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, 0o600, dir_fd=directory)
         try:
             self._check(os.fstat(lock), 0o600)
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            deadline = time.monotonic() + _LOCK_TIMEOUT_SECONDS
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("secret storage lock unavailable")
+                    time.sleep(0.1)
             yield
         finally:
             os.close(lock)
@@ -88,6 +108,8 @@ class FileSecretProvider:
             raise ValueError("invalid secret value")
 
     def _write_at(self, directory: int, values: dict[str, str]) -> None:
+        if sum(len(f"{key}={value}\n".encode("utf-8")) for key, value in values.items()) > _MAX_STORE_BYTES:
+            raise ValueError("secret storage exceeds size limit")
         name = "." + self.path.name + "." + os.urandom(16).hex() + ".tmp"
         fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=directory)
         try:
@@ -140,7 +162,7 @@ class FileSecretProvider:
     def inspect(self, key: str) -> SecretState:
         try:
             value = self._read().get(key)
-        except (PermissionError, KeyError, OSError):
+        except (PermissionError, KeyError, OSError, ValueError):
             return SecretState.INVALID
         return SecretState.PRESENT if value else SecretState.MISSING
 
