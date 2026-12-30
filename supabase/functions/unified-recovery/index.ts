@@ -526,6 +526,21 @@ Deno.serve(withCors(async (req: Request) => {
         return json({ ok: false, error: "RESET_SECURITY_FINALIZATION_FAILED" }, 500);
       }
 
+      // The credential has changed and the protected recovery is finalized.
+      // Inform its owner without including any secret or recovery challenge.
+      // Notification failure must not invalidate an already completed reset.
+      try {
+        const { error: noticeError } = await admin.from("notifications").insert({
+          user_id: claim.user_id,
+          title: "رمز عبور تغییر یافت",
+          message: "فرایند بازیابی رمز عبور حساب شما تکمیل شده است. اگر این تغییر را شما انجام نداده‌اید، فوراً با مدیر امنیت تماس بگیرید.",
+          type: "system",
+          read: false,
+        });
+        if (noticeError) console.error("[unified-recovery] security notice unavailable");
+      } catch {
+        console.error("[unified-recovery] security notice unavailable");
+      }
       await padTiming(1500, 1700);
       return json({ ok: true });
     }
