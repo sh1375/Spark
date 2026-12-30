@@ -64,22 +64,27 @@ class SupabaseUpstreamSecretGenerator:
         with tempfile.TemporaryDirectory(prefix="spark-supabase-keys-") as tmpdir:
             work = Path(tmpdir)
             shutil.copy2(env_example, work / ".env")
+            (work / ".env").chmod(0o600)
             shutil.copy2(compose, work / "docker-compose.yml")
             shutil.copytree(self.vendor_root / "utils", work / "utils")
             subprocess.run(
                 ["sh", "utils/generate-keys.sh", "--update-env"],
                 cwd=work,
                 check=True,
+                timeout=120,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+            (work / ".env").chmod(0o600)
             subprocess.run(
                 ["sh", "utils/add-new-auth-keys.sh", "--update-env"],
                 cwd=work,
                 check=True,
+                timeout=120,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+            (work / ".env").chmod(0o600)
             values = _read_env(work / ".env")
         result = {key: values[key] for key in UPSTREAM_GENERATED_SECRETS if values.get(key)}
         missing = sorted(UPSTREAM_GENERATED_SECRETS - set(result))
