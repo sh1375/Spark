@@ -6,8 +6,10 @@ RUN groupadd -g 65532 avatar && useradd -u 65532 -g avatar -d /app -s /sbin/nolo
   && chown avatar:avatar /app \
   && chmod 0755 /app
 
-COPY package.json package-lock.json* ./
-RUN npm ci --omit=dev && npm cache clean --force
+COPY package.json package-lock.json check-lock-provenance.mjs ./
+RUN node ./check-lock-provenance.mjs package-lock.json \\
+    && npm ci --omit=dev --registry=https://registry.npmjs.org/ \\
+    && npm cache clean --force
 
 COPY --chown=avatar:avatar --chmod=0644 index.js healthcheck.js serviceIdentity.js ./
 
