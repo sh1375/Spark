@@ -4,8 +4,19 @@ export type BusinessJsonResult =
   | { ok: false; status: 400 | 413 | 415; error: string };
 
 export async function boundedBusinessJson(req: Request | Response, maxBytes = 4096): Promise<BusinessJsonResult> {
-  const type = (req.headers.get("content-type") ?? "").split(";", 1)[0].trim().toLowerCase();
-  if (type !== "application/json") return { ok: false, status: 415, error: "unsupported_media_type" };
+  const contentType = req.headers.get("content-type") ?? "";
+  if (contentType.length > 512) return { ok: false, status: 415, error: "unsupported_media_type" };
+  const [type, ...parameters] = contentType.split(";");
+  if (type.trim().toLowerCase() !== "application/json") {
+    return { ok: false, status: 415, error: "unsupported_media_type" };
+  }
+  // JSON inputs use UTF-8 end-to-end. Reject contradictory or duplicated
+  // declarations instead of letting different consumers infer encodings.
+  const charsets = parameters.filter(part => /^\s*charset\s*(?:=|$)/i.test(part));
+  if (charsets.length > 1 || (charsets.length === 1 &&
+      !/^\s*charset\s*=\s*(?:utf-8|"utf-8")\s*$/i.test(charsets[0]))) {
+    return { ok: false, status: 415, error: "unsupported_media_type" };
+  }
   const declared = req.headers.get("content-length");
   if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maxBytes)) {
     return { ok: false, status: 413, error: "body_too_large" };
