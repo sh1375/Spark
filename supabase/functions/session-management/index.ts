@@ -46,7 +46,7 @@ Deno.serve(withCors(async (req: Request) => {
   if (!authHeader?.startsWith("Bearer ")) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
   const token = authHeader.slice(7);
   const payload = decodeJwtClaims(token);
-  if (!isUuid(payload?.sub) || !isUuid(payload?.session_id)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
+  if (!payload || !isUuid(payload.sub) || !isUuid(payload.session_id)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
 
   const admin = adminClient();
   const { data: { user }, error } = await admin.auth.getUser(token);
