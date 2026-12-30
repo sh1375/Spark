@@ -2,15 +2,29 @@ import { createHash, timingSafeEqual } from "node:crypto";
 
 export async function hmacSha256Hex(key: string, message: string): Promise<string> {
   const enc = new TextEncoder();
-  const cryptoKey = await crypto.subtle.importKey(
-    "raw",
-    enc.encode(key),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const sig = await crypto.subtle.sign("HMAC", cryptoKey, enc.encode(message));
-  return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const keyBytes = enc.encode(key);
+  const messageBytes = enc.encode(message);
+  try {
+    const cryptoKey = await crypto.subtle.importKey(
+      "raw",
+      keyBytes,
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    keyBytes.fill(0);
+    const signature = new Uint8Array(await crypto.subtle.sign("HMAC", cryptoKey, messageBytes));
+    try {
+      return Array.from(signature).map((b) => b.toString(16).padStart(2, "0")).join("");
+    } finally {
+      signature.fill(0);
+    }
+  } finally {
+    // Limit the lifetime of copies under our control. JavaScript strings and the
+    // runtime's internal key storage cannot be guaranteed to be erased here.
+    keyBytes.fill(0);
+    messageBytes.fill(0);
+  }
 }
 
 export function timingSafeCompare(a: string, b: string): boolean {
