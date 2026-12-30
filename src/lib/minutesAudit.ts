@@ -149,13 +149,15 @@ export async function listMinuteAudit(
     if (missingDecisionIds.length) {
       const { data: auditTitles } = await supabase
         .from('minutes_audit_log')
-        .select('entity_id,old_values,new_values')
+        .select('entity_id,old_title:old_values->>title,new_title:new_values->>title')
         .eq('minute_id', minuteId)
         .eq('entity_type', 'decision')
         .in('entity_id', missingDecisionIds);
-      for (const auditRow of (auditTitles || []) as unknown as Pick<AuditLogRow, 'entity_id' | 'old_values' | 'new_values'>[]) {
+      // Only the title strings are necessary for the deleted decision label.
+      // Do not download the full historical values for this lookup.
+      for (const auditRow of (auditTitles || []) as unknown as { entity_id: string | null; old_title: string | null; new_title: string | null }[]) {
         if (!auditRow.entity_id || titleMap[auditRow.entity_id]) continue;
-        const title = auditValueTitle(auditRow.new_values) || auditValueTitle(auditRow.old_values);
+        const title = [auditRow.new_title, auditRow.old_title].find(value => typeof value === 'string' && value.trim());
         if (title) titleMap[auditRow.entity_id] = title;
       }
     }
