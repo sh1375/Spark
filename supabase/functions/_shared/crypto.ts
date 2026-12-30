@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+
 export async function hmacSha256Hex(key: string, message: string): Promise<string> {
   const enc = new TextEncoder();
   const cryptoKey = await crypto.subtle.importKey(
@@ -12,11 +14,14 @@ export async function hmacSha256Hex(key: string, message: string): Promise<strin
 }
 
 export function timingSafeCompare(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  const enc = new TextEncoder();
-  const ba = enc.encode(a);
-  const bb = enc.encode(b);
-  let diff = 0;
-  for (let i = 0; i < ba.length; i++) diff |= ba[i] ^ bb[i];
-  return diff === 0;
+  // Compare fixed-length digests with the runtime's native constant-time
+  // primitive. UTF-16LE preserves the exact JavaScript string code units.
+  const da = createHash("sha256").update(a, "utf16le").digest();
+  const db = createHash("sha256").update(b, "utf16le").digest();
+  try {
+    return timingSafeEqual(da, db);
+  } finally {
+    da.fill(0);
+    db.fill(0);
+  }
 }
