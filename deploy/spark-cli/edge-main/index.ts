@@ -217,17 +217,41 @@ async function routeRequest(req: Request): Promise<Response> {
   }
 }
 
+// The router serves dynamic APIs only: script resources belong to the separate
+// static frontend. Enforce the browser context policy here for every worker,
+// including legacy handlers which do not use withCors.
+function protectApiResponse(req: Request, response: Response): Response {
+  const headers = new Headers(response.headers);
+  const mediaType = (headers.get("Content-Type") ?? "").split(";", 1)[0].trim().toLowerCase();
+  // API data must never be executable JavaScript, even if a future worker
+  // accidentally selects a script MIME type. Keep the error body generic.
+  if (/^(?:text|application)\/(?:x-)?(?:javascript|ecmascript|jscript|livescript)(?:[0-9.]*)$/.test(mediaType)) {
+    if (response.body) void response.body.cancel().catch(() => undefined);
+    return protectApiResponse(req, Response.json({ error: "INVALID_RESPONSE_TYPE" }, { status: 500 }));
+  }
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("Content-Security-Policy", "default-src 'none'; script-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; sandbox");
+  if (req.method !== "OPTIONS") {
+    headers.set("Cache-Control", "private, no-store");
+    if (req.headers.has("Authorization") || req.headers.has("Cookie")) {
+      headers.set("Cross-Origin-Resource-Policy", "same-origin");
+    }
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 Deno.serve(async (req: Request) => {
   try {
-    return await routeRequest(req);
+    return protectApiResponse(req, await routeRequest(req));
   } catch {
     // Last-resort request boundary: retain a correlation reference without
     // disclosing credentials, user input, request details or exception bodies.
     const ref = crypto.randomUUID();
     console.error('Edge router unexpected error', ref);
-    return Response.json({ error: 'INTERNAL_ERROR', ref }, {
+    return protectApiResponse(req, Response.json({ error: 'INTERNAL_ERROR', ref }, {
       status: 500,
       headers: { 'Cache-Control': 'no-store', 'Vary': 'Origin' },
-    });
+    }));
   }
 });
