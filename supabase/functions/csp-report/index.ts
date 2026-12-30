@@ -16,22 +16,40 @@ const rateLimitMap = new Map<string, number[]>();
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_PER_WINDOW = 60;
 const RATE_MAX_ORIGINS = 10_000;
+// Keep source addresses out of the per-instance cache. The key is ephemeral,
+// non-exportable and is never persisted or shared with another worker.
+const rateKeyPromise = crypto.subtle.importKey(
+  "raw", crypto.getRandomValues(new Uint8Array(32)),
+  { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+);
+let nextRateSweep = 0;
+
+async function rateIdentity(source: string): Promise<string> {
+  try {
+    const key = await rateKeyPromise;
+    const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(source)));
+    return Array.from(digest, b => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    // Degraded mode is one shared rate bucket, never the clear source address.
+    return "anonymous";
+  }
+}
 
 function isRateLimited(origin: string): boolean {
   const now = Date.now();
   const cutoff = now - RATE_WINDOW_MS;
+  // Retire expired counters on normal traffic, not only after capacity is full.
+  if (now >= nextRateSweep || rateLimitMap.size >= RATE_MAX_ORIGINS) {
+    for (const [key, values] of rateLimitMap) {
+      if (values.every(t => t <= cutoff)) rateLimitMap.delete(key);
+    }
+    nextRateSweep = now + RATE_WINDOW_MS;
+  }
+  if (!rateLimitMap.has(origin) && rateLimitMap.size >= RATE_MAX_ORIGINS) return true;
   const timestamps = (rateLimitMap.get(origin) ?? []).filter(t => t > cutoff);
   if (timestamps.length >= RATE_MAX_PER_WINDOW) return true;
   timestamps.push(now);
   rateLimitMap.set(origin, timestamps);
-
-  // Bound memory if an attacker rotates source addresses aggressively.
-  if (rateLimitMap.size > RATE_MAX_ORIGINS) {
-    for (const [key, values] of rateLimitMap) {
-      if (values.every(t => t <= cutoff)) rateLimitMap.delete(key);
-    }
-    if (rateLimitMap.size > RATE_MAX_ORIGINS) rateLimitMap.clear();
-  }
 
   return false;
 }
@@ -43,6 +61,7 @@ function isRateLimited(origin: string): boolean {
 const DEDUPE_WINDOW_MS = 5 * 60_000;
 const DEDUPE_MAX_ENTRIES = 5_000;
 const dedupeMap = new Map<string, number>();
+let nextDedupeSweep = 0;
 
 function reportClient() {
   return createClient(
@@ -72,18 +91,22 @@ function shouldPersistReport(r: NormalizedReport): boolean {
   const now = Date.now();
   const cutoff = now - DEDUPE_WINDOW_MS;
 
-  if (dedupeMap.size >= DEDUPE_MAX_ENTRIES) {
+  if (now >= nextDedupeSweep || dedupeMap.size >= DEDUPE_MAX_ENTRIES) {
     for (const [key, lastPersistedAt] of dedupeMap) {
       if (lastPersistedAt <= cutoff) dedupeMap.delete(key);
     }
-    // Keep memory bounded even under a distributed high-cardinality flood.
-    if (dedupeMap.size >= DEDUPE_MAX_ENTRIES) dedupeMap.clear();
+    nextDedupeSweep = now + DEDUPE_WINDOW_MS;
   }
 
   const fingerprint = reportFingerprint(r);
   const lastPersistedAt = dedupeMap.get(fingerprint);
   if (lastPersistedAt != null && lastPersistedAt > cutoff) return false;
 
+  if (dedupeMap.size >= DEDUPE_MAX_ENTRIES && !dedupeMap.has(fingerprint)) {
+    // Keep existing duplicate-suppression windows; a new distinct report still
+    // faces the independent, authoritative shared database budget.
+    return true;
+  }
   dedupeMap.set(fingerprint, now);
   return true;
 }
@@ -96,7 +119,7 @@ Deno.serve(async (req: Request) => {
   // Ingress overwrites X-Real-IP. The shared database budget below is authoritative.
   const forwarded = req.headers.get("x-real-ip") ?? "";
   const clientIp = /^[0-9a-f:.]{1,45}$/i.test(forwarded) ? forwarded : "unknown";
-  if (isRateLimited(clientIp)) {
+  if (isRateLimited(await rateIdentity(clientIp))) {
     return new Response(null, { status: 429 });
   }
 
