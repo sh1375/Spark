@@ -84,7 +84,7 @@ spark_database_apply_migration_file() {
     printf 'COMMIT;\n'
   } | compose exec -T db psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 \
       >>"${CURRENT_LOG}" 2>&1 || return 1
-  if [[ "$version" == 20261224160000 ]]; then
+  if [[ "$version" == 20261224160000 || "$version" == 20261230112500 ]]; then
     spark_attachment_api_ready || return 1
   fi
 }
@@ -301,6 +301,12 @@ EOF_SUPABASE_VERSION
 # Probe the published signatures, not pg_proc. Null actors cannot claim jobs,
 # change policy or read objects. Do not pass service credentials in argv.
 spark_attachment_api_ready() {
+  local quota_applied
+  quota_applied="$(compose exec -T db psql -X -U postgres -d postgres -Atqc \
+    "select exists(select 1 from supabase_migrations.schema_migrations where version='20261230112500')" \
+    2>>"${CURRENT_LOG}")" || return 1
+  quota_applied="${quota_applied//$'\r'/}"
+  [[ "$quota_applied" == t || "$quota_applied" == f ]] || return 1
   env_get "${SUPABASE_ROOT}/.env" SERVICE_ROLE_KEY | python3 -c '
 import json, sys, time, urllib.request, urllib.error
 key = sys.stdin.read().strip()
@@ -311,24 +317,28 @@ class LocalOnly(urllib.request.HTTPRedirectHandler):
         return None
 client = urllib.request.build_opener(urllib.request.ProxyHandler({}), LocalOnly())
 probes = {
-    "config": (dict(a=None, changes=None, reason=None), "42501"),
-    "effective": (dict(a=None, d=None, room=False), "42501"),
-    "claim": (dict(a=None, d=None, room=False, k="image", n=1, addr="127.0.0.1",
+    "spark_attachment_config": (dict(a=None, changes=None, reason=None), "42501"),
+    "spark_attachment_effective": (dict(a=None, d=None, room=False), "42501"),
+    "spark_attachment_claim": (dict(a=None, d=None, room=False, k="image", n=1, addr="127.0.0.1",
                    request_id=None, locked=False), "42501"),
-    "read": (dict(a=None, object_path=None), "P0002"),
+    "spark_attachment_read": (dict(a=None, object_path=None), "P0002"),
 }
+if sys.argv[1] == "t":
+    probes["spark_reserve_attachment_storage_v1"] = (dict(p_actor=None,p_bucket=None,p_path=None,p_bytes=None), False)
 end = time.monotonic() + 30
 for name, (payload, expected) in probes.items():
-    req = urllib.request.Request("http://127.0.0.1:8000/rest/v1/rpc/spark_attachment_" + name,
+    req = urllib.request.Request("http://127.0.0.1:8000/rest/v1/rpc/" + name,
         json.dumps(payload).encode(), {"apikey":key,"Authorization":"Bearer "+key,"Content-Type":"application/json"})
     while True:
         try:
-            with client.open(req, timeout=3):
+            with client.open(req, timeout=3) as response:
+                if expected is False and json.loads(response.read(4096)) is False:
+                    break
                 sys.exit("Unexpected attachment probe success: " + name)
         except urllib.error.HTTPError as error:
             try:
                 reply=json.loads(error.read(4096))
-                if (error.code in ((403,) if expected == "42501" else (400, 500))
+                if (expected is not False and error.code in ((403,) if expected == "42501" else (400, 500))
                     and reply.get("code") == expected and "permission denied" not in reply.get("message","").lower()):
                     break
             except (ValueError, AttributeError):
@@ -336,10 +346,10 @@ for name, (payload, expected) in probes.items():
         except OSError:
             pass
         if time.monotonic() >= end:
-            sys.exit("Attachment RPC not ready: " + name + ". Check migration 20261224160000 and PostgREST cache.")
+            sys.exit("Attachment RPC not ready: " + name + ". Check applied attachment migrations and PostgREST cache.")
         time.sleep(1)
 print("Attachment RPC signatures ready")
-'
+' "$quota_applied"
 }
 
 spark_attachment_reload() {
