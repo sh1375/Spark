@@ -64,7 +64,7 @@ export function menuItems(p: AdminProfile) {
   return [
     { icon: Pencil, label: 'ویرایش اطلاعات', panel: 'edit' as Panel, color: 'text-blue-500' },
     { icon: Crown, label: 'مدیریت سطح دسترسی', panel: 'roles' as Panel, color: 'text-purple-500' },
-    { icon: KeyRound, label: 'تغییر رمز عبور', panel: 'password' as Panel, color: 'text-amber-500' },
+    { icon: KeyRound, label: 'درخواست بازیابی رمز عبور', panel: 'password' as Panel, color: 'text-amber-500' },
     {
       icon: pendingRegistration ? UserCheck : (p.is_active !== false ? UserX : UserCheck),
       label: pendingRegistration ? 'بررسی ثبت‌نام' : (p.is_active !== false ? 'غیرفعال کردن' : 'فعال کردن'),
