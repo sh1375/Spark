@@ -10,6 +10,12 @@ from .identity import build_identity
 from .manifest import load_build_manifest
 
 SENSITIVE_BUILD_TOKENS = ("SERVICE_ROLE", "PASSWORD", "SECRET", "PRIVATE_KEY", "JWT_SECRET")
+# Browser distribution assets only. Source maps, server source, private keys,
+# dotfiles and executable archives must not enter the web document root.
+PUBLIC_ARTIFACT_SUFFIXES = frozenset({
+    ".html", ".js", ".css", ".json", ".txt", ".svg", ".png", ".jpg", ".jpeg",
+    ".webp", ".gif", ".ico", ".avif", ".woff", ".woff2", ".ttf", ".otf", ".wasm",
+})
 
 
 class StaticApplicationBuilder:
@@ -29,7 +35,29 @@ class StaticApplicationBuilder:
         # compatibility is proven by npm ci + the production build.
         return True, raw
 
+    @staticmethod
+    def _verify_public_artifacts(root: Path) -> None:
+        if root.is_symlink() or not root.is_dir():
+            raise RuntimeError("artifact verification failed: invalid document root")
+        for directory, subdirs, files in os.walk(root, followlinks=False):
+            for name in (*subdirs, *files):
+                path = Path(directory) / name
+                if name.startswith(".") or path.is_symlink():
+                    raise RuntimeError("artifact verification failed: hidden or linked public artifact")
+                if name in subdirs:
+                    if not path.is_dir():
+                        raise RuntimeError("artifact verification failed: invalid public directory")
+                    continue
+                if not path.is_file():
+                    raise RuntimeError("artifact verification failed: non-regular public artifact")
+                if path == root / "_redirects":
+                    # The existing static-host routing file is intentionally shipped.
+                    continue
+                if path.suffix.lower() not in PUBLIC_ARTIFACT_SUFFIXES:
+                    raise RuntimeError("artifact verification failed: unsupported public artifact type")
+
     def _verify_artifacts(self, release: Path, required: tuple[str, ...]) -> None:
+        self._verify_public_artifacts(release / "dist")
         for value in required:
             path = release / value
             if not path.exists():
