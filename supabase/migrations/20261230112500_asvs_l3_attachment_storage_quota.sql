@@ -1,4 +1,3 @@
-begin;
 -- Persistent per-user quota in addition to the pre-existing per-request and
 -- rolling chat limits. Count stored objects and in-flight reservations across
 -- chat, task and minutes attachments. Never remove a user's files for quota.
@@ -104,4 +103,3 @@ create policy spark_minutes_attachment_quota_update_v1 on storage.objects as res
   for update to anon,authenticated using(bucket_id<>'minutes-attachments')
   with check(bucket_id<>'minutes-attachments');
 notify pgrst,'reload schema';
-commit;
