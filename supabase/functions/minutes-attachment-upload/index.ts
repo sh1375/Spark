@@ -140,6 +140,12 @@ Deno.serve(withCors(async (req: Request) => {
   if (typeof attachment_id !== "string" || typeof storage_path !== "string" || !storage_path) {
     return json({ error: "begin_failed" }, 500);
   }
+  if (!authResult.userId) return deniedResponse();
+  const { data: quota, error: quotaErr } = await adminClient.rpc("spark_reserve_attachment_storage_v1",{
+    p_actor:authResult.userId,p_bucket:"minutes-attachments",p_path:storage_path,p_bytes:file.size
+  });
+  if (quotaErr) return json({error:"UNAVAILABLE"},503);
+  if (quota!==true) return json({error:"QUOTA"},429);
   const { error: upErr } = await adminClient.storage
     .from("minutes-attachments")
     .upload(storage_path, file, {
