@@ -46,6 +46,11 @@ Deno.serve(withCors(async req=>{
   if(!supabaseUrl||!serviceRoleKey)return json({error:"UNAVAILABLE"},503);
   const admin=createClient(supabaseUrl,serviceRoleKey,{auth:{persistSession:false,autoRefreshToken:false}});
   const path=auth.userId+"/"+task+"/"+crypto.randomUUID()+"."+admission.ext;
+  const {data:quota,error:quotaErr}=await admin.rpc("spark_reserve_attachment_storage_v1",{
+    p_actor:auth.userId,p_bucket:"task-attachments",p_path:path,p_bytes:size
+  });
+  if(quotaErr)return json({error:"UNAVAILABLE"},503);
+  if(quota!==true)return json({error:"QUOTA"},429);
   const {error:uploadErr}=await admin.storage.from("task-attachments").upload(path,bytes,{
     upsert:false,contentType:admission.mime,cacheControl:"0"
   });
