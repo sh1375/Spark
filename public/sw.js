@@ -1,8 +1,8 @@
-const STATIC_CACHE = 'spark-static-v15';
-const RUNTIME_CACHE = 'spark-runtime-v15';
+// v16 evicts entries cached under the previous permissive media-type rules.
+const STATIC_CACHE = 'spark-static-v16';
+const RUNTIME_CACHE = 'spark-runtime-v16';
 
 const STATIC_ASSETS = [
-  '/',
   '/index.html',
   '/manifest.json',
   '/logo_spark.png',
@@ -19,50 +19,58 @@ const STATIC_ASSETS = [
 ];
 
 function isBasicOkResponse(response) {
-  if (!response || !response.ok || response.type !== 'basic' || response.redirected) return false;
+  if (!response || response.status !== 200 || response.type !== 'basic' || response.redirected) return false;
   const cacheControl = response.headers.get('cache-control') || '';
-  return !/(?:^|,)\s*(?:private|no-store)\b/i.test(cacheControl);
+  const vary = response.headers.get('vary') || '';
+  return !/(?:^|,)\s*(?:private|no-store)\b/i.test(cacheControl) &&
+    !/(?:^|,)\s*(?:\*|authorization|cookie)\s*(?:,|$)/i.test(vary);
 }
 
-function isImageResponse(response) {
+function responseMediaType(response) {
+  return (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+}
+
+function isImageResponse(response, pathname) {
   if (!isBasicOkResponse(response)) return false;
-  const contentType = response.headers.get('content-type') || '';
-  return contentType.toLowerCase().startsWith('image/');
+  const expected = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', gif: 'image/gif', ico: 'image/x-icon', avif: 'image/avif' };
+  const ext = pathname.split('.').pop()?.toLowerCase();
+  const mediaType = responseMediaType(response);
+  return (Object.hasOwn(expected, ext) && mediaType === expected[ext]) || (ext === 'ico' && mediaType === 'image/vnd.microsoft.icon');
 }
 
 function isManifestResponse(response) {
   if (!isBasicOkResponse(response)) return false;
-  const contentType = response.headers.get('content-type') || '';
-  const normalized = contentType.toLowerCase();
-  return (
-    normalized.includes('application/manifest+json') ||
-    normalized.includes('application/json') ||
-    normalized.includes('text/json')
-  );
+  return ['application/manifest+json', 'application/json'].includes(responseMediaType(response));
 }
 
-function isFontResponse(response) {
+function isFontResponse(response, pathname) {
   if (!isBasicOkResponse(response)) return false;
-  const contentType = response.headers.get('content-type') || '';
-  const normalized = contentType.toLowerCase();
-  return (
-    normalized.includes('font/') ||
-    normalized.includes('application/font') ||
-    normalized.includes('application/x-font') ||
-    normalized.includes('application/octet-stream')
-  );
+  const ext = pathname.split('.').pop()?.toLowerCase();
+  const expected = {
+    woff: ['font/woff', 'application/font-woff'],
+    woff2: ['font/woff2', 'application/font-woff2'],
+    ttf: ['font/ttf', 'application/x-font-ttf', 'application/font-sfnt'],
+    otf: ['font/otf', 'application/x-font-opentype', 'application/font-sfnt'],
+  };
+  return Object.hasOwn(expected, ext) && expected[ext].includes(responseMediaType(response));
 }
 
-function isBundledAssetResponse(response) {
+function isBundledAssetResponse(response, pathname) {
   if (!isBasicOkResponse(response)) return false;
-  const contentType = response.headers.get('content-type') || '';
-  return !contentType.toLowerCase().includes('text/html');
+  const ext = pathname.split('.').pop()?.toLowerCase();
+  const contentType = responseMediaType(response);
+  if (ext === 'js' || ext === 'mjs') return ['text/javascript', 'application/javascript'].includes(contentType);
+  if (ext === 'css') return contentType === 'text/css';
+  if (['woff', 'woff2', 'ttf', 'otf'].includes(ext)) return isFontResponse(response, pathname);
+  if (['png', 'jpg', 'jpeg', 'webp', 'svg', 'gif', 'ico', 'avif'].includes(ext)) return isImageResponse(response, pathname);
+  // Unknown extensions are never cached, even if a server returns HTTP 200.
+  return false;
 }
 
 function isValidStaticResponse(url, response) {
   const pathname = url.pathname;
 
-  if (pathname.startsWith('/icons/')) return isImageResponse(response);
+  if (pathname.startsWith('/icons/')) return isImageResponse(response, pathname);
 
   if (
     pathname === '/logo_spark.png' ||
@@ -72,7 +80,7 @@ function isValidStaticResponse(url, response) {
     pathname.endsWith('.webp') ||
     pathname.endsWith('.svg')
   ) {
-    return isImageResponse(response);
+    return isImageResponse(response, pathname);
   }
 
   if (pathname === '/manifest.json') return isManifestResponse(response);
@@ -84,19 +92,19 @@ function isValidStaticResponse(url, response) {
     pathname.endsWith('.ttf') ||
     pathname.endsWith('.otf')
   ) {
-    return isFontResponse(response);
+    return isFontResponse(response, pathname);
   }
 
-  if (pathname.startsWith('/assets/')) return isBundledAssetResponse(response);
+  if (pathname.startsWith('/assets/')) return isBundledAssetResponse(response, pathname);
 
-  return isBasicOkResponse(response);
+  return pathname === '/index.html' && isBasicOkResponse(response) && responseMediaType(response) === 'text/html';
 }
 
 async function precacheAsset(cache, assetUrl) {
   try {
     const request = new Request(assetUrl, {
       cache: 'reload',
-      credentials: 'same-origin',
+      credentials: 'omit',
     });
 
     const response = await fetch(request);
@@ -114,7 +122,7 @@ async function precacheAsset(cache, assetUrl) {
 
     await cache.put(assetUrl, response);
   } catch (err) {
-    console.warn('[SW] precache failed:', assetUrl, err);
+    console.warn('[SW] precache failed:', assetUrl);
   }
 }
 
@@ -156,7 +164,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (request.headers.has('Authorization') || url.search) return;
+  if (request.headers.has('Authorization') || request.headers.has('Cookie') || url.search) return;
   // Only application shell routes and declared static asset namespaces are cacheable.
   // Authenticated data and API responses must never enter Cache Storage.
 
@@ -168,33 +176,25 @@ self.addEventListener('fetch', (event) => {
 
   if (url.pathname === '/e2ee-worker.js') return;
 
-  // Keep navigation network-first so a newly deployed index.html never points
-  // at chunks from an older deployment. Cache remains the offline fallback.
+  // Navigation stays network-first. Never store an authenticated navigation
+  // (including /admin) under the public shell key. Only the credential-free
+  // installation fetch of /index.html is eligible as an offline fallback.
   if (request.mode === 'navigate') {
     if (url.pathname !== '/' && url.pathname !== '/index.html' &&
         url.pathname !== '/admin' && !url.pathname.startsWith('/admin/')) return;
     event.respondWith(
       fetch(request, { cache: 'no-cache' })
-        .then((response) => {
-          if (isBasicOkResponse(response) &&
-              (response.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
-            const copy = response.clone();
-            event.waitUntil(
-              caches.open(STATIC_CACHE).then((cache) => cache.put('/index.html', copy))
-            );
-          }
-          return response;
-        })
         .catch(async () => {
-          const cachedIndex = await caches.match('/index.html');
-          return cachedIndex || Response.error();
+          const cachedIndex = await caches.match('/index.html', { cacheName: STATIC_CACHE });
+          return cachedIndex && isValidStaticResponse(new URL('/index.html', self.location.origin), cachedIndex)
+            ? cachedIndex : Response.error();
         })
     );
     return;
   }
 
   const isIconAsset = url.pathname.startsWith('/icons/');
-  const isViteAsset = url.pathname.startsWith('/assets/');
+  const isViteAsset = /^\/assets\/[A-Za-z0-9._-]+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$/.test(url.pathname);
   const isFontAsset = url.pathname.startsWith('/fonts/');
   const isManifest = url.pathname === '/manifest.json';
   const isLogo = url.pathname === '/logo_spark.png' || url.pathname === '/logo-ui.webp';
@@ -204,12 +204,12 @@ self.addEventListener('fetch', (event) => {
   // never produce newer content. Pure cache-first removes those repeat requests.
   if (isViteAsset) {
     event.respondWith(
-      caches.match(request).then(async (cached) => {
-        if (cached) return cached;
+      caches.match(request, { cacheName: RUNTIME_CACHE }).then(async (cached) => {
+        if (cached && isBundledAssetResponse(cached, url.pathname)) return cached;
 
         try {
-          const response = await fetch(request);
-          if (isBundledAssetResponse(response)) {
+          const response = await fetch(request, { credentials: 'omit' });
+          if (isBundledAssetResponse(response, url.pathname)) {
             const copy = response.clone();
             event.waitUntil(caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy)));
           }
@@ -229,8 +229,8 @@ self.addEventListener('fetch', (event) => {
   // immediately and refresh it in the background for the next visit.
   if (isStaticAsset) {
     event.respondWith(
-      caches.match(request).then((cached) => {
-        const fetchAndUpdate = fetch(request)
+      caches.match(request, { cacheName: STATIC_CACHE }).then((cached) => {
+        const fetchAndUpdate = fetch(request, { credentials: 'omit' })
           .then((response) => {
             if (!isValidStaticResponse(url, response)) return response;
             const copy = response.clone();
@@ -241,7 +241,7 @@ self.addEventListener('fetch', (event) => {
           })
           .catch(() => null);
 
-        if (cached) {
+        if (cached && isValidStaticResponse(url, cached)) {
           event.waitUntil(fetchAndUpdate);
           return cached;
         }
