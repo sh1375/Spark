@@ -102,12 +102,17 @@ Deno.serve(async (req: Request) => {
 
   // Reject wrong content types early
   const ct = req.headers.get("content-type") ?? "";
-  if (
-    !ct.includes("application/csp-report") &&
-    !ct.includes("application/reports+json") &&
-    !ct.includes("application/json")
-  ) {
+  const [mediaType, ...params] = ct.split(";");
+  const allowedTypes = ["application/csp-report", "application/reports+json", "application/json"];
+  const charsets = params.filter(part => /^\s*charset\s*(?:=|$)/i.test(part));
+  if (ct.length > 512 || !allowedTypes.includes(mediaType.trim().toLowerCase()) ||
+      charsets.length > 1 || (charsets.length === 1 &&
+        !/^\s*charset\s*=\s*(?:utf-8|"utf-8")\s*$/i.test(charsets[0]))) {
     return new Response(null, { status: 415 });
+  }
+  const declared = req.headers.get("content-length");
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > MAX_BODY_BYTES)) {
+    return new Response(null, { status: 413 });
   }
 
   // Read body with size limit
@@ -128,11 +133,9 @@ Deno.serve(async (req: Request) => {
     bytes.set(value, totalBytes - value.byteLength);
   }
 
-  const bodyText = new TextDecoder().decode(bytes.subarray(0, totalBytes));
-
   let rawBody: unknown;
   try {
-    rawBody = JSON.parse(bodyText);
+    rawBody = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, totalBytes)));
   } catch {
     return new Response(null, { status: 204 }); // silent — don't alarm browsers
   }
