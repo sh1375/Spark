@@ -160,7 +160,8 @@ npm install -g npm@latest
 mkdir -p /work/frontend
 cp /src/package.json /src/package-lock.json /work/frontend/
 cd /work/frontend
-npm ci
+node /src/worker/check-lock-provenance.mjs package-lock.json /src/worker/package-lock.json
+npm ci --registry=https://registry.npmjs.org/
 tar -czf /out/frontend-node-modules.tar.gz node_modules
 cd /work
 npm pack --pack-destination /out "npm@$(npm --version)" >/dev/null
