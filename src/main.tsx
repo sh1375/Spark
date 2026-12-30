@@ -41,7 +41,30 @@ syncNavigationTypography();
 window.addEventListener('resize', syncNavigationTypography);
 window.addEventListener('orientationchange', syncNavigationTypography);
 
-createRoot(document.getElementById('root')!).render(
+// Last-resort browser diagnostics: use a finite event category, UTC time and
+// an optional correlation reference. Never emit raw exceptions, component
+// traces, URLs, request data, or rejection values into browser logs.
+type BrowserFailureKind = 'REACT_CAUGHT' | 'REACT_UNCAUGHT' | 'REACT_RECOVERABLE' | 'WINDOW_ERROR' | 'UNHANDLED_REJECTION';
+function reportBrowserFailure(event: BrowserFailureKind): void {
+  try {
+    const incidentId = typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID() : null;
+    console.error(JSON.stringify({ timestamp: new Date().toISOString(), severity: 'error', component: 'spark-browser', event, incidentId }));
+  } catch { /* Do not turn a diagnostic failure into a second application error. */ }
+}
+window.addEventListener('error', event => {
+  reportBrowserFailure('WINDOW_ERROR');
+  event.preventDefault();
+});
+window.addEventListener('unhandledrejection', event => {
+  reportBrowserFailure('UNHANDLED_REJECTION');
+  event.preventDefault();
+});
+
+createRoot(document.getElementById('root')!, {
+  onCaughtError: () => reportBrowserFailure('REACT_CAUGHT'),
+  onUncaughtError: () => reportBrowserFailure('REACT_UNCAUGHT'),
+  onRecoverableError: () => reportBrowserFailure('REACT_RECOVERABLE'),
+}).render(
   <StrictMode>
     <LoadErrorBoundary><App /></LoadErrorBoundary>
   </StrictMode>
