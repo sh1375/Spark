@@ -69,6 +69,11 @@ begin
       from public.chat_upload_receipts r join storage.objects o on o.bucket_id='chat-attachments' and o.name=r.path
       where r.actor=p_actor
     union all
+    -- Include legacy direct-chat objects named under this user's namespace
+    -- even when a historical admission receipt is no longer available.
+    select o.bucket_id,o.name,private.spark_storage_size_for_quota_v1(o.metadata,null) bytes
+      from storage.objects o where o.bucket_id='chat-attachments' and o.name like p_actor::text||'/%'
+    union all
     select o.bucket_id,o.name,private.spark_storage_size_for_quota_v1(o.metadata,m.size_bytes) bytes
       from public.minutes_attachments m join storage.objects o on o.bucket_id='minutes-attachments' and o.name=m.storage_path
       where m.uploaded_by_user_id=p_actor
