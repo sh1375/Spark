@@ -78,8 +78,8 @@ begin
     from public.csp_violations
     where spark_retention_received_at < cutoff
     order by spark_retention_received_at asc
-    for update skip locked
     limit p_batch
+    for update skip locked
   )
   delete from public.csp_violations as report
   using candidates
