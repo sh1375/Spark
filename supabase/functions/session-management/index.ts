@@ -1,5 +1,7 @@
 import { withCors } from "../_shared/cors.ts";
 import { connectionHeaders } from "../_shared/sessionConnection.ts";
+import { decodeJwtClaims, isUuid } from "../_shared/securityPrimitives.ts";
+import { boundedBusinessJson } from "../_shared/boundedBusinessJson.ts";
 import "jsr:@supabase/functions-js@2.111.0/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 
@@ -30,14 +32,6 @@ function adminClient() {
   });
 }
 
-function jwtPayload(token: string): { sub?: string; session_id?: string } | null {
-  try {
-    const part = token.split(".")[1];
-    if (!part) return null;
-    return JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
-  } catch { return null; }
-}
-
 function normalizeHeartbeatSeconds(value: unknown): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return 300;
@@ -51,12 +45,12 @@ Deno.serve(withCors(async (req: Request) => {
   const authHeader = req.headers.get("Authorization");
   if (!authHeader?.startsWith("Bearer ")) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
   const token = authHeader.slice(7);
-  const payload = jwtPayload(token);
-  if (!payload?.sub || !payload?.session_id) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
+  const payload = decodeJwtClaims(token);
+  if (!isUuid(payload?.sub) || !isUuid(payload?.session_id)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
 
   const admin = adminClient();
   const { data: { user }, error } = await admin.auth.getUser(token);
-  if (error || !user) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
+  if (error || !user || user.id !== payload.sub) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
 
   const userId = user.id;
   const sessionId = payload.session_id;
@@ -70,7 +64,9 @@ Deno.serve(withCors(async (req: Request) => {
   }
 
   try {
-    const body = await req.json() as { mode?: string; session_id?: string; reason?: string };
+    const parsedBody = await boundedBusinessJson(req, 16384);
+    if (!parsedBody.ok) return json({ ok: false, error: "INVALID_REQUEST" }, parsedBody.status);
+    const body = parsedBody.value as { mode?: string; session_id?: string; reason?: string };
 
     // ── MODE: list ──────────────────────────────────────────────────────────
     // Use get_user_session_security_state with explicit user binding (not auth.uid()-dependent)
@@ -199,18 +195,19 @@ Deno.serve(withCors(async (req: Request) => {
 
     // ── MODE: admin_revoke (requires FULL + step-up + audit) ────────────────
     if (body.mode === "admin_revoke") {
-      if (!body.session_id) return json({ ok: false, error: "SESSION_ID_REQUIRED" }, 400);
+      if (!isUuid(body.session_id)) return json({ ok: false, error: "SESSION_ID_REQUIRED" }, 400);
       const body2 = body as { target_user_id?: string; reason?: string };
-      if (!body2.target_user_id) return json({ ok: false, error: "TARGET_USER_ID_REQUIRED" }, 400);
+      if (!isUuid(body2.target_user_id)) return json({ ok: false, error: "TARGET_USER_ID_REQUIRED" }, 400);
+      if (body2.reason !== undefined && (typeof body2.reason !== "string" || body2.reason.length > 512)) return json({ ok: false, error: "INVALID_REQUEST" }, 400);
 
       // Reuse the already verified caller-context access decision above.
       if (!accessState || accessState.access_level !== 'FULL') {
         return json({ ok: false, error: 'FULL_ACCESS_REQUIRED' }, 403);
       }
-      const { data: totpGrant } = await admin.rpc("has_recent_totp_stepup_grant", {
+      const { data: totpGrant, error: grantError } = await admin.rpc("has_recent_totp_stepup_grant", {
         p_user_id: userId, p_session_id: sessionId,
       });
-      if (!totpGrant) return json({ ok: false, error: 'STEP_UP_REQUIRED' }, 403);
+      if (grantError || totpGrant !== true) return json({ ok: false, error: 'STEP_UP_REQUIRED' }, 403);
 
       const { data, error } = await admin.rpc("admin_revoke_user_session", {
         p_admin_user_id: userId,
