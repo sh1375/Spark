@@ -63,8 +63,8 @@ Deno.serve(withCors(async req=>{
     // service role; only remove if no row refers to this exact generated path.
     const {data:reference,error:lookupErr}=await admin.from("task_attachments").select("id").eq("file_path",path).maybeSingle();
     if(!lookupErr && !reference)await admin.storage.from("task-attachments").remove([path]);
-    if(reference)return json({attachment_id:reference.id});
+    if(reference)return json({attachment_id:reference.id,path});
     return json({error:"MESSAGE"},503);
   }
-  return json({attachment_id:row.id});
+  return json({attachment_id:row.id,path});
 }));
