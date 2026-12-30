@@ -14,12 +14,12 @@ function dailyClient(apiKey: string, transport: typeof fetch) {
       throw new Error('INVALID_DAILY_ROOM');
     }
     const response = await request('meeting-tokens', { properties: {
-      room_name: roomName, user_id: userId, exp: expiry, is_owner: owner, start_video_off: audioOnly,
+      room_name: roomName, user_id: userId, exp: expiry, eject_at_token_exp: true, is_owner: owner, start_video_off: audioOnly,
       ...(audioOnly ? { permissions: { canSend: ['audio'] } } : {}),
     } });
     if (!response.ok) throw new Error('DAILY_TOKEN_REQUEST_FAILED');
     const issued = await response.json();
-    if (typeof issued.token !== 'string' || !issued.token) throw new Error('DAILY_TOKEN_MISSING');
+    if (typeof issued.token !== 'string' || !issued.token || issued.token.length > 8192) throw new Error('DAILY_TOKEN_MISSING');
     url.searchParams.set('t', issued.token);
     return url.href;
   }
@@ -32,7 +32,7 @@ export async function createDailyCall(apiKey: string, caller: string, recipient:
   const { request, link } = dailyClient(apiKey, transport);
   const response = await request('rooms', {
     name: roomName, privacy: 'private',
-    properties: { exp: expiry, max_participants: 2, enable_screenshare: !audioOnly, eject_at_room_exp: true },
+    properties: { exp: expiry, max_participants: 2, enable_screenshare: !audioOnly, enable_knocking: false, eject_at_room_exp: true },
   });
   if (!response.ok) throw new Error('DAILY_ROOM_CREATE_FAILED');
   const room = await response.json();
@@ -50,7 +50,7 @@ export async function joinDailyConference(apiKey: string, roomName: string, user
   if (response.status === 404) {
     if (!owner) return null;
     const created = await request('rooms', {
-      name: roomName, privacy: 'private', properties: { exp: expiry, eject_at_room_exp: true },
+      name: roomName, privacy: 'private', properties: { exp: expiry, enable_knocking: false, eject_at_room_exp: true },
     }).catch(() => null);
     // A concurrent create or a lost response can leave the room available.
     response = created?.ok ? created : await request(path);
