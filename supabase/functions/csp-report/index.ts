@@ -21,12 +21,13 @@ const RATE_MAX_ORIGINS = 10_000;
 const rateKeyPromise = crypto.subtle.importKey(
   "raw", crypto.getRandomValues(new Uint8Array(32)),
   { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
-);
+).catch(() => null);
 let nextRateSweep = 0;
 
 async function rateIdentity(source: string): Promise<string> {
   try {
     const key = await rateKeyPromise;
+    if (!key) return "anonymous";
     const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(source)));
     return Array.from(digest, b => b.toString(16).padStart(2, "0")).join("");
   } catch {
@@ -39,7 +40,7 @@ function isRateLimited(origin: string): boolean {
   const now = Date.now();
   const cutoff = now - RATE_WINDOW_MS;
   // Retire expired counters on normal traffic, not only after capacity is full.
-  if (now >= nextRateSweep || rateLimitMap.size >= RATE_MAX_ORIGINS) {
+  if (now >= nextRateSweep) {
     for (const [key, values] of rateLimitMap) {
       if (values.every(t => t <= cutoff)) rateLimitMap.delete(key);
     }
@@ -91,7 +92,7 @@ function shouldPersistReport(r: NormalizedReport): boolean {
   const now = Date.now();
   const cutoff = now - DEDUPE_WINDOW_MS;
 
-  if (now >= nextDedupeSweep || dedupeMap.size >= DEDUPE_MAX_ENTRIES) {
+  if (now >= nextDedupeSweep) {
     for (const [key, lastPersistedAt] of dedupeMap) {
       if (lastPersistedAt <= cutoff) dedupeMap.delete(key);
     }
