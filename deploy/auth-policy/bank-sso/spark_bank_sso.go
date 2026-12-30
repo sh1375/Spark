@@ -190,7 +190,7 @@ func (a *API) sparkBankSSOStart(w http.ResponseWriter,r *http.Request) error{
  d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();if d.Decode(&body)!=nil||!sparkCanonical32(body.Challenge){return bankSSOError()}
  db:=a.db.WithContext(r.Context());if !bankProfileReady(db){return bankSSOError()};row,e:=bankRead(db,c,false);if e!=nil||!row.Enabled{return bankSSOError()}
  secret,e:=bankOpen(c,row.Secret);if e!=nil{return bankSSOError()}
- _,_,oc,e:=bankOIDC(r.Context(),c,secret);if e!=nil||!bankMode(row.Mode,row.Claim,row.Scope){return bankSSOError()};if row.Scope!=""{oc.Scopes=append(oc.Scopes,row.Scope)}
+ _,_,oc,e:=bankOIDC(r.Context(),c,secret);if e!=nil||!bankMode(row.Mode,row.Claim,row.Scope){return bankSSOError()};// The standard subject claim is already supplied by openid. Only request a\n // bank-configured extra scope when personnel-code mapping actually needs it.\n if row.Mode=="personnel"&&row.Scope!=""{oc.Scopes=append(oc.Scopes,row.Scope)}
  state,e:=sparkOpaqueCode();if e!=nil{return bankSSOError()};cookie,e:=sparkOpaqueCode();if e!=nil{return bankSSOError()}
  nonce,e:=sparkOpaqueCode();if e!=nil{return bankSSOError()};verifier,e:=sparkOpaqueCode();if e!=nil{return bankSSOError()}
  encrypted,e:=bankSeal(c,verifier);if e!=nil{return bankSSOError()}
