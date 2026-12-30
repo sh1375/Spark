@@ -1,11 +1,15 @@
 // Explicit URL policy for external navigation. Never pass an unparsed string
 // from remote data directly to a navigation sink.
+// Keep navigation requests bounded after URL normalization (including escaped Unicode).
+const MAX_NAVIGATION_URL_BYTES = 16 * 1024;
+const withinNavigationBudget = (value: string): boolean =>
+  value.length <= MAX_NAVIGATION_URL_BYTES && new TextEncoder().encode(value).length <= MAX_NAVIGATION_URL_BYTES;
 const unsafeCharacters = /[\u0000-\u0020\u007f\\]/;
 export function parseAbsoluteWebUrl(input: unknown, allowHttp = false): URL | null {
-  if (typeof input !== 'string' || !input || unsafeCharacters.test(input) || !/^https?:\/\/[^/]/i.test(input)) return null;
+  if (typeof input !== 'string' || !input || !withinNavigationBudget(input) || unsafeCharacters.test(input) || !/^https?:\/\/[^/]/i.test(input)) return null;
   try {
     const url = new URL(input);
-    if (url.username || url.password) return null;
+    if (url.username || url.password || !withinNavigationBudget(url.href)) return null;
     if (url.protocol === 'https:' || (allowHttp && url.protocol === 'http:')) return url;
   } catch { /* malformed URL */ }
   return null;
@@ -40,12 +44,12 @@ export function safeMessengerConnectUrl(input: unknown, messenger: 'telegram' | 
 // Notification destinations must be ordinary same-origin web documents, not
 // Blob URLs that happen to carry the same origin or untrusted protocol URLs.
 export function safeSameOriginNavigationUrl(input: unknown, base: string): string | null {
-  if (typeof input !== 'string' || !input || unsafeCharacters.test(input) || input.startsWith('//')) return null;
+  if (typeof input !== 'string' || !input || !withinNavigationBudget(input) || unsafeCharacters.test(input) || input.startsWith('//')) return null;
   try {
     const origin = new URL(base);
     if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password) return null;
     const url = new URL(input, origin);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.origin !== origin.origin) return null;
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.origin !== origin.origin || !withinNavigationBudget(url.href)) return null;
     return url.href;
   } catch { return null; }
 }
