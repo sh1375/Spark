@@ -95,5 +95,13 @@ begin
 end $$;
 revoke all on function public.spark_reserve_attachment_storage_v1(uuid,text,text,bigint) from public,anon,authenticated,service_role;
 grant execute on function public.spark_reserve_attachment_storage_v1(uuid,text,text,bigint) to service_role;
+-- The minutes client already uses the authenticated upload Edge Function.
+-- Match the existing server-only restriction for chat and task objects, without
+-- changing read/delete policies or current records.
+create policy spark_minutes_attachment_quota_insert_v1 on storage.objects as restrictive
+  for insert to anon,authenticated with check(bucket_id<>'minutes-attachments');
+create policy spark_minutes_attachment_quota_update_v1 on storage.objects as restrictive
+  for update to anon,authenticated using(bucket_id<>'minutes-attachments')
+  with check(bucket_id<>'minutes-attachments');
 notify pgrst,'reload schema';
 commit;
