@@ -361,6 +361,42 @@ application_current_deployed_commit() {
   printf '%s\n' "$commit"
 }
 
+# This action deliberately does not update Edge Functions. For the coordinated
+# Level 3 release, refuse frontend activation until the matching backend source
+# and schema are installed by the separate release procedure.
+application_require_offline_backend_release() {
+  local stage="$1" container live relative count=0 tracked
+  [[ -f "$stage/supabase/migrations/20261230112500_asvs_l3_attachment_storage_quota.sql" ]] || return 0
+  application_require_release_migrations "$stage" || return 1
+  container="$(application_functions_container)" || {
+    fail "Cannot identify the installed Edge Functions runtime; coordinated release required."
+    return 1
+  }
+  live="$(application_functions_mount "$container")" || {
+    fail "Cannot identify the installed Edge Functions source; coordinated release required."
+    return 1
+  }
+  tracked="$(mktemp)" || return 1
+  if ! git -C "$stage" ls-files -z -- supabase/functions >"$tracked"; then
+    rm -f "$tracked"
+    fail "Cannot enumerate the required Edge Functions source."
+    return 1
+  fi
+  while IFS= read -r -d '' relative; do
+    if [[ ! -f "$stage/$relative" ]] || ! cmp -s -- "$stage/$relative" "$live/${relative#supabase/functions/}"; then
+      rm -f "$tracked"
+      fail "Installed Edge Functions do not match this coordinated release; deploy matching Edge Functions before Offline App."
+      return 1
+    fi
+    count=$((count + 1))
+  done <"$tracked"
+  rm -f "$tracked"
+  if (( count == 0 )) || ! cmp -s -- "$stage/deploy/spark-cli/edge-main/index.ts" "$live/main/index.ts"; then
+    fail "Installed Edge router does not match this coordinated release; deploy matching Edge Functions before Offline App."
+    return 1
+  fi
+}
+
 application_update_offline() (
   title
   new_log "update-offline-app"
@@ -477,6 +513,10 @@ application_update_offline() (
     fi
   fi
 
+  run_logged "Checkout offline application revision" \
+    git -C "$stage" checkout --detach "$target_sha" || return 1
+  application_require_offline_backend_release "$stage" || return 1
+
   if (( standalone == 1 )) && [[ "$standalone_format" == "2" ]]; then
     node_expected="$(application_offline_update_meta "$root" NODE_VERSION)"
     npm_expected="$(application_offline_update_meta "$root" NPM_VERSION)"
@@ -487,8 +527,6 @@ application_update_offline() (
     warn "Legacy full Air-Gap fallback selected; Node.js/npm runtime is not changed by this compatibility path."
   fi
 
-  run_logged "Checkout offline application revision" \
-    git -C "$stage" checkout --detach "$target_sha" || return 1
   run_logged "Restore bundled frontend dependencies" \
     tar -xzf "$node_archive" -C "$stage" || return 1
   run_logged "Prepare production frontend environment" \
